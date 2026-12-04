@@ -23,6 +23,9 @@ O que o compilador decide olhando as redes:
   DESLOCA_FIXO     o deslocamento, se for o mesmo em todas as camadas: o
                    deslocador variável não é gerado; senão -1
   TEM_CONV         0 se nenhuma camada é conv1D: o bloco não é gerado
+  TEM_PREENCHE     1 se alguma conv1D tem preenchimento nas pontas: o bloco
+                   que lê zero fora da sequência
+  TEM_VIES_POS     1 se alguma conv1D tem um viés por posição
 
 E o que se pede:
   --mult NM        MACs em paralelo, potência de 2 (o botão de multiplicadores
@@ -39,6 +42,12 @@ Um comando por camada, em uma palavra, do bit 0 para cima:
   KB bits    grupos - 1            (grupos de NM saídas)
   KB bits    posições - 1          (só com TEM_CONV = 1; a densa tem 1 posição)
   KB bits    passo da janela       (só com TEM_CONV = 1)
+  KB bits    preenchimento         (só com TEM_PREENCHE = 1: ativações nulas
+                                   antes da sequência)
+  KB+1 bits  preenchimento mais as ativações lidas (só com TEM_PREENCHE = 1:
+                                   onde a sequência acaba, contando do
+                                   começo do preenchimento)
+  1 bit      viés por posição      (só com TEM_VIES_POS = 1)
   SB bits    deslocamento          (só com DESLOCA_FIXO = -1)
   1 bit      ReLU                  (só com TEM_RELU = 1)
   1 bit      última camada
@@ -49,7 +58,12 @@ sequência, na ordem em que a NPU as consome, então o comando não leva
 endereço: grupo por grupo, e dentro do grupo entrada por entrada, com o peso
 da saída grupo * NM + m na faixa m (zero onde não há saída). Os pesos de uma
 conv1D são gravados uma vez e usados em todas as posições. A memória de
-vieses tem uma palavra por grupo, com as mesmas faixas.
+vieses tem uma palavra por grupo, com as mesmas faixas; na conv1D com viés
+por posição, os grupos de uma posição depois dos da outra.
+
+O comando de uma NPU com preenchimento pode passar da largura da porta de
+carga (AB bits): nesse caso a rede só entra fixa em memória, pelo
+gera_dedicado.py, e compila() recusa.
 
 Com --esparsa a memória de pesos só tem os pesos não nulos, saída por saída.
 Cada palavra leva o peso (WB bits), o índice da ativação (KB bits) e um bit
@@ -67,7 +81,7 @@ import json
 import math
 import pathlib
 
-from densa import camada
+from densa import ativacoes_lidas, camada
 
 RAIZ = pathlib.Path(__file__).resolve().parent.parent
 DESTINO = RAIZ / "tb" / "vetores"
@@ -75,7 +89,7 @@ PADRAO = [RAIZ / "redes/jet_tagger", RAIZ / "redes/jet_mlp_b"]
 
 SB = 6     # bits do campo de deslocamento
 NOMES = ("XB", "WB", "AB", "AMAX", "PMAX", "VMAX", "LMAX", "SB", "TEM_RELU", "TEM_CONV", "DESLOCA_FIXO",
-         "NM", "ESPARSA")     # os parâmetros de rtl/npu.v que o compilador escolhe
+         "NM", "ESPARSA", "TEM_PREENCHE", "TEM_VIES_POS")     # os parâmetros de rtl/npu.v que o compilador escolhe
 
 # operações do roteiro
 CARGA_CMD, CARGA_PESO, CARGA_VIES, ENTRADA, ESPERADO, FIM_JATO, NOVA_REDE, CARGA_ENTRADAS = 1, 2, 3, 4, 5, 6, 7, 8
@@ -95,8 +109,21 @@ def posicoes(c):
 
 
 def ativacoes_entrada(c):
-    """quantas ativações a camada lê"""
-    return (posicoes(c) - 1) * c.get("passo", 0) + c["entradas"]
+    """quantas ativações a camada lê (sem contar o preenchimento)"""
+    return ativacoes_lidas(c)
+
+
+def vieses(c):
+    """os vieses da camada: uma lista por posição se o viés é por posição, senão uma só"""
+    return c["vies"] if c.get("vies_por_posicao") else [c["vies"]]
+
+
+def campos_conv(npu, kb):
+    """os bits dos campos da conv1D no comando: todos, os do preenchimento e o do viés por posição"""
+    if not npu["TEM_CONV"]:
+        return 0, 0, 0
+    eb = 2 * kb + 1 if npu["TEM_PREENCHE"] else 0
+    return 2 * kb + eb + npu["TEM_VIES_POS"], eb, npu["TEM_VIES_POS"]
 
 
 def programa(camadas, nm, esparsa, kb, wb):
@@ -115,8 +142,10 @@ def programa(camadas, nm, esparsa, kb, wb):
                 for k in range(c["entradas"]):
                     for m in range(nm):
                         pesos.append(c["pesos"][g * nm + m][k] if g * nm + m < c["saidas"] else 0)
-                for m in range(nm):
-                    vies.append(c["vies"][g * nm + m] if g * nm + m < c["saidas"] else 0)
+            for lista in vieses(c):
+                for g in range(grupos):
+                    for m in range(nm):
+                        vies.append(lista[g * nm + m] if g * nm + m < c["saidas"] else 0)
     return pesos, vies
 
 
@@ -128,6 +157,8 @@ def dimensiona(redes, mult=1, esparsa=False):
     npu["WB"] = max(c["bits_peso"] for c in todas)
     npu["TEM_RELU"] = int(any(c["relu"] for c in todas))
     npu["TEM_CONV"] = int(any(posicoes(c) > 1 for c in todas))
+    npu["TEM_PREENCHE"] = int(any(c.get("preenche", 0) for c in todas))
+    npu["TEM_VIES_POS"] = int(any(c.get("vies_por_posicao") for c in todas))
     npu["NM"] = nm = mult
     npu["ESPARSA"] = int(esparsa)
     assert nm == pot2(nm) or nm == 1, "o número de MACs da NPU tem que ser potência de 2"
@@ -136,6 +167,8 @@ def dimensiona(redes, mult=1, esparsa=False):
         "o número de MACs tem que dividir os filtros de toda conv1D"
     npu["AMAX"] = max(pot2(max(max(ativacoes_entrada(c), posicoes(c) * c["saidas"]) for c in todas)), 2 * nm)
     kb = int(math.log2(npu["AMAX"]))
+    assert all(ativacoes_entrada(c) + 2 * c.get("preenche", 0) <= 2 * npu["AMAX"] for c in todas), (
+        "preenchimento grande demais para o índice da janela")
     npu["AB"] = npu["XB"] + npu["WB"] + kb + 1
     programas = [programa(r["camadas"], nm, esparsa, kb, npu["WB"]) for r in redes]
     npu["PMAX"] = pot2(max(len(p) // nm for p, _ in programas))
@@ -144,10 +177,9 @@ def dimensiona(redes, mult=1, esparsa=False):
     npu["SB"] = SB
     deslocamentos = sorted(set(c["desloca"] for c in todas))
     npu["DESLOCA_FIXO"] = deslocamentos[0] if len(deslocamentos) == 1 else -1
-    assert npu["AB"] <= 44, "o acumulador não cabe no campo de dado do roteiro"
     assert max(deslocamentos) < (1 << SB)
     DB = SB if npu["DESLOCA_FIXO"] < 0 else 0
-    OB = 2 * kb if npu["TEM_CONV"] else 0
+    OB = campos_conv(npu, kb)[0]
     npu["bits_comando"] = 2 * kb + OB + DB + npu["TEM_RELU"] + 1
     return npu, programas
 
@@ -156,7 +188,7 @@ def comandos(camadas, npu):
     """a palavra de comando de cada camada"""
     kb = int(math.log2(npu["AMAX"]))
     DB = SB if npu["DESLOCA_FIXO"] < 0 else 0
-    OB = 2 * kb if npu["TEM_CONV"] else 0
+    OB, EB, UB = campos_conv(npu, kb)
     RB = npu["TEM_RELU"]
     cmds = []
     for l, c in enumerate(camadas):
@@ -165,6 +197,11 @@ def comandos(camadas, npu):
         cmd = (c["entradas"] - 1) | ((-(-c["saidas"] // npu["NM"]) - 1) << kb)
         if OB:
             cmd |= ((posicoes(c) - 1) << (2 * kb)) | (c.get("passo", 0) << (3 * kb))
+        if EB:
+            pre = c.get("preenche", 0)
+            cmd |= (pre << (4 * kb)) | ((pre + ativacoes_entrada(c)) << (5 * kb))
+        if UB:
+            cmd |= int(bool(c.get("vies_por_posicao"))) << (4 * kb + EB)
         if DB:
             cmd |= c["desloca"] << (2 * kb + OB)
         if RB:
@@ -177,9 +214,13 @@ def comandos(camadas, npu):
 def compila(pastas, jatos=None, mult=1, esparsa=False):
     """escreve npu_param.vh e npu_roteiro.hex; devolve os parâmetros da NPU e um resumo por rede"""
     pastas = [pathlib.Path(p) for p in pastas]
-    redes = [json.load(open(p / "rede_fixa.json")) for p in pastas]
+    redes = [json.load(open(p / "rede_fixa.json", encoding="utf-8")) for p in pastas]
     npu, programas = dimensiona(redes, mult, esparsa)
     XB, AB = npu["XB"], npu["AB"]
+    assert AB <= 44, "o acumulador não cabe no campo de dado do roteiro"
+    assert npu["bits_comando"] <= AB, (
+        "o comando (%d bits) não cabe na porta de carga (%d): esta rede só entra fixa, pelo gera_dedicado.py"
+        % (npu["bits_comando"], AB))
 
     roteiro, resumo = [], []
     for pasta, rede, (pesos, vies) in zip(pastas, redes, programas):
@@ -217,11 +258,11 @@ def compila(pastas, jatos=None, mult=1, esparsa=False):
     roteiro.append(registro(NOVA_REDE, 1, 0))     # endereço 1: fim do roteiro
 
     DESTINO.mkdir(parents=True, exist_ok=True)
-    (DESTINO / "npu_roteiro.hex").write_text("\n".join(roteiro) + "\n")
+    (DESTINO / "npu_roteiro.hex").write_text("\n".join(roteiro) + "\n", encoding="utf-8")
     (DESTINO / "npu_param.vh").write_text(
         "// escrito por modelo/compila_npu.py, para: %s\n" % ", ".join(p.name for p in pastas)
         + "".join("localparam %-12s = %d;\n" % (n, npu[n]) for n in NOMES)
-        + "localparam %-12s = %d;\n" % ("NREG", len(roteiro)))
+        + "localparam %-12s = %d;\n" % ("NREG", len(roteiro)), encoding="utf-8")
     return npu, resumo
 
 

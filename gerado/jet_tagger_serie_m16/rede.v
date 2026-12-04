@@ -15,7 +15,7 @@ module rede_jet_tagger (
 );
 
 npu #(
-	.XB(13), .WB(16), .AB(36), .AMAX(64), .PMAX(512), .VMAX(16), .LMAX(4), .SB(6), .TEM_RELU(1), .TEM_CONV(0), .DESLOCA_FIXO(10), .NM(16), .ESPARSA(0),
+	.XB(13), .WB(16), .AB(36), .AMAX(64), .PMAX(512), .VMAX(16), .LMAX(4), .SB(6), .TEM_RELU(1), .TEM_CONV(0), .DESLOCA_FIXO(10), .NM(16), .ESPARSA(0), .TEM_PREENCHE(0), .TEM_VIES_POS(0),
 	.N_ENTRADAS(16),
 	.CMD_ARQ("gerado/jet_tagger_serie_m16/comandos.hex"), .PESOS_ARQ("gerado/jet_tagger_serie_m16/pesos.hex"), .VIES_ARQ("gerado/jet_tagger_serie_m16/vies.hex")
 ) rede (

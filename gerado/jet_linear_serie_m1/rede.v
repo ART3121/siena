@@ -15,7 +15,7 @@ module rede_jet_linear (
 );
 
 npu #(
-	.XB(10), .WB(14), .AB(29), .AMAX(16), .PMAX(128), .VMAX(8), .LMAX(2), .SB(6), .TEM_RELU(0), .TEM_CONV(0), .DESLOCA_FIXO(10), .NM(1), .ESPARSA(0),
+	.XB(10), .WB(14), .AB(29), .AMAX(16), .PMAX(128), .VMAX(8), .LMAX(2), .SB(6), .TEM_RELU(0), .TEM_CONV(0), .DESLOCA_FIXO(10), .NM(1), .ESPARSA(0), .TEM_PREENCHE(0), .TEM_VIES_POS(0),
 	.N_ENTRADAS(16),
 	.CMD_ARQ("gerado/jet_linear_serie_m1/comandos.hex"), .PESOS_ARQ("gerado/jet_linear_serie_m1/pesos.hex"), .VIES_ARQ("gerado/jet_linear_serie_m1/vies.hex")
 ) rede (

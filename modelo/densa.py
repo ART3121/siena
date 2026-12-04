@@ -9,6 +9,18 @@ conv1D é a mesma conta repetida: os mesmos pesos sobre uma janela de
 `entradas` ativações que anda `passo` ativações por posição, `posicoes`
 vezes. As ativações de uma sequência ficam posição por posição, com os
 canais de cada posição juntos, então a janela é um trecho contíguo.
+
+Duas coisas a mais numa conv1D, as duas opcionais:
+
+  preenche          ativações nulas postas antes e depois das ativações da
+                    camada (o preenchimento "same" do Keras: núcleo // 2
+                    posições de cada lado, vezes os canais). A janela anda
+                    sobre a sequência preenchida.
+  vies_por_posicao  o viés é uma lista por posição, [posicoes][saidas], e não
+                    uma só. É o que sobra de uma normalização em lote dobrada
+                    na conv1D seguinte quando ela tem preenchimento: nas
+                    pontas, a parte da janela que cai no preenchimento não
+                    leva o termo da normalização.
 """
 
 
@@ -54,9 +66,18 @@ def camada(x, c, bits_acc=None, bits_saida=None):
     """uma camada de rede_fixa.json, densa ou conv1D; as larguras, se não vierem, são as da camada"""
     bits_acc = bits_acc or c["bits_acc"]
     bits_saida = bits_saida or c["bits_saida"]
+    pre = c.get("preenche", 0)
+    if pre:
+        x = [0] * pre + list(x[:ativacoes_lidas(c)]) + [0] * pre
     y = []
     for p in range(c.get("posicoes", 1)):
         ini = p * c.get("passo", 0)
-        y += densa(x[ini:ini + c["entradas"]], c["pesos"], c["vies"], c["desloca"], c["relu"],
+        vies = c["vies"][p] if c.get("vies_por_posicao") else c["vies"]
+        y += densa(x[ini:ini + c["entradas"]], c["pesos"], vies, c["desloca"], c["relu"],
                    bits_acc, bits_saida)
     return y
+
+
+def ativacoes_lidas(c):
+    """quantas ativações a camada lê da anterior (sem contar o preenchimento)"""
+    return (c.get("posicoes", 1) - 1) * c.get("passo", 0) + c["entradas"] - 2 * c.get("preenche", 0)

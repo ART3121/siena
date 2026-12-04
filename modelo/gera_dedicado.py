@@ -139,7 +139,7 @@ def memorias(c, nm, npc=1):
 def gera(pasta, mult=None, jatos=None):
     """escreve o circuito e o testbench; devolve a pasta escrita e o plano"""
     pasta = pathlib.Path(pasta)
-    rede = json.load(open(pasta / "rede_fixa.json"))
+    rede = json.load(open(pasta / "rede_fixa.json", encoding="utf-8"))
     camadas = rede["camadas"]
     assert all(c.get("posicoes", 1) == 1 for c in camadas), "o gerador só faz camada densa"
     for a, b in zip(camadas, camadas[1:]):
@@ -175,8 +175,8 @@ def gera(pasta, mult=None, jatos=None):
         v.append("wire v%d, p%d;" % (l, l))
     for l, (c, (nm, npc)) in enumerate(zip(camadas, plano), 1):
         pesos, vies = memorias(c, nm, npc)
-        (destino / ("camada%d_pesos.hex" % l)).write_text(pesos)
-        (destino / ("camada%d_vies.hex" % l)).write_text(vies)
+        (destino / ("camada%d_pesos.hex" % l)).write_text(pesos, encoding="utf-8")
+        (destino / ("camada%d_vies.hex" % l)).write_text(vies, encoding="utf-8")
         ultima = l == len(camadas)
         v += ["",
               "// %s: %d -> %d, %d MACs de %d produtos por ciclo, %d ciclos"
@@ -194,7 +194,7 @@ def gera(pasta, mult=None, jatos=None):
                   ("y", "valido_s", "pronto_s") if ultima else ("a%d" % l, "v%d" % l, "p%d" % l)),
               ");"]
     v += ["", "endmodule", ""]
-    (destino / "rede.v").write_text("\n".join(v))
+    (destino / "rede.v").write_text("\n".join(v), encoding="utf-8")
 
     # os vetores e o testbench
     usados = rede["jatos"][:jatos]
@@ -205,14 +205,14 @@ def gera(pasta, mult=None, jatos=None):
             a = passa_camada(a, c)
         xs += jato
         ys += a
-    (destino / "rede_x.hex").write_text(hexa(xs, camadas[0]["bits_entrada"]))
-    (destino / "rede_y.hex").write_text(hexa(ys, camadas[-1]["bits_saida"]))
-    modelo_tb = (RAIZ / "tb" / "rede_tb.v.modelo").read_text()
+    (destino / "rede_x.hex").write_text(hexa(xs, camadas[0]["bits_entrada"]), encoding="utf-8")
+    (destino / "rede_y.hex").write_text(hexa(ys, camadas[-1]["bits_saida"]), encoding="utf-8")
+    modelo_tb = (RAIZ / "tb" / "rede_tb.v.modelo").read_text(encoding="utf-8")
     for chave, valor in (("@PASTA@", rel), ("@NOME@", nome), ("@NV@", len(usados)),
                          ("@NE@", camadas[0]["entradas"]), ("@XB@", camadas[0]["bits_entrada"]),
                          ("@NS@", camadas[-1]["saidas"]), ("@YB@", camadas[-1]["bits_saida"])):
         modelo_tb = modelo_tb.replace(chave, str(valor))
-    (destino / "rede_tb.v").write_text(modelo_tb)
+    (destino / "rede_tb.v").write_text(modelo_tb, encoding="utf-8")
     return destino, plano, camadas
 
 
@@ -246,7 +246,7 @@ def escolhe_forma(camadas, mult):
 def gera_serie(pasta, mult=1, jatos=None, esparsa=False):
     """escreve o circuito em série e o testbench; devolve a pasta, os parâmetros e os ciclos previstos"""
     pasta = pathlib.Path(pasta)
-    rede = json.load(open(pasta / "rede_fixa.json"))
+    rede = json.load(open(pasta / "rede_fixa.json", encoding="utf-8"))
     camadas = rede["camadas"]
     nm = macs_serie(camadas, mult)
     npu, [(pesos, vies)] = compila_npu.dimensiona([rede], nm, esparsa)
@@ -264,9 +264,9 @@ def gera_serie(pasta, mult=1, jatos=None, esparsa=False):
         return hexa(p + [0] * (total - len(p)), nm * bits)
 
     cmds = compila_npu.comandos(camadas, npu)
-    (destino / "comandos.hex").write_text(hexa(cmds + [0] * (npu["LMAX"] - len(cmds)), npu["bits_comando"]))
-    (destino / "pesos.hex").write_text(palavras(pesos, pw, npu["PMAX"]))
-    (destino / "vies.hex").write_text(palavras(vies, npu["AB"], npu["VMAX"]))
+    (destino / "comandos.hex").write_text(hexa(cmds + [0] * (npu["LMAX"] - len(cmds)), npu["bits_comando"]), encoding="utf-8")
+    (destino / "pesos.hex").write_text(palavras(pesos, pw, npu["PMAX"]), encoding="utf-8")
+    (destino / "vies.hex").write_text(palavras(vies, npu["AB"], npu["VMAX"]), encoding="utf-8")
 
     entradas = compila_npu.ativacoes_entrada(camadas[0])
     previsto = entradas + len(pesos) + 5 * len(camadas) if esparsa else latencia_serie(camadas, nm)
@@ -296,7 +296,7 @@ def gera_serie(pasta, mult=1, jatos=None, esparsa=False):
          "\t.x_valido(x_valido), .x_dado(x_dado), .x_pronto(x_pronto),",
          "\t.y_valido(y_valido), .y_dado(y_dado), .fim(fim)",
          ");", "", "endmodule", ""]
-    (destino / "rede.v").write_text("\n".join(v))
+    (destino / "rede.v").write_text("\n".join(v), encoding="utf-8")
 
     usados = rede["jatos"][:jatos]
     xs, ys = [], []
@@ -306,13 +306,13 @@ def gera_serie(pasta, mult=1, jatos=None, esparsa=False):
             a = passa_camada(a, c, npu["AB"], npu["XB"])      # na série toda camada satura em XB
         xs += jato
         ys += a
-    (destino / "rede_x.hex").write_text(hexa(xs, npu["XB"]))
-    (destino / "rede_y.hex").write_text(hexa(ys, npu["XB"]))
-    modelo_tb = (RAIZ / "tb" / "rede_serie_tb.v.modelo").read_text()
+    (destino / "rede_x.hex").write_text(hexa(xs, npu["XB"]), encoding="utf-8")
+    (destino / "rede_y.hex").write_text(hexa(ys, npu["XB"]), encoding="utf-8")
+    modelo_tb = (RAIZ / "tb" / "rede_serie_tb.v.modelo").read_text(encoding="utf-8")
     for chave, valor in (("@PASTA@", rel), ("@NOME@", nome), ("@NV@", len(usados)), ("@NE@", entradas),
                          ("@NS@", saidas), ("@XB@", npu["XB"]), ("@NM@", nm)):
         modelo_tb = modelo_tb.replace(chave, str(valor))
-    (destino / "rede_tb.v").write_text(modelo_tb)
+    (destino / "rede_tb.v").write_text(modelo_tb, encoding="utf-8")
     return destino, npu, previsto
 
 
@@ -324,7 +324,7 @@ def main():
     args.add_argument("--esparsa", action="store_true", help="na forma serie, pula os pesos nulos")
     args.add_argument("--jatos", type=int, help="jatos de teste (padrão: todos)")
     a = args.parse_args()
-    camadas = json.load(open(pathlib.Path(a.pasta) / "rede_fixa.json"))["camadas"]
+    camadas = json.load(open(pathlib.Path(a.pasta) / "rede_fixa.json", encoding="utf-8"))["camadas"]
     forma, serie, em_camadas = escolhe_forma(camadas, a.mult)
     if a.forma or a.esparsa:
         forma = a.forma or "serie"

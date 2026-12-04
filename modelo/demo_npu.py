@@ -55,7 +55,7 @@ PEDIDOS = [(nome, redes, 1, False) for nome, redes in CONJUNTOS] + [
 
 def simula():
     r = subprocess.run(["aurora", "sim", "tb/npu_tb.v", "--timeout", "900"],
-                       cwd=RAIZ, capture_output=True, text=True)
+                       cwd=RAIZ, capture_output=True, text=True, encoding="utf-8", errors="replace")
     texto = r.stdout + r.stderr
     redes = [tuple(int(v) for v in m) for m in re.findall(
         r"rede \d+: (\d+) palavras carregadas, (\d+) jatos, (\d+) ciclos por jato, (\d+) erros", texto)]
@@ -91,7 +91,7 @@ def main():
               flush=True)
 
     SAIDA.parent.mkdir(exist_ok=True)
-    SAIDA.write_text(
+    SAIDA.write_text(encoding="utf-8", data=
         "# Uma NPU por conjunto de redes\n\n"
         "Escrito por modelo/demo_npu.py. O rtl/npu.v é o mesmo em todas as linhas; os parâmetros\n"
         "são os que modelo/compila_npu.py escolheu para o conjunto. Simulação no Icarus, saídas\n"

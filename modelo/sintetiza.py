@@ -33,6 +33,7 @@ do processador, onde estão os .mif.
 """
 import concurrent.futures
 import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -47,8 +48,22 @@ from demo_sapho import SAPHOS  # noqa: E402
 from gera_dedicado import ciclos, descreve, gera, gera_serie  # noqa: E402
 
 RAIZ = pathlib.Path(__file__).resolve().parent.parent
-BIN = pathlib.Path.home() / ".local/share/aurora/toolchain/oss-cad-suite/bin"
-SAPHO = pathlib.Path.home() / ".local/share/aurora/toolchain/yanc/SAPHO"
+
+def bundle():
+    """a pasta do bundle da AURORA: a que `aurora tools` informa, ou a do Linux"""
+    try:
+        r = subprocess.run(["aurora", "tools", "--json"], capture_output=True, encoding="utf-8", timeout=60)
+        return pathlib.Path(json.loads(r.stdout)["root"])
+    except (OSError, ValueError, KeyError, subprocess.TimeoutExpired):
+        return pathlib.Path.home() / ".local/share/aurora/toolchain"
+
+
+BUNDLE = bundle()
+BIN = BUNDLE / "oss-cad-suite/bin"
+SAPHO = BUNDLE / "yanc/SAPHO"
+EXE = ".exe" if os.name == "nt" else ""
+# no Windows o yosys.exe do bundle precisa das bibliotecas de oss-cad-suite/lib
+AMBIENTE = dict(os.environ, PATH=os.pathsep.join([str(BIN), str(BIN.parent / "lib"), os.environ.get("PATH", "")]))
 GUARDA = "`ifdef YOSYS\n\t// Yosys ignores this\n`else\n\tinitial $readmemb(FNAME, mem);\n`endif\n"
 SAIDA = RAIZ / "medidas" / "sintese.md"
 GUARDADO = RAIZ / "medidas" / "sintese.json"
@@ -79,11 +94,11 @@ def sintetiza(arquivos, topo, parametros=None):
         onde, ler = RAIZ, "read_verilog"
         if parametros == "sapho":
             # o processador `topo`, com as memórias inicializadas (ver o cabeçalho)
-            fonte = (SAPHO / "processor.v").read_text()
+            fonte = (SAPHO / "processor.v").read_text(encoding="utf-8")
             if fonte.count(GUARDA) != 2:
                 return "o processor.v do bundle mudou: as guardas do $readmemb não estão onde estavam"
             copia = pathlib.Path(tmp) / "processor.v"
-            copia.write_text(fonte.replace(GUARDA, "\tinitial $readmemb(FNAME, mem);\n"))
+            copia.write_text(fonte.replace(GUARDA, "\tinitial $readmemb(FNAME, mem);\n"), encoding="utf-8")
             arquivos = [copia] + [SAPHO / f for f in ("core.v", "ula.v", "addr_dec.v", "instr_dec.v")] + [topo + ".v"]
             onde, ler, parametros = RAIZ / topo / topo, "read_verilog -defer", None
         if parametros:
@@ -93,20 +108,21 @@ def sintetiza(arquivos, topo, parametros=None):
                 ", ".join(p[1] for p in PORTAS_NPU),
                 "\n".join("%s %s;" % p for p in PORTAS_NPU).replace("AB", str(parametros["AB"])).replace("XB", str(parametros["XB"])).replace("NM", str(parametros["NM"])),
                 topo, ", ".join(".%s(%d)" % p for p in parametros.items()),
-                ", ".join(".%s(%s)" % (p[1], p[1]) for p in PORTAS_NPU)))
+                ", ".join(".%s(%s)" % (p[1], p[1]) for p in PORTAS_NPU)), encoding="utf-8")
             arquivos, topo = list(arquivos) + [topo_v], "topo"
-        roteiro = "%s %s; " % (ler, " ".join(str(a) for a in arquivos))
+        # os caminhos com barra para a frente, que o roteiro do Yosys aceita em qualquer sistema
+        roteiro = "%s %s; " % (ler, " ".join(pathlib.Path(a).as_posix() for a in arquivos))
         roteiro += "synth_intel_alm -family cyclonev -top %s -noiopad -noclkbuf -run :map_luts; " % topo
-        roteiro += FIM.format(abc=BIN / "yosys-abc", json=saida)
+        roteiro += FIM.format(abc=(BIN / ("yosys-abc" + EXE)).as_posix(), json=saida.as_posix())
         try:
-            r = subprocess.run([str(BIN / "yosys"), "-q", "-p", roteiro], cwd=onde, capture_output=True,
-                               text=True, timeout=LIMITE)
+            r = subprocess.run([str(BIN / ("yosys" + EXE)), "-q", "-p", roteiro], cwd=onde, capture_output=True,
+                               encoding="utf-8", errors="replace", env=AMBIENTE, timeout=LIMITE)
         except subprocess.TimeoutExpired:
             return "passou de %d s" % LIMITE
         if r.returncode or not saida.exists():
             linhas = (r.stdout + r.stderr).strip().splitlines()
             return linhas[-1][:200] if linhas else "o Yosys parou com código %d, sem mensagem" % r.returncode
-        d = json.load(open(saida))
+        d = json.load(open(saida, encoding="utf-8"))
         return d["design"]["num_cells_by_type"]
 
 
@@ -159,7 +175,7 @@ def tarefas_alkaid():
     for nome in ALKAID:
         pasta = RAIZ / "gerado" / ("alkaid_" + nome)
         if pasta.exists():
-            meta = json.load(open(pasta / "metadata.json"))
+            meta = json.load(open(pasta / "metadata.json", encoding="utf-8"))
             fontes = [f.relative_to(RAIZ) for f in sorted(pasta.glob("src/**/*.v")) if "wrapper" not in f.name]
             tarefas.append(("alkaid", nome, ["0", "%d" % meta["latency"]], fontes, meta["top_module"], None))
     return tarefas
@@ -167,7 +183,7 @@ def tarefas_alkaid():
 
 def tarefas_sapho():
     medido = RAIZ / "medidas" / "sapho.json"
-    medido = json.load(open(medido)) if medido.exists() else {}
+    medido = json.load(open(medido, encoding="utf-8")) if medido.exists() else {}
     tarefas = []
     for rede, forma, bits in SAPHOS:
         nome = "%s_%s%s" % (rede, forma, "" if bits == 32 else "_b%d" % bits)
@@ -184,7 +200,7 @@ SECOES = {"npu": tarefas_npu, "serie": tarefas_serie, "dedicado": tarefas_dedica
 def main():
     pedidas = sys.argv[1:] or list(SECOES)
     assert all(p in SECOES for p in pedidas), "seções: %s" % ", ".join(SECOES)
-    guardadas = json.load(open(GUARDADO)) if GUARDADO.exists() else []
+    guardadas = json.load(open(GUARDADO, encoding="utf-8")) if GUARDADO.exists() else []
     tarefas = [t for secao in pedidas for t in SECOES[secao]()]
 
     with concurrent.futures.ThreadPoolExecutor(3) as ex:
@@ -198,7 +214,7 @@ def main():
     linhas = [l for l in guardadas if l[0] not in pedidas]
     linhas += [[t[0], t[1], t[2], r] for t, r in zip(tarefas, resultados)]
     SAIDA.parent.mkdir(exist_ok=True)
-    json.dump(linhas, open(GUARDADO, "w"), ensure_ascii=False, indent=0)
+    json.dump(linhas, open(GUARDADO, "w", encoding="utf-8", newline="\n"), ensure_ascii=False, indent=0)
 
     cab = {"npu": "| conjunto | blocos gerados | memória de pesos | LUTs | registros | multiplicadores | M10K | MLAB |",
            "dedicado": "| circuito | multiplicadores por camada | latência (ciclos) | LUTs | registros | multiplicadores | M10K | MLAB |",
@@ -221,7 +237,7 @@ def main():
             texto += ["| %s | %s | %s |" % (l[1], " | ".join(l[2]), " | ".join(str(v) for v in l[3])) for l in da_secao]
             texto.append("")
     SAIDA.parent.mkdir(exist_ok=True)
-    SAIDA.write_text("\n".join(texto))
+    SAIDA.write_text("\n".join(texto), encoding="utf-8", newline="\n")
     print("escrito", SAIDA.relative_to(RAIZ))
 
 

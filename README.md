@@ -13,10 +13,16 @@ um modelo em Python com jatos reais:
 O ponto de partida da comparação é a mesma rede escrita em C± e rodando em
 um processador SAPHO (seção "A rede em C± no SAPHO").
 
+A CNN de referência do grupo (a de Cardinot e outros, que já roda em um
+SAPHO) passa pelo gerador na forma em série, de 1 a 16 MACs (seção "A CNN de
+referência").
+
 O plano inteiro está no manifesto (o PDF desta pasta) e a revisão de
 literatura em `reports/`. Tudo aqui foi conferido em simulação, e o tamanho
-vem de síntese com o Yosys (seção "Tamanho"): não há resultado do Quartus,
-nem frequência máxima.
+vem de síntese com o Yosys (seção "Tamanho"). No Quartus, com área e
+frequência máxima, só passaram a CNN de referência em série, o porte dela
+para o SAPHO e um circuito do jet tagger (seção "A CNN de referência").
+Nada foi para a placa.
 
 ## Em outro computador
 
@@ -44,8 +50,12 @@ O projeto é um projeto AURORA (`serena.spf`). Da raiz:
 python3 modelo/compila_npu.py    # compila as duas redes para a NPU (--mult 4: com 4 MACs; --esparsa: pula pesos nulos)
 aurora sim tb/npu_tb.v           # a NPU com as duas redes; imprime PASSOU ou FALHOU
 python3 modelo/demo_npu.py       # uma NPU por conjunto de redes; grava medidas/npu_conjuntos.md
-python3 modelo/gera_dedicado.py redes/jet_tagger --mult 12   # o circuito dedicado, com 12 multiplicadores
-aurora sim gerado/jet_tagger_m12/rede_tb.v                   # confere o circuito gerado
+python3 modelo/gera_dedicado.py redes/jet_tagger --mult 133  # o circuito dedicado, com 133 multiplicadores
+aurora sim gerado/jet_tagger_m133/rede_tb.v                  # confere o circuito gerado
+python3 modelo/exporta_keras.py redes/tile_cnn/modelo_cnn.keras redes/tile_cnn/rede.json   # a CNN de referência
+python3 modelo/quantiza_janelas.py redes/tile_cnn            # a grade de bits e o rede_fixa.json dela
+python3 modelo/gera_dedicado.py redes/tile_cnn --mult 4      # a CNN em série, com 4 MACs
+aurora sim gerado/tile_cnn_serie_m4/rede_tb.v                # confere
 python3 modelo/gera_dedicado.py redes/jet_podada --esparsa   # em série, pulando os pesos nulos
 python3 modelo/demo_dedicado.py  # o botão em seis redes; grava medidas/dedicado.md
 python3 modelo/gera_sapho.py redes/jet_tagger --forma dirac  # a rede em C±, num processador SAPHO
@@ -53,6 +63,7 @@ aurora sim gerado/sapho_jet_tagger_dirac/sapho_tb.v --fast   # confere as saída
 aurora sim -p jet_tagger_dirac   # o mesmo processador com o testbench do YANC; mostra as saídas
 python3 modelo/demo_sapho.py     # os quatro SAPHOs do jet tagger; grava medidas/sapho.md
 python3 modelo/sintetiza.py      # síntese de todos para Cyclone V (Yosys); grava medidas/sintese.md
+python3 modelo/quartus.py        # a CNN em série no Quartus: ALMs, DSPs e Fmax; grava medidas/quartus.md
 uv run --no-project --python 3.12 --with matplotlib python modelo/grafico.py   # o gráfico; grava medidas/latencia_custo.png
 python3 modelo/gera_vetores.py   # escreve os vetores do MAC e da camada dedicada
 aurora sim tb/densa_tb.v         # a camada densa dedicada
@@ -84,6 +95,12 @@ o teste exercitar a saturação, e `gera_vetores.py 2 0 7` dá 7 MACs à
 camada. O testbench lê os parâmetros da camada de
 `tb/vetores/densa_param.vh`, então basta gerar e simular de novo.
 
+No Windows o comando é `python`, e os scripts gravam e leem em UTF-8 (antes
+gravavam na página de código do sistema, e os comentários com acento dos
+arquivos gerados saíam diferentes). No terminal, `PYTHONIOENCODING=utf-8`
+acerta os acentos do que os scripts imprimem. `sintetiza.py` pergunta a
+pasta do bundle a `aurora tools`, e roda nos dois sistemas.
+
 Os scripts que leem os dados ou o modelo do Keras precisam de numpy, pyarrow
 ou h5py, e rodam pelo `uv` (o comando está no cabeçalho de cada um). A ordem,
 quando a rede ou os bits mudam: `exporta_keras.py` (ou `treina_rede.py`),
@@ -102,6 +119,7 @@ quando a rede ou os bits mudam: `exporta_keras.py` (ou `treina_rede.py`),
 | `gerado/` | os circuitos escritos pelo gerador, um por pasta |
 | `tb/rede_tb.v.modelo`, `tb/rede_serie_tb.v.modelo` | os moldes do testbench dos circuitos gerados, em camadas e em série |
 | `modelo/compara_alkaid.py` | descreve a rede ao alkaid, compara as saídas com o modelo de referência e gera o Verilog dele em `gerado/alkaid_NOME/` |
+| `modelo/quartus.py` | compila circuitos de `gerado/` no Quartus (o de `QUARTUS_ROOTDIR`), com o topo sozinho e as portas em pinos virtuais, e grava ALMs, registros, DSPs, M10K e Fmax em `medidas/quartus.md`; os projetos ficam em `quartus/`, fora do git |
 | `modelo/sintetiza.py` | sintetiza as NPUs, os circuitos dedicados, os do alkaid e os SAPHOs para Cyclone V com o Yosys do bundle da AURORA e grava a tabela em `medidas/` |
 | `modelo/gera_sapho.py` | escreve a rede em C± para um processador SAPHO, em laço ou em notação de Dirac, com os pesos em arquivos, e o testbench que confere e conta os ciclos |
 | `modelo/demo_sapho.py` | gera e simula os quatro SAPHOs do jet tagger e grava a tabela em `medidas/` |
@@ -113,8 +131,10 @@ quando a rede ou os bits mudam: `exporta_keras.py` (ou `treina_rede.py`),
 | `modelo/prepara_constituintes.py` | prepara as entradas da rede conv1D a partir dos `.h5` de constituintes dos jatos |
 | `modelo/treina_conv.py` | treina a rede conv1D, só com numpy |
 | `redes/jet_conv/dados/` | 60 mil jatos do "HLS4ML LHC Jet dataset (30 particles)" (Zenodo, DOI 10.5281/zenodo.3601436, CC BY 4.0), os seis primeiros arquivos da parte de validação, 175 MB, e o `constituintes.npz` feito deles (11 MB): não vão para o repositório |
-| `modelo/exporta_keras.py` | lê uma rede Keras (.json e .h5) e grava a descrição da rede; dobra a normalização em lote na camada densa anterior |
-| `redes/` | as sete redes, cada uma com `rede.json` e `rede_fixa.json` (tabela abaixo) |
+| `modelo/exporta_keras.py` | lê uma rede Keras (.json e .h5, ou o .keras do Keras 3) e grava a descrição da rede: densas e conv1D, com a normalização em lote dobrada na camada anterior ou na seguinte |
+| `modelo/quantiza_janelas.py` | passa para ponto fixo uma rede de regressão sobre janelas de amostras (a CNN de referência), imprime a grade de erro contra o float e grava o `rede_fixa.json` com 100 vetores de teste |
+| `redes/tile_cnn/` | a CNN de referência: `modelo_cnn.keras` (do repositório DiogoCardinot/RedeNeuralConvolucionalFPGA), `janelas.json` (as 20 janelas de teste do porte para o SAPHO), `rede.json` e `rede_fixa.json` |
+| `redes/` | as sete redes de jatos, cada uma com `rede.json` e `rede_fixa.json` (tabela abaixo) |
 | `medidas/` | gerado por `demo_npu.py`, `demo_dedicado.py`, `demo_sapho.py` e `sintetiza.py` |
 | `redes/jet_tagger/dados/` | o conjunto `hls4ml_lhc_jets_hlf` do OpenML (id 42468, CC BY, DOI 10.5281/zenodo.3602260), 80 MB: não vai para o repositório |
 | `modelo/analisa_dados.py` | acurácia em float, faixa de cada camada e acurácia em ponto fixo por número de bits |
@@ -178,7 +198,17 @@ forma. `jet_norm_lote` usa 12 bits de fração nos pesos e 6 nas ativações,
 - A conv1D é a mesma conta repetida: os mesmos pesos sobre uma janela das
   ativações que anda um passo por posição. As ativações de uma sequência
   ficam posição por posição, com os canais juntos, então a janela é um
-  trecho contíguo. Sem preenchimento nas pontas.
+  trecho contíguo.
+- O preenchimento nas pontas (`preenche`, o "same" do Keras) são ativações
+  nulas antes e depois da sequência, e a janela anda sobre a sequência
+  preenchida. O produto por zero entra na soma como qualquer outro.
+- Com `vies_por_posicao`, a conv1D tem um viés para cada posição da janela,
+  e não um só. É o que sobra de uma normalização em lote dobrada numa conv1D
+  com preenchimento (seção "A CNN de referência").
+- O corte do deslocamento vira arredondamento para o mais próximo se o viés
+  levar meio bit a mais (`2^(DESLOCA - 1)`). Isso é escolha de quem
+  quantiza, e não muda o circuito: `quantiza_janelas.py` faz,
+  `quantiza_rede.py` não.
 
 As larguras de cada camada estão em `rede_fixa.json`. No jet tagger vêm de
 10 bits de fração nos pesos e 4 nas ativações (a grade de `analisa_bits.py`),
@@ -205,7 +235,12 @@ que elas usam:
   com um MAC e sem conv1D);
 - `TEM_CONV`: se nenhuma camada é conv1D, o bloco não é gerado (contador de
   posições, início da janela, volta dos ponteiros de pesos e vieses a cada
-  posição) e o comando perde os campos de posições e de passo.
+  posição) e o comando perde os campos de posições e de passo;
+- `TEM_PREENCHE`: se nenhuma conv1D tem preenchimento nas pontas, o bloco que
+  lê zero fora da sequência não é gerado (dois comparadores e um subtrator
+  no índice da janela) e o comando perde os dois campos dele;
+- `TEM_VIES_POS`: se nenhuma conv1D tem viés por posição, o ponteiro de
+  vieses volta sempre ao começo a cada posição e o comando perde o bit.
 
 O `rtl/npu.v` é um só; os blocos opcionais estão em `generate`. O formato do
 comando está no cabeçalho de `compila_npu.py`, e a interface e os tempos no
@@ -264,14 +299,19 @@ Toda camada satura em `XB` bits na NPU, e não na largura própria de cada
 camada como em `rede_fixa.json`. Nos 100 jatos de cada rede isso não mudou
 nenhuma saída.
 
-O que os parâmetros ainda não cobrem: conv1D com preenchimento nas pontas,
-pooling, e ativação que não seja a ReLU. O lint (`aurora check --lint`)
-elabora a NPU com os parâmetros de fábrica, sem a conv1D; o bloco da conv1D
-só foi compilado pelo Icarus.
+O que os parâmetros ainda não cobrem: pooling, e ativação que não seja a
+ReLU. O lint (`aurora check --lint`) elabora a NPU com os parâmetros de
+fábrica, sem a conv1D; os blocos da conv1D, do preenchimento e do viés por
+posição só foram compilados pelo Icarus.
 
-Não medido: área e Fmax. Não há Quartus neste computador, e o Yosys do
-bundle da AURORA não chega ao mapeamento em LUT (falta o ABC onde ele o
-procura).
+O comando de uma rede com preenchimento tem mais campos, e pode passar da
+largura da porta de carga, que é a do acumulador. A CNN de referência tem um
+comando de 52 bits para uma porta de 47: `compila_npu.py` a recusa, e ela só
+entra com a rede fixa em memória (a forma em série do circuito dedicado).
+
+A NPU carregável não passou pelo Quartus: não há Fmax dela. O tamanho pelo
+Yosys está na seção "Tamanho", e o Quartus da forma em série, na seção "A
+CNN de referência".
 
 ## O circuito dedicado e o botão de multiplicadores
 
@@ -463,6 +503,237 @@ O que vale saber sobre as ferramentas:
 - O gerador só faz camadas densas. Os pesos nulos não são pulados em
   nenhuma das duas formas, então `jet_podada` custaria os mesmos ciclos.
 
+## A CNN de referência
+
+É a rede de Cardinot, Peralva, Libotte e Andrade Filho (Applied Sciences
+16(13):6414, 2026), que estima a amplitude de um pulso a partir de 7
+amostras do ADC: Conv1D de 32 filtros e núcleo 5, normalização em lote,
+Conv1D de 16 filtros e núcleo 3, normalização em lote, e densas de 112 para
+64, 32 e 1. As duas convoluções têm preenchimento "same" e a normalização vem
+depois da ReLU. O grupo a portou para um SAPHO em C± com ponto flutuante
+(XXIX ENMC), e o artigo dá 432.677 ciclos por inferência. O modelo treinado
+(`redes/tile_cnn/modelo_cnn.keras`) vem do repositório
+DiogoCardinot/RedeNeuralConvolucionalFPGA.
+
+O que ela pediu a mais do projeto:
+
+- **Exportador.** `exporta_keras.py` passou a ler o arquivo `.keras` do Keras
+  3 e as camadas Conv1D, Reshape e Flatten.
+- **Normalização em lote depois da ReLU.** Não dá para dobrar na camada
+  anterior, então é dobrada na seguinte: cada peso é multiplicado pela escala
+  do canal que lê, e o viés ganha a soma dos pesos vezes o desvio. A segunda
+  normalização entra assim na primeira densa. A primeira entra na segunda
+  conv1D, que tem preenchimento: nas duas pontas a janela tem menos termos, e
+  o viés fica um por posição (7 x 16 em vez de 16). A rede sai com 11.089
+  parâmetros, os 11.281 do artigo menos os 192 das duas normalizações, e sem
+  as 336 multiplicações delas.
+- **Preenchimento.** A NPU ganhou o bloco que lê zero fora da sequência e o
+  viés por posição (seções "Aritmética" e "A NPU").
+
+A rede dobrada foi conferida em float contra a conta do porte para o SAPHO,
+feita com os pesos em texto do porte e sem dobrar nada: em 421 janelas, a
+maior diferença é de 4,2e-4 em saídas de até 8084. Essa conferência foi
+feita à parte e não está no repositório. O Keras não foi rodado: o
+TensorFlow do computador em que isto foi feito não carrega.
+
+### Bits
+
+`quantiza_janelas.py` mede o erro da rede em ponto fixo contra o float para
+cada par de bits de fração (pesos e ativações). Média e máximo de
+|fixo - float| na saída, em contagens do ADC, em 20 mil pulsos sintéticos:
+
+| Fração dos pesos | Ativações com 4 | com 6 | com 8 |
+|---|---|---|---|
+| 12 | 0,55 e 2,68 | 0,51 e 1,84 | 0,51 e 1,81 |
+| 14 | 0,28 e 2,99 | **0,20 e 0,61** | 0,19 e 0,46 |
+| 16 | 0,22 e 2,99 | 0,10 e 0,53 | 0,09 e 0,23 |
+
+Ficou 14 e 6: ativações de 18 bits, pesos de 20 e acumulador de 47 na forma
+em série. Nas 20 janelas de ruído o erro é de 0,02 em média e 0,08 no
+máximo. Com 12 e 6 os pesos caem para 18 bits e o produto cabe em um
+multiplicador de 18 x 18, com o erro médio em 0,5 contagem.
+
+O arredondamento dobrado no viés fez diferença aqui. Sem ele, com 12 e 4, o
+erro médio era de 3,5 contagens: o corte erra sempre para o mesmo lado, e a
+densa do meio tem pesos de até 17,6 que ampliam o erro. Com ele, 0,55.
+
+O que é provisório nesses números, porque não há dados com pulsos no
+repositório:
+
+- os pulsos são sintéticos: amplitude de 0 a 1023 vezes uma forma de pulso
+  aproximada, escrita de memória, mais ruído com o desvio das 20 janelas de
+  verdade (1,5 contagem);
+- a entrada foi suposta um inteiro com sinal de 12 bits, de -2048 a 2047
+  contagens, que é a faixa que o porte para o SAPHO aceita;
+- os bits inteiros de cada camada vêm da faixa medida nesses pulsos.
+
+Com os dados de treino da rede, basta trocar `redes/tile_cnn/janelas.json` e
+rodar de novo. Nada disso muda a conferência do hardware, que é contra o
+modelo em ponto fixo e não contra o float.
+
+### No hardware
+
+Em série, com a rede fixa em memória, conferida bit a bit com 100 vetores:
+as 20 janelas de ruído, 60 pulsos sintéticos e 20 vetores fora da faixa (os
+dois cantos e amostras sorteadas na faixa inteira), em que 101 ativações
+saturam em 18 dos 20.
+
+| Circuito | MACs | Ciclos por inferência | Vezes menos que o SAPHO |
+|---|---|---|---|
+| SAPHO em C±, do artigo do ENMC | | 432.677 | |
+| série | 1 | 21.147 | 20 |
+| série | 2 | 10.603 | 41 |
+| série | 4 | 5.331 | 81 |
+| série | 8 | 2.695 | 161 |
+| série | 16 | 1.377 | 314 |
+
+A latência medida é igual à prevista nos cinco. Os 21.147 ciclos são as 7
+entradas, os 21.120 produtos e 4 ciclos por camada. Dos produtos, 1.216 são
+por zero, no preenchimento; sem eles sobram os 19.904 do artigo.
+
+A comparação com o SAPHO é em ciclos, e os dois não fazem a mesma conta: o
+programa em C± usa o ponto flutuante do processador, e o circuito, ponto
+fixo. O número do SAPHO é o do artigo e não foi medido de novo aqui. A
+comparação em tempo e em área está mais abaixo, em "No Quartus".
+
+Dois erros postos de propósito no comando gravado foram pegos pelo teste: a
+segunda conv1D sem o bit do viés por posição, e a primeira sem o fim da
+sequência (lendo o que estava na memória no lugar do zero).
+
+### Em LUTs
+
+Pelo Yosys, para Cyclone V. É estimativa de síntese (seção "Tamanho"); o
+resultado do Quartus vem logo abaixo:
+
+| MACs | Ciclos por inferência | LUTs | Registros | Multiplicadores | M10K |
+|---|---|---|---|---|---|
+| 1 | 21.147 | 645 | 217 | 1 | 35 |
+| 2 | 10.603 | 942 | 272 | 2 | 37 |
+| 4 | 5.331 | 1575 | 394 | 4 | 41 |
+| 8 | 2.695 | 2759 | 647 | 8 | 50 |
+| 16 | 1.377 | 5380 | 1161 | 16 | 67 |
+
+De 1 para 16 MACs são 15,4 vezes menos ciclos por 8,3 vezes as LUTs. Cada
+MAC a mais custa perto de 315 LUTs, contra 245 no jet tagger em série.
+Deduzo que é a palavra mais larga (ativações de 18 bits em vez de 13);
+não medi por partes.
+
+O produto é de 18 x 20 bits, e o Yosys gasta um multiplicador de 27 x 27
+por MAC (conferido com 1 e com 16; no jet tagger são de 18 x 18). Com 12
+bits de fração nos pesos o produto caberia em 18 x 18 (seção "Bits"), o
+que não foi sintetizado.
+
+Com um MAC a CNN tem 1,8 vez as LUTs do jet tagger em série (645 contra
+357) e 35 blocos de memória contra 18.
+
+### No Quartus
+
+`quartus.py` compila cada circuito no Quartus Prime Lite 25.1 para a
+Cyclone V da DE10-Nano (5CSEBA6U23I7), com o topo sozinho, as portas em
+pinos virtuais e o relógio pedido em 10 ns. Fmax é a menor entre os
+modelos lentos (a de -40 °C), com uma semente:
+
+| MACs | Ciclos | ALMs | Registros | DSPs | M10K | Fmax (MHz) | Tempo por inferência (µs) |
+|---|---|---|---|---|---|---|---|
+| 1 | 21.147 | 241 | 206 | 1 | 43 | 73,0 | 289,8 |
+| 2 | 10.603 | 473 | 313 | 2 | 42 | 71,0 | 149,3 |
+| 4 | 5.331 | 690 | 510 | 4 | 44 | 67,7 | 78,8 |
+| 8 | 2.695 | 1177 | 886 | 8 | 40 | 64,5 | 41,8 |
+| 16 | 1.377 | 2281 | 1648 | 16 | 47 | 53,5 | 25,7 |
+
+O tempo é a latência dividida pela Fmax: de 3,5 mil a 39 mil inferências
+por segundo. De 1 para 16 MACs o tempo cai 11,3 vezes por 9,5 vezes os
+ALMs: menos que as 15,4 vezes dos ciclos, porque a frequência cai de 73
+para 53,5 MHz. Com 16 MACs o circuito ocupa 5% dos ALMs, 14% dos blocos
+DSP e 8% dos M10K da peça (41.910, 112 e 553, pelo relatório do Quartus).
+Cada multiplicador é um bloco DSP em modo 27 x 27.
+
+O relógio de 10 ns não foi atendido em nenhum dos cinco, então a Fmax é o
+que o Quartus conseguiu tentando chegar a 100 MHz. O caminho mais lento,
+pelo analisador de tempo:
+
+- com 1 MAC: da memória de pesos ao acumulador, passando pelo
+  multiplicador (3,7 ns dentro do bloco DSP) e pelo somador de 47 bits, em
+  um ciclo só;
+- com 16 MACs: da memória de ativações ao acumulador, passando pela
+  escolha da faixa (16 para 1), pelo zero do preenchimento, pelo
+  multiplicador e pelo somador.
+
+Um registro entre a leitura e o produto, ou entre o produto e a soma, deve
+subir a frequência ao custo de ciclos; é dedução do caminho, não foi
+feito.
+
+Contra o Yosys, os ALMs do Quartus ficam entre 0,37 e 0,50 das LUTs
+contadas lá (0,40 no jet tagger em série com 1 MAC, que deu 144 ALMs, 128
+registros, 1 DSP, 18 M10K e 78,8 MHz). Um ALM tem duas LUTs, então a
+ordem de grandeza é a esperada. Os blocos de memória são mais no Quartus
+(43 contra 35 com 1 MAC) e os registros também com muitos MACs (1648
+contra 1161 com 16); não investiguei por quê.
+
+O que estes números não são:
+
+- Não há simulação do circuito depois da síntese nem teste em placa. A
+  conferência bit a bit é a do Verilog, no Icarus.
+- Uma semente só, e um período pedido só. Não medi quanto a Fmax varia
+  com a semente nem com a restrição.
+
+#### Contra o SAPHO
+
+O porte da CNN para o SAPHO (o processador `cnn_sapho` do repositório
+`sapho_cnn`, já compilado pelo YANC, com a biblioteca do processador do
+bundle da AURORA) passou pelo mesmo `quartus.py`: mesma peça, mesmo
+relógio pedido, pinos virtuais, uma semente.
+
+```
+python3 modelo/quartus.py --latencia 432677 sapho:CAMINHO/sapho_cnn/cnn_sapho/cnn_sapho
+```
+
+| Circuito | Ciclos | ALMs | Registros | DSPs | M10K | Fmax (MHz) | Tempo por inferência | Vezes mais rápido | ALMs contra o SAPHO |
+|---|---|---|---|---|---|---|---|---|---|
+| SAPHO, CNN em C± | 432.677 | 2385 | 2543 | 3 | 50 | 37,3 | 11.587 µs | 1 | 1 |
+| série, 1 MAC | 21.147 | 241 | 206 | 1 | 43 | 73,0 | 289,8 µs | 40 | 0,10 |
+| série, 2 MACs | 10.603 | 473 | 313 | 2 | 42 | 71,0 | 149,3 µs | 78 | 0,20 |
+| série, 4 MACs | 5.331 | 690 | 510 | 4 | 44 | 67,7 | 78,8 µs | 147 | 0,29 |
+| série, 8 MACs | 2.695 | 1177 | 886 | 8 | 40 | 64,5 | 41,8 µs | 277 | 0,49 |
+| série, 16 MACs | 1.377 | 2281 | 1648 | 16 | 47 | 53,5 | 25,7 µs | 451 | 0,96 |
+
+Com um MAC o circuito gerado faz a inferência 40 vezes mais rápido em um
+décimo dos ALMs. Com 16 MACs, 451 vezes mais rápido nos mesmos ALMs do
+processador, com 16 blocos DSP no lugar de 3. O ganho em tempo é o dos
+ciclos (20 a 314 vezes) vezes o da frequência (1,4 a 2 vezes).
+
+O que pesa nessa comparação:
+
+- Os 432.677 ciclos são os do artigo do ENMC. Não medi de novo, e supus
+  que o processador compilado nesta pasta é o do artigo.
+- O processador é o porte como está, sem enxugar. Dos 2385 ALMs, 1014 são
+  a pilha de dados (64 palavras de 32 bits, que o Quartus faz em
+  registros) e 574 o divisor em ponto flutuante. Sem a divisão no programa
+  e com a pilha em bloco de memória, ele ficaria perto de 800 ALMs: é
+  conta minha sobre o relatório por bloco, não um resultado. Mesmo assim
+  seria 3 vezes o circuito com um MAC.
+- O caminho mais lento do SAPHO vai da memória de dados à pilha, passando
+  pelo somador em ponto flutuante. Os dois lados usam o relógio pedido de
+  10 ns, que nenhum atende.
+- As contas não são as mesmas: ponto flutuante de 32 bits no SAPHO, ponto
+  fixo de 18 e 20 bits no circuito.
+
+A análise do Quartus leva de 4 a 14 minutos por circuito. Pelo registro
+dele, as memórias de pesos e de vieses, que na rede fixa nunca são
+escritas, são primeiro montadas como tabela em lógica e só depois trocadas
+por blocos de memória (`Inferred altsyncram ... Mux19_rtl_0`). O resultado
+usa blocos, mas o caminho é lento.
+
+O que falta para esta rede:
+
+- **Mais de 16 MACs.** Na série os MACs têm que dividir os filtros de toda
+  conv1D, e a segunda tem 16. A forma em camadas, que somaria as entradas em
+  paralelo, não faz conv1D.
+- **A NPU carregável.** O comando tem 52 bits e a porta de carga, 47.
+- **Na placa.** Pinos de verdade, ou o circuito atrás de um adaptador.
+- **Registro no caminho do MAC**, para subir a frequência.
+- **Erro com pulsos de verdade**, e a comparação com o Keras rodando.
+
 ## Tamanho
 
 `sintetiza.py` passa cada circuito pelo Yosys do bundle da AURORA
@@ -470,6 +741,22 @@ O que vale saber sobre as ferramentas:
 síntese: sem posicionamento, sem roteamento, sem frequência máxima, e o
 Quartus pode contar diferente para o mesmo Verilog. A tabela inteira está em
 `medidas/sintese.md` (`sintetiza.py npu serie` refaz só essas seções).
+
+As seções `npu` e `serie` foram refeitas no Windows depois que a NPU ganhou
+o preenchimento e o viés por posição. Com o RTL de antes, o Yosys do
+Windows dá os números que tinham saído no Linux, nos dois circuitos em
+que conferi (`jet_conv` com 8 MACs e `jet_tagger` com 16, em série). Com
+o RTL de agora, das 60 linhas que já existiam 51 saíram iguais e 9
+mexeram entre 3 LUTs a menos e 9 a mais, com registros, multiplicadores e
+memórias iguais em todas. Não é circuito a mais: em 8 conjuntos de NPU
+conferidos antes do mapeamento em LUTs (7 sem conv1D e 1 com), as
+células são as mesmas de antes, tipo por tipo, e entre eles está "as
+seis densas", que depois do `abc9` sai com as 9 LUTs a mais. Em outros
+2, com conv1D, sobram de 1 a 3 portas de diferença, para mais ou para
+menos, que continuam lá com toda a lógica nova desfeita; deduzo que vêm
+da ordem dos fios e não de lógica. As outras seções (camadas, alkaid e
+SAPHO) não foram refeitas, e o gráfico não foi redesenhado (dois pontos
+dele mudam em 1 LUT).
 
 A NPU, com um MAC:
 
@@ -480,25 +767,25 @@ A NPU, com um MAC:
 | `jet_tagger` e `jet_mlp_b` | 362 | 130 | 1 | 18 |
 | só `jet_conv` | 370 | 179 | 1 | 8 |
 | `jet_conv` e `jet_tagger` | 410 | 193 | 1 | 18 |
-| as seis densas | 594 | 156 | 1 | 131 |
-| as sete | 645 | 216 | 1 | 131 |
+| as seis densas | 603 | 156 | 1 | 131 |
+| as sete | 643 | 216 | 1 | 131 |
 
-A NPU sob medida fica menor: de 645 LUTs e 131 blocos de memória na que
+A NPU sob medida fica menor: de 643 LUTs e 131 blocos de memória na que
 roda as sete redes a 235 LUTs e 1 bloco na que só roda a linear. O bloco da
 conv1D custa perto de 50 LUTs e 60 registros (`jet_tagger` com e sem
 `jet_conv`). O que mais pesa é a memória de pesos, que segue a maior rede.
 
 A NPU de `jet_tagger` e `jet_mlp_b` com mais MACs: 612 LUTs com 2, 1091 com
-4, 2081 com 8 e 4058 com 16, perto de 250 LUTs por MAC.
+4, 2080 com 8 e 4061 com 16, perto de 250 LUTs por MAC.
 
 O jet tagger nas duas formas do circuito dedicado, e no alkaid:
 
 | Forma | Multiplicadores | Latência | LUTs | Registros | M10K |
 |---|---|---|---|---|---|
 | série | 1 | 4288 ciclos | 357 | 125 | 18 |
-| série | 2 | 2176 | 604 | 170 | 20 |
+| série | 2 | 2176 | 605 | 170 | 20 |
 | série | 4 | 1120 | 1078 | 316 | 17 |
-| série | 8 | 576 | 2059 | 561 | 21 |
+| série | 8 | 576 | 2058 | 561 | 21 |
 | série | 16 | 320 | 4025 | 1053 | 28 |
 | série | 32 | 192 | 7997 | 3119 | 13 |
 | série | 64 | 176 | 16249 | 5732 | 26 |
@@ -542,9 +829,10 @@ O que a tabela diz:
   o Yosys as põe em LUTs e registros em vez de blocos (botão 532: nenhum
   M10K, 14220 registros).
 
-Para situar: de memória, a Cyclone V da DE10-Nano tem perto de 42 mil ALMs
-(o dobro disso em LUTs) e 112 blocos DSP. Não conferi na folha de dados. Se
-for isso, o circuito do alkaid para esta rede não cabe nela, e os pontos de
+Para situar: a Cyclone V da DE10-Nano (5CSEBA6U23I7) tem 41.910 ALMs (o
+dobro disso em LUTs), 112 blocos DSP e 553 M10K, pelo relatório do Quartus.
+Pela contagem do Yosys, o circuito do alkaid para esta rede não cabe nela,
+e os pontos de
 266 multiplicadores para cima passam do que ela tem de DSP.
 
 O gráfico junta tudo o que foi medido no jet tagger (`grafico.py`):
@@ -630,12 +918,23 @@ gerado da rede inteira tem a mesma interface.
 6. Circuito dedicado da rede inteira e o gerador que o escreve. **Feito:**
    em camadas (redes densas) e em série (com as ativações em memória).
 7. Pular pesos nulos. **Feito** na NPU e na série, com um MAC.
-8. Tamanho por síntese no Yosys. **Feito.** Falta o Quartus (área de verdade
-   e Fmax) e a comparação com o hls4ml, que precisa do Vitis HLS.
+8. Tamanho por síntese no Yosys. **Feito.** No Quartus (área e Fmax) só a
+   CNN de referência em série e um circuito do jet tagger. Falta a
+   comparação com o hls4ml, que precisa do Vitis HLS.
 9. A mesma rede em um SAPHO, em C±, com os ciclos contados em simulação.
    **Feito:** em laço (66644 ciclos por jato) e em notação de Dirac (15564),
    com palavra de 32 e de 27 bits, contra 4288 do circuito em série com um
    MAC.
-10. O que ficou de fora: conv1D em camadas, pesos esparsos com vários MACs,
+10. A CNN de referência do grupo. **Feito** na forma em série, de 1 a 16
+    MACs: 21.147 ciclos por inferência com um MAC, contra 432.677 do porte
+    para o SAPHO. Para isso entraram a Conv1D no exportador, a normalização
+    em lote dobrada na camada seguinte, e o preenchimento e o viés por
+    posição na NPU. Os bits são provisórios, medidos com pulsos sintéticos.
+    No Quartus, para a Cyclone V da DE10-Nano: de 241 ALMs, 1 DSP e 73,0
+    MHz (290 µs por inferência, 1 MAC) a 2281 ALMs, 16 DSPs e 53,5 MHz
+    (26 µs, 16 MACs). O porte para o SAPHO, na mesma peça: 2385 ALMs, 37,3
+    MHz e 11,6 ms. São de 40 a 451 vezes mais rápido.
+11. O que ficou de fora: conv1D em camadas, pesos esparsos com vários MACs,
     planejador para vazão, registro entre o produto e a soma no MAC, conv1D
-    e pesos esparsos no programa em C±.
+    e pesos esparsos no programa em C±, e a CNN de referência na NPU
+    carregável.

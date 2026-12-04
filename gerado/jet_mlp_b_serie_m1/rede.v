@@ -15,7 +15,7 @@ module rede_jet_mlp_b (
 );
 
 npu #(
-	.XB(11), .WB(13), .AB(30), .AMAX(32), .PMAX(2048), .VMAX(64), .LMAX(4), .SB(6), .TEM_RELU(1), .TEM_CONV(0), .DESLOCA_FIXO(10), .NM(1), .ESPARSA(0),
+	.XB(11), .WB(13), .AB(30), .AMAX(32), .PMAX(2048), .VMAX(64), .LMAX(4), .SB(6), .TEM_RELU(1), .TEM_CONV(0), .DESLOCA_FIXO(10), .NM(1), .ESPARSA(0), .TEM_PREENCHE(0), .TEM_VIES_POS(0),
 	.N_ENTRADAS(16),
 	.CMD_ARQ("gerado/jet_mlp_b_serie_m1/comandos.hex"), .PESOS_ARQ("gerado/jet_mlp_b_serie_m1/pesos.hex"), .VIES_ARQ("gerado/jet_mlp_b_serie_m1/vies.hex")
 ) rede (

@@ -15,7 +15,7 @@ module rede_jet_conv (
 );
 
 npu #(
-	.XB(12), .WB(12), .AB(32), .AMAX(128), .PMAX(512), .VMAX(8), .LMAX(4), .SB(6), .TEM_RELU(1), .TEM_CONV(1), .DESLOCA_FIXO(10), .NM(8), .ESPARSA(0),
+	.XB(12), .WB(12), .AB(32), .AMAX(128), .PMAX(512), .VMAX(8), .LMAX(4), .SB(6), .TEM_RELU(1), .TEM_CONV(1), .DESLOCA_FIXO(10), .NM(8), .ESPARSA(0), .TEM_PREENCHE(0), .TEM_VIES_POS(0),
 	.N_ENTRADAS(48),
 	.CMD_ARQ("gerado/jet_conv_serie_m8/comandos.hex"), .PESOS_ARQ("gerado/jet_conv_serie_m8/pesos.hex"), .VIES_ARQ("gerado/jet_conv_serie_m8/vies.hex")
 ) rede (

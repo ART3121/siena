@@ -12,4 +12,6 @@ localparam TEM_CONV     = 0;
 localparam DESLOCA_FIXO = 10;
 localparam NM           = 1;
 localparam ESPARSA      = 0;
+localparam TEM_PREENCHE = 0;
+localparam TEM_VIES_POS = 0;
 localparam NREG         = 9956;

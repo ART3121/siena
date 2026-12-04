@@ -65,3 +65,8 @@ A latência conta da primeira entrada ao fim, com as entradas uma por ciclo.
 | jet_larga | 8 | não | 5548 | 5548 | 0 |
 | jet_conv | 1 | não | 6608 | 6608 | 0 |
 | jet_conv | 8 | não | 894 | 894 | 0 |
+| tile_cnn | 1 | não | 21147 | 21147 | 0 |
+| tile_cnn | 2 | não | 10603 | 10603 | 0 |
+| tile_cnn | 4 | não | 5331 | 5331 | 0 |
+| tile_cnn | 8 | não | 2695 | 2695 | 0 |
+| tile_cnn | 16 | não | 1377 | 1377 | 0 |

@@ -13,18 +13,18 @@ MLAB é contado em células de 32 palavras de 1 bit (a regra do Yosys para memó
 | só a pequena | ReLU | 2048 | 304 | 110 | 1 | 5 | 12 |
 | só o jet tagger | ReLU | 8192 | 362 | 130 | 1 | 18 | 14 |
 | só a de normalização em lote | ReLU | 8192 | 377 | 128 | 1 | 14 | 14 |
-| só a larga | ReLU | 65536 | 411 | 140 | 1 | 99 | 16 |
+| só a larga | ReLU | 65536 | 408 | 140 | 1 | 99 | 16 |
 | só a conv1D | ReLU, conv1D | 4096 | 370 | 179 | 1 | 8 | 30 |
 | linear e pequena | ReLU | 2048 | 309 | 111 | 1 | 5 | 12 |
 | jet tagger, inteiro e podado | ReLU | 8192 | 362 | 130 | 1 | 18 | 14 |
 | jet tagger e pequena | ReLU | 8192 | 362 | 130 | 1 | 18 | 14 |
 | conv1D e jet tagger | ReLU, conv1D | 8192 | 410 | 193 | 1 | 18 | 30 |
-| as seis densas | ReLU, deslocador variável | 65536 | 594 | 156 | 1 | 131 | 22 |
-| as sete | ReLU, conv1D, deslocador variável | 65536 | 645 | 216 | 1 | 131 | 36 |
+| as seis densas | ReLU, deslocador variável | 65536 | 603 | 156 | 1 | 131 | 22 |
+| as sete | ReLU, conv1D, deslocador variável | 65536 | 643 | 216 | 1 | 131 | 36 |
 | jet tagger e pequena | ReLU, 2 MACs | 4096 | 612 | 176 | 2 | 20 | 14 |
 | jet tagger e pequena | ReLU, 4 MACs | 2048 | 1091 | 323 | 4 | 20 | 66 |
-| jet tagger e pequena | ReLU, 8 MACs | 1024 | 2081 | 568 | 8 | 24 | 118 |
-| jet tagger e pequena | ReLU, 16 MACs | 512 | 4058 | 1061 | 16 | 32 | 222 |
+| jet tagger e pequena | ReLU, 8 MACs | 1024 | 2080 | 568 | 8 | 24 | 118 |
+| jet tagger e pequena | ReLU, 16 MACs | 512 | 4061 | 1061 | 16 | 32 | 222 |
 | conv1D e jet tagger | ReLU, conv1D, 8 MACs | 1024 | 2177 | 632 | 8 | 24 | 134 |
 | as sete | ReLU, conv1D, deslocador variável, 8 MACs | 8192 | 3228 | 651 | 8 | 136 | 140 |
 | jet tagger, inteiro e podado | ReLU, pula nulos | 8192 | 343 | 142 | 1 | 25 | 14 |
@@ -39,19 +39,24 @@ MLAB é contado em células de 32 palavras de 1 bit (a regra do Yosys para memó
 | jet_linear, 1 MACs | 1 | 100 | 239 | 125 | 1 | 1 | 10 |
 | jet_mlp_b, 1 MACs | 1 | 1132 | 300 | 110 | 1 | 5 | 0 |
 | jet_tagger, 1 MACs | 1 | 4288 | 357 | 125 | 1 | 18 | 0 |
-| jet_tagger, 2 MACs | 2 | 2176 | 604 | 170 | 2 | 20 | 0 |
+| jet_tagger, 2 MACs | 2 | 2176 | 605 | 170 | 2 | 20 | 0 |
 | jet_tagger, 4 MACs | 4 | 1120 | 1078 | 316 | 4 | 17 | 52 |
-| jet_tagger, 8 MACs | 8 | 576 | 2059 | 561 | 8 | 21 | 104 |
+| jet_tagger, 8 MACs | 8 | 576 | 2058 | 561 | 8 | 21 | 104 |
 | jet_tagger, 16 MACs | 16 | 320 | 4025 | 1053 | 16 | 28 | 208 |
 | jet_tagger, 32 MACs | 32 | 192 | 7997 | 3119 | 32 | 13 | 416 |
 | jet_tagger, 64 MACs | 64 | 176 | 16249 | 5732 | 64 | 26 | 832 |
 | jet_tagger, 1 MACs, pula nulos | 1 | 4261 | 338 | 135 | 1 | 25 | 0 |
 | jet_podada, 1 MACs | 1 | 4288 | 357 | 125 | 1 | 18 | 0 |
 | jet_podada, 1 MACs, pula nulos | 1 | 200 | 328 | 130 | 1 | 3 | 0 |
-| jet_larga, 1 MACs | 1 | 42140 | 401 | 137 | 1 | 99 | 0 |
+| jet_larga, 1 MACs | 1 | 42140 | 398 | 137 | 1 | 99 | 0 |
 | jet_larga, 8 MACs | 8 | 5548 | 1724 | 480 | 8 | 102 | 80 |
 | jet_conv, 1 MACs | 1 | 6608 | 366 | 161 | 1 | 8 | 0 |
-| jet_conv, 8 MACs | 8 | 894 | 1938 | 804 | 8 | 5 | 96 |
+| jet_conv, 8 MACs | 8 | 894 | 1939 | 804 | 8 | 5 | 96 |
+| tile_cnn, 1 MACs | 1 | 21147 | 645 | 217 | 1 | 35 | 0 |
+| tile_cnn, 2 MACs | 2 | 10603 | 942 | 272 | 2 | 37 | 0 |
+| tile_cnn, 4 MACs | 4 | 5331 | 1575 | 394 | 4 | 41 | 0 |
+| tile_cnn, 8 MACs | 8 | 2695 | 2759 | 647 | 8 | 50 | 0 |
+| tile_cnn, 16 MACs | 16 | 1377 | 5380 | 1161 | 16 | 67 | 0 |
 
 ## Circuito dedicado em camadas, por botão
 

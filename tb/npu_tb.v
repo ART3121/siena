@@ -24,7 +24,8 @@ wire [NM*XB-1:0]    y_dado;
 
 npu #(
 	.XB(XB), .WB(WB), .AB(AB), .AMAX(AMAX), .PMAX(PMAX), .VMAX(VMAX), .LMAX(LMAX), .SB(SB),
-	.TEM_RELU(TEM_RELU), .TEM_CONV(TEM_CONV), .DESLOCA_FIXO(DESLOCA_FIXO), .NM(NM), .ESPARSA(ESPARSA)
+	.TEM_RELU(TEM_RELU), .TEM_CONV(TEM_CONV), .DESLOCA_FIXO(DESLOCA_FIXO), .NM(NM), .ESPARSA(ESPARSA),
+	.TEM_PREENCHE(TEM_PREENCHE), .TEM_VIES_POS(TEM_VIES_POS)
 ) dut (
 	.clk(clk), .rst(rst),
 	.cfg_escreve(cfg_escreve), .cfg_qual(cfg_qual), .cfg_ender(cfg_ender), .cfg_dado(cfg_dado),

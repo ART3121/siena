@@ -1,0 +1,128 @@
+{
+ "tile_cnn_serie_m1": {
+  "alms": 241,
+  "registros": 206,
+  "bits_memoria": 343744,
+  "m10k": 43,
+  "dsps": 1,
+  "fmax": 72.97,
+  "fmax_por_modelo": {
+   "Slow 1100mV 100C": 75.28,
+   "Slow 1100mV -40C": 72.97
+  },
+  "topo": "rede_tile_cnn",
+  "periodo": 10.0,
+  "dispositivo": "5CSEBA6U23I7",
+  "segundos": 966,
+  "avisos_readmem": 0,
+  "latencia": 21147
+ },
+ "tile_cnn_serie_m2": {
+  "alms": 473,
+  "registros": 313,
+  "bits_memoria": 328904,
+  "m10k": 42,
+  "dsps": 2,
+  "fmax": 71.01,
+  "fmax_por_modelo": {
+   "Slow 1100mV 100C": 73.1,
+   "Slow 1100mV -40C": 71.01
+  },
+  "topo": "rede_tile_cnn",
+  "periodo": 10.0,
+  "dispositivo": "5CSEBA6U23I7",
+  "segundos": 650,
+  "avisos_readmem": 0,
+  "latencia": 10603
+ },
+ "tile_cnn_serie_m4": {
+  "alms": 690,
+  "registros": 510,
+  "bits_memoria": 324816,
+  "m10k": 44,
+  "dsps": 4,
+  "fmax": 67.66,
+  "fmax_por_modelo": {
+   "Slow 1100mV 100C": 71.18,
+   "Slow 1100mV -40C": 67.66
+  },
+  "topo": "rede_tile_cnn",
+  "periodo": 10.0,
+  "dispositivo": "5CSEBA6U23I7",
+  "segundos": 445,
+  "avisos_readmem": 0,
+  "latencia": 5331
+ },
+ "tile_cnn_serie_m8": {
+  "alms": 1177,
+  "registros": 886,
+  "bits_memoria": 322776,
+  "m10k": 40,
+  "dsps": 8,
+  "fmax": 64.47,
+  "fmax_por_modelo": {
+   "Slow 1100mV 100C": 66.68,
+   "Slow 1100mV -40C": 64.47
+  },
+  "topo": "rede_tile_cnn",
+  "periodo": 10.0,
+  "dispositivo": "5CSEBA6U23I7",
+  "segundos": 467,
+  "avisos_readmem": 0,
+  "latencia": 2695
+ },
+ "tile_cnn_serie_m16": {
+  "alms": 2281,
+  "registros": 1648,
+  "bits_memoria": 315616,
+  "m10k": 47,
+  "dsps": 16,
+  "fmax": 53.55,
+  "fmax_por_modelo": {
+   "Slow 1100mV 100C": 55.49,
+   "Slow 1100mV -40C": 53.55
+  },
+  "topo": "rede_tile_cnn",
+  "periodo": 10.0,
+  "dispositivo": "5CSEBA6U23I7",
+  "segundos": 507,
+  "avisos_readmem": 0,
+  "latencia": 1377
+ },
+ "jet_tagger_serie_m1": {
+  "alms": 144,
+  "registros": 128,
+  "bits_memoria": 138112,
+  "m10k": 18,
+  "dsps": 1,
+  "fmax": 78.8,
+  "fmax_por_modelo": {
+   "Slow 1100mV 100C": 81.1,
+   "Slow 1100mV -40C": 78.8
+  },
+  "topo": "rede_jet_tagger",
+  "periodo": 10.0,
+  "dispositivo": "5CSEBA6U23I7",
+  "segundos": 265,
+  "avisos_readmem": 0,
+  "latencia": 4288
+ },
+ "sapho_cnn_sapho": {
+  "alms": 2385,
+  "registros": 2543,
+  "bits_memoria": 382292,
+  "m10k": 50,
+  "dsps": 3,
+  "fmax": 37.34,
+  "fmax_por_modelo": {
+   "Slow 1100mV 100C": 38.31,
+   "Slow 1100mV -40C": 37.34
+  },
+  "topo": "cnn_sapho",
+  "periodo": 10.0,
+  "dispositivo": "5CSEBA6U23I7",
+  "segundos": 303,
+  "avisos_readmem": 0,
+  "latencia": 432677
+ }
+}

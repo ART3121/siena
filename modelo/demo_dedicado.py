@@ -42,15 +42,17 @@ SERIE = [
     ("jet_podada", 1, False), ("jet_podada", 1, True),
     ("jet_larga", 1, False), ("jet_larga", 8, False),
     ("jet_conv", 1, False), ("jet_conv", 8, False),
+    ("tile_cnn", 1, False), ("tile_cnn", 2, False), ("tile_cnn", 4, False), ("tile_cnn", 8, False),
+    ("tile_cnn", 16, False),
 ]
 
 
 def simula(destino):
     r = subprocess.run(["aurora", "sim", str(destino.relative_to(RAIZ) / "rede_tb.v"), "--timeout", "900"],
-                       cwd=RAIZ, capture_output=True, text=True)
+                       cwd=RAIZ, capture_output=True, text=True, encoding="utf-8", errors="replace")
     # a AURORA põe no projeto todo testbench que simula: este sai de novo
     subprocess.run(["aurora", "remove", str(destino.relative_to(RAIZ) / "rede_tb.v")],
-                   cwd=RAIZ, capture_output=True, text=True)
+                   cwd=RAIZ, capture_output=True, text=True, encoding="utf-8", errors="replace")
     m = re.search(r"rede_tb: PASSOU, (\d+) jatos, latência de (\d+) ciclos, um jato a cada (\d+) ciclos",
                   r.stdout + r.stderr)
     return m, (r.stdout + r.stderr)[-1500:]
@@ -91,7 +93,7 @@ def main():
               % (nome, nm, ", esparsa" if esparsa else "", m.group(2) if m else "?", prevista,
                  "passou" if m else "FALHOU"), flush=True)
     SAIDA.parent.mkdir(exist_ok=True)
-    SAIDA.write_text(
+    SAIDA.write_text(encoding="utf-8", data=
         "# O circuito dedicado e o botão de multiplicadores\n\n"
         "Escrito por modelo/demo_dedicado.py. Cada linha é um circuito escrito por\n"
         "modelo/gera_dedicado.py e conferido bit a bit no Icarus com %d jatos. Tempos em ciclos.\n"

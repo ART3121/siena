@@ -12,6 +12,9 @@ vendor/
 /*_inst.mif
 /pc_*_mem.txt
 
+# os projetos do Quartus que modelo/quartus.py monta
+/quartus/
+
 # Python
 __pycache__/
 

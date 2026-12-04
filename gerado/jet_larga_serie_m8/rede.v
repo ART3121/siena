@@ -15,7 +15,7 @@ module rede_jet_larga (
 );
 
 npu #(
-	.XB(10), .WB(12), .AB(30), .AMAX(128), .PMAX(8192), .VMAX(128), .LMAX(8), .SB(6), .TEM_RELU(1), .TEM_CONV(0), .DESLOCA_FIXO(10), .NM(8), .ESPARSA(0),
+	.XB(10), .WB(12), .AB(30), .AMAX(128), .PMAX(8192), .VMAX(128), .LMAX(8), .SB(6), .TEM_RELU(1), .TEM_CONV(0), .DESLOCA_FIXO(10), .NM(8), .ESPARSA(0), .TEM_PREENCHE(0), .TEM_VIES_POS(0),
 	.N_ENTRADAS(16),
 	.CMD_ARQ("gerado/jet_larga_serie_m8/comandos.hex"), .PESOS_ARQ("gerado/jet_larga_serie_m8/pesos.hex"), .VIES_ARQ("gerado/jet_larga_serie_m8/vies.hex")
 ) rede (

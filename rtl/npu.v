@@ -28,6 +28,13 @@
 //   DESLOCA_FIXO  se não for -1, o deslocador é fio e o comando perde o campo
 //   TEM_CONV      a conv1D: a conta da densa repetida, com os mesmos pesos
 //                 sobre uma janela das ativações que anda `passo` por posição
+//   TEM_PREENCHE  o preenchimento nas pontas da conv1D ("same"): a janela
+//                 anda sobre a sequência com ativações nulas antes e depois,
+//                 e o que ela lê fora da sequência entra no MAC como zero. O
+//                 produto por zero é feito: a conta leva os mesmos ciclos.
+//   TEM_VIES_POS  o viés por posição da conv1D: a memória de vieses tem os
+//                 grupos de cada posição em sequência, e o ponteiro não volta
+//                 ao começo a cada posição (os pesos continuam sendo os mesmos)
 //   NM            MACs em paralelo (potência de 2). Cada um faz a soma de uma
 //                 saída, sobre a mesma ativação: as saídas saem em grupos de
 //                 NM, e as memórias de pesos, de vieses e de ativações têm NM
@@ -64,6 +71,8 @@ module npu #(
 	parameter DESLOCA_FIXO = -1,
 	parameter NM = 1,
 	parameter ESPARSA = 0,
+	parameter TEM_PREENCHE = 0,
+	parameter TEM_VIES_POS = 0,
 	parameter N_ENTRADAS = 0,
 	parameter CMD_ARQ = "", PESOS_ARQ = "", VIES_ARQ = ""
 ) (
@@ -86,8 +95,11 @@ localparam GB = KB - MB;                        // bits do endereço de uma pala
 localparam PW = (ESPARSA != 0) ? WB + KB + 1 : WB;  // bits de uma faixa da memória de pesos
 localparam DB = (DESLOCA_FIXO < 0) ? SB : 0;    // bits do campo de deslocamento no comando
 localparam RB = (TEM_RELU != 0) ? 1 : 0;        // bits do campo de ReLU
-localparam OB = (TEM_CONV != 0) ? 2*KB : 0;     // bits dos campos da conv1D: posições e passo
+localparam EB = (TEM_CONV != 0 && TEM_PREENCHE != 0) ? 2*KB + 1 : 0;   // campos do preenchimento
+localparam UB = (TEM_CONV != 0 && TEM_VIES_POS != 0) ? 1 : 0;          // o bit do viés por posição
+localparam OB = (TEM_CONV != 0) ? 2*KB + EB + UB : 0;   // bits dos campos da conv1D: posições, passo e os dois acima
 localparam CB = 2*KB + OB + DB + RB + 1;        // bits de um comando
+localparam BB = (EB != 0) ? KB + 1 : KB;        // bits do início da janela: com preenchimento, passa de AMAX
 
 localparam RECEBE = 2'd0, RODA = 2'd1, ESVAZIA = 2'd2;
 
@@ -118,10 +130,20 @@ endgenerate
 
 // ---- o comando da camada ----------------------------------------------------
 wire [CB-1:0] cmd;
+wire [CB-1:0] cfg_cmd;
+
+// um comando mais largo que a porta de carga só existe com a rede fixa em memória
+generate
+	if (CB <= AB) begin : cmd_cabe
+		assign cfg_cmd = cfg_dado[CB-1:0];
+	end else begin : cmd_largo
+		assign cfg_cmd = {{(CB-AB){1'b0}}, cfg_dado};
+	end
+endgenerate
 
 ram #(.BITS(CB), .PALAVRAS(LMAX), .ARQUIVO(CMD_ARQ)) comandos (
 	.clk(clk),
-	.escreve(cfg_escreve && cfg_qual == 2'd0), .ender_e(cfg_ender[LB-1:0]), .dado_e(cfg_dado[CB-1:0]),
+	.escreve(cfg_escreve && cfg_qual == 2'd0), .ender_e(cfg_ender[LB-1:0]), .dado_e(cfg_cmd),
 	.ender_l(camada), .dado_l(cmd)
 );
 
@@ -139,12 +161,14 @@ wire [KB-1:0] janela;                       // onde a janela começa nas ativaç
 wire [KB-1:0] entradas_m1;                  // entradas da rede, menos 1
 wire [PB-1:0] pp_ini;                       // a primeira palavra de pesos da camada
 wire [VB-1:0] vp_ini;                       // a primeira palavra de vieses da camada
+wire          zera;                         // a ativação lida caiu no preenchimento: entra como zero
 
 generate
 	if (TEM_CONV != 0) begin : com_conv
 		wire [KB-1:0] np_m1 = cmd[3*KB-1:2*KB];
 		wire [KB-1:0] passo = cmd[4*KB-1:3*KB];
-		reg  [KB-1:0] pos, base;
+		reg  [KB-1:0] pos;
+		reg  [BB-1:0] base;                     // onde a janela começa, contando o preenchimento
 		reg  [PB-1:0] pp0;
 		reg  [VB-1:0] vp0;
 
@@ -161,9 +185,23 @@ generate
 		end
 
 		assign ultima_pos = (pos == np_m1);
-		assign janela     = base;
 		assign pp_ini     = pp0;
 		assign vp_ini     = vp0;
+
+		if (TEM_PREENCHE != 0) begin : com_preenche
+			wire [KB-1:0] pre   = cmd[5*KB-1:4*KB];         // ativações nulas antes da sequência
+			wire [KB:0]   acaba = cmd[6*KB:5*KB];           // o preenchimento mais as ativações da sequência
+			wire [KB:0]   idx   = base + k;                 // a ativação do ciclo, contando o preenchimento
+			// janela + k dá idx - pre, o índice na memória (só vale dentro da sequência)
+			assign janela = base[KB-1:0] - pre;
+			// um ciclo depois, junto com a ativação que a memória entrega
+			reg fora1;
+			always @ (posedge clk) fora1 <= (idx < {1'b0, pre}) | (idx >= acaba);
+			assign zera = fora1;
+		end else begin : sem_preenche
+			assign janela = base;
+			assign zera   = 1'b0;
+		end
 
 		// o número de entradas da rede: fixo, ou carregado
 		if (N_ENTRADAS != 0) begin : entradas_fixas
@@ -180,10 +218,21 @@ generate
 		assign entradas_m1 = (N_ENTRADAS != 0) ? N_ENTRADAS - 1 : ne_m1;
 		assign pp_ini      = {PB{1'b0}};
 		assign vp_ini      = {VB{1'b0}};
+		assign zera        = 1'b0;
 	end
 endgenerate
 
 wire volta = fim_pos & ~ultima_pos;         // outra posição: os mesmos pesos de novo
+wire volta_vp;                              // e os mesmos vieses, se a camada não tem um por posição
+
+generate
+	if (UB != 0) begin : com_vies_pos
+		assign volta_vp = volta & ~cmd[4*KB+EB];
+	end else begin : sem_vies_pos
+		assign volta_vp = volta;
+	end
+endgenerate
+
 wire parar;                                 // ESPARSA: a última palavra de pesos da camada passou
 
 // ---- sequenciador -----------------------------------------------------------
@@ -219,7 +268,7 @@ always @ (posedge clk) begin
 		pp <= volta ? pp_ini : pp + 1'b1;
 		k  <= ultimo_k ? {KB{1'b0}} : k + 1'b1;
 		if (ultimo_k) begin
-			vp <= volta ? vp_ini : vp + 1'b1;
+			vp <= volta_vp ? vp_ini : vp + 1'b1;
 			j  <= ultimo_j ? {KB{1'b0}} : j + 1'b1;
 			if (ultimo_j & ultima_pos) begin
 				estado <= ESVAZIA;
@@ -373,10 +422,13 @@ generate
 			fim2      <= rst ? 1'b0 : v1 & ultimo1;
 		end
 
+		// o que a janela lê no preenchimento entra como zero (sem preenchimento, zera é a constante 0)
+		wire [XB-1:0] a_mac = zera ? {XB{1'b0}} : a;
+
 		genvar m;
 		for (m = 0; m < NM; m = m + 1) begin : macs
 			mac #(.XB(XB), .WB(WB), .AB(AB)) soma (
-				.clk(clk), .clr(v1 & primeiro1), .en(v1), .x(a), .w(w[m*WB +: WB]), .acc(acc[m*AB +: AB])
+				.clk(clk), .clr(v1 & primeiro1), .en(v1), .x(a_mac), .w(w[m*WB +: WB]), .acc(acc[m*AB +: AB])
 			);
 		end
 
