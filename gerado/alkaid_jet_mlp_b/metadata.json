@@ -1,0 +1,1 @@
+{"flavor": "verilog", "top_module": "alkaid_jet_mlp_b", "part_name": "xcvu13p-flga2577-2-e", "signal_count": 2, "cost": 19577.809999999998, "adder_size": 1, "carry_size": 1, "reg_bits": 16417, "latency": 11, "clock_period": 5, "max_comb_delay": 52.65625, "clock_uncertainty": 0.1, "io_delay_min": 0.2, "io_delay_max": 0.4}

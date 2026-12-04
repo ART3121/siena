@@ -1,0 +1,90 @@
+// Escrito por modelo/gera_sapho.py: não editar.
+// A rede jet_tagger, de KERAS_3layer.json, normalização dobrada na primeira camada, em C±, na forma laco.
+// Lê as 16 entradas de um jato na porta 0 e escreve as 5 saídas na porta 0.
+#NUBITS 32
+#NUIOIN 1
+#NUIOOU 1
+
+int w1[1024] "w1.txt";
+int b1[64] "b1.txt";
+int w2[2048] "w2.txt";
+int b2[32] "b2.txt";
+int w3[1024] "w3.txt";
+int b3[32] "b3.txt";
+int w4[160] "w4.txt";
+int b4[5] "b4.txt";
+
+int a0[16];
+int a1[64];
+int a2[32];
+int a3[32];
+
+void main()
+{
+    int j, k, p, acc;
+    while (1)
+    {
+        for (j = 0; j < 16; j++) a0[j] = in(0);
+
+        // camada 1, fc1_relu: 16 entradas, 64 saídas
+        p = 0;
+        for (j = 0; j < 64; j++)
+        {
+            acc = b1[j];
+            for (k = 0; k < 16; k++)
+            {
+                acc = acc + w1[p] * a0[k];
+                p++;
+            }
+            acc = pset(acc >>> 10);
+            if (acc > 4095) acc = 4095;
+            a1[j] = acc;
+        }
+
+        // camada 2, fc2_relu: 64 entradas, 32 saídas
+        p = 0;
+        for (j = 0; j < 32; j++)
+        {
+            acc = b2[j];
+            for (k = 0; k < 64; k++)
+            {
+                acc = acc + w2[p] * a1[k];
+                p++;
+            }
+            acc = pset(acc >>> 10);
+            if (acc > 2047) acc = 2047;
+            a2[j] = acc;
+        }
+
+        // camada 3, fc3_relu: 32 entradas, 32 saídas
+        p = 0;
+        for (j = 0; j < 32; j++)
+        {
+            acc = b3[j];
+            for (k = 0; k < 32; k++)
+            {
+                acc = acc + w3[p] * a2[k];
+                p++;
+            }
+            acc = pset(acc >>> 10);
+            if (acc > 2047) acc = 2047;
+            a3[j] = acc;
+        }
+
+        // camada 4, output_softmax: 32 entradas, 5 saídas
+        p = 0;
+        for (j = 0; j < 5; j++)
+        {
+            acc = b4[j];
+            for (k = 0; k < 32; k++)
+            {
+                acc = acc + w4[p] * a3[k];
+                p++;
+            }
+            acc = acc >>> 10;
+            if (acc > 1023) acc = 1023;
+            if (acc < -1024) acc = -1024;
+            out(0, acc);
+        }
+    }
+}

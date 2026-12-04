@@ -1,0 +1,124 @@
+{
+  "metadata": {
+    "projectName": "serena",
+    "createdAt": "2026-12-03T21:53:45.858Z",
+    "lastModified": "2026-12-04T02:09:37.051Z",
+    "computerName": "",
+    "appVersion": "aurora 1.1.0",
+    "projectPath": "/home/aaraujo/Projetos/serena"
+  },
+  "structure": {
+    "basePath": "/home/aaraujo/Projetos/serena",
+    "processors": [
+      {
+        "name": "jet_tagger_laco",
+        "numClocks": 133404
+      },
+      {
+        "name": "jet_tagger_dirac",
+        "numClocks": 31244
+      },
+      {
+        "name": "jet_tagger_laco_b27",
+        "numClocks": 133404
+      },
+      {
+        "name": "jet_tagger_dirac_b27",
+        "numClocks": 31244
+      }
+    ],
+    "folders": [],
+    "topLevelFile": "rtl/npu.v",
+    "testbenchFile": "tb/npu_tb.v",
+    "synthesizableFiles": [
+      {
+        "name": "mac.v",
+        "path": "rtl/mac.v",
+        "isTopLevel": false
+      },
+      {
+        "name": "rom.v",
+        "path": "rtl/rom.v",
+        "isTopLevel": false
+      },
+      {
+        "name": "densa.v",
+        "path": "rtl/densa.v",
+        "isTopLevel": false
+      },
+      {
+        "name": "ram.v",
+        "path": "rtl/ram.v",
+        "isTopLevel": false
+      },
+      {
+        "name": "npu.v",
+        "path": "rtl/npu.v",
+        "isTopLevel": true
+      },
+      {
+        "name": "macp.v",
+        "path": "rtl/macp.v",
+        "isTopLevel": false
+      },
+      {
+        "name": "jet_tagger_laco.v",
+        "path": "jet_tagger_laco/jet_tagger_laco/jet_tagger_laco.v",
+        "isTopLevel": false
+      },
+      {
+        "name": "jet_tagger_dirac.v",
+        "path": "jet_tagger_dirac/jet_tagger_dirac/jet_tagger_dirac.v",
+        "isTopLevel": false
+      },
+      {
+        "name": "jet_tagger_laco_b27.v",
+        "path": "jet_tagger_laco_b27/jet_tagger_laco_b27/jet_tagger_laco_b27.v",
+        "isTopLevel": false
+      },
+      {
+        "name": "jet_tagger_dirac_b27.v",
+        "path": "jet_tagger_dirac_b27/jet_tagger_dirac_b27/jet_tagger_dirac_b27.v",
+        "isTopLevel": false
+      }
+    ],
+    "testbenchFiles": [
+      {
+        "name": "mac_tb.v",
+        "path": "tb/mac_tb.v",
+        "isTopLevel": false
+      },
+      {
+        "name": "densa_tb.v",
+        "path": "tb/densa_tb.v",
+        "isTopLevel": false
+      },
+      {
+        "name": "npu_tb.v",
+        "path": "tb/npu_tb.v",
+        "isTopLevel": true
+      },
+      {
+        "name": "jet_tagger_laco_tb.v",
+        "path": "jet_tagger_laco/jet_tagger_laco/jet_tagger_laco_tb.v",
+        "isTopLevel": false
+      },
+      {
+        "name": "jet_tagger_dirac_tb.v",
+        "path": "jet_tagger_dirac/jet_tagger_dirac/jet_tagger_dirac_tb.v",
+        "isTopLevel": false
+      },
+      {
+        "name": "jet_tagger_laco_b27_tb.v",
+        "path": "jet_tagger_laco_b27/jet_tagger_laco_b27/jet_tagger_laco_b27_tb.v",
+        "isTopLevel": false
+      },
+      {
+        "name": "jet_tagger_dirac_b27_tb.v",
+        "path": "jet_tagger_dirac_b27/jet_tagger_dirac_b27/jet_tagger_dirac_b27_tb.v",
+        "isTopLevel": false
+      }
+    ],
+    "topLevelModule": "npu"
+  }
+}

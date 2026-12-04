@@ -1,0 +1,19 @@
+# dados baixados: a origem está no README, em "O que há"
+redes/*/dados/
+
+# o YANC, clonado à parte para consulta
+vendor/
+
+# o que a AURORA refaz: pasta de trabalho, ondas e as cópias na raiz
+.aurora8/
+*.fst
+*.vvp
+/*_data.mif
+/*_inst.mif
+/pc_*_mem.txt
+
+# Python
+__pycache__/
+
+# binários da simulação do alkaid
+gerado/alkaid_*/sim/*.so

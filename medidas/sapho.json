@@ -1,0 +1,42 @@
+{
+ "jet_tagger_laco": {
+  "rede": "jet_tagger",
+  "forma": "laco",
+  "bits": 32,
+  "instrucoes": 180,
+  "dados": 4548,
+  "latencia": 66644,
+  "intervalo": 66652,
+  "jatos": 100
+ },
+ "jet_tagger_dirac": {
+  "rede": "jet_tagger",
+  "forma": "dirac",
+  "bits": 32,
+  "instrucoes": 12880,
+  "dados": 4551,
+  "latencia": 15564,
+  "intervalo": 15572,
+  "jatos": 100
+ },
+ "jet_tagger_laco_b27": {
+  "rede": "jet_tagger",
+  "forma": "laco",
+  "bits": 27,
+  "instrucoes": 180,
+  "dados": 4548,
+  "latencia": 66644,
+  "intervalo": 66652,
+  "jatos": 100
+ },
+ "jet_tagger_dirac_b27": {
+  "rede": "jet_tagger",
+  "forma": "dirac",
+  "bits": 27,
+  "instrucoes": 12880,
+  "dados": 4551,
+  "latencia": 15564,
+  "intervalo": 15572,
+  "jatos": 100
+ }
+}

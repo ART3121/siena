@@ -1,0 +1,93 @@
+-1 INTERNAL
+-2 void main();
+-3 END
+1 // Escrito por modelo/gera_sapho.py: não editar.
+2 // A rede jet_tagger, de KERAS_3layer.json, normalização dobrada na primeira camada, em C±, na forma laco.
+3 // Lê as 16 entradas de um jato na porta 0 e escreve as 5 saídas na porta 0.
+4 #NUBITS 32
+5 #NUIOIN 1
+6 #NUIOOU 1
+7 
+8 int w1[1024] "w1.txt";
+9 int b1[64] "b1.txt";
+10 int w2[2048] "w2.txt";
+11 int b2[32] "b2.txt";
+12 int w3[1024] "w3.txt";
+13 int b3[32] "b3.txt";
+14 int w4[160] "w4.txt";
+15 int b4[5] "b4.txt";
+16 
+17 int a0[16];
+18 int a1[64];
+19 int a2[32];
+20 int a3[32];
+21 
+22 void main()
+23 {
+24     int j, k, p, acc;
+25     while (1)
+26     {
+27         for (j = 0; j < 16; j++) a0[j] = in(0);
+28 
+29         // camada 1, fc1_relu: 16 entradas, 64 saídas
+30         p = 0;
+31         for (j = 0; j < 64; j++)
+32         {
+33             acc = b1[j];
+34             for (k = 0; k < 16; k++)
+35             {
+36                 acc = acc + w1[p] * a0[k];
+37                 p++;
+38             }
+39             acc = pset(acc >>> 10);
+40             if (acc > 4095) acc = 4095;
+41             a1[j] = acc;
+42         }
+43 
+44         // camada 2, fc2_relu: 64 entradas, 32 saídas
+45         p = 0;
+46         for (j = 0; j < 32; j++)
+47         {
+48             acc = b2[j];
+49             for (k = 0; k < 64; k++)
+50             {
+51                 acc = acc + w2[p] * a1[k];
+52                 p++;
+53             }
+54             acc = pset(acc >>> 10);
+55             if (acc > 2047) acc = 2047;
+56             a2[j] = acc;
+57         }
+58 
+59         // camada 3, fc3_relu: 32 entradas, 32 saídas
+60         p = 0;
+61         for (j = 0; j < 32; j++)
+62         {
+63             acc = b3[j];
+64             for (k = 0; k < 32; k++)
+65             {
+66                 acc = acc + w3[p] * a2[k];
+67                 p++;
+68             }
+69             acc = pset(acc >>> 10);
+70             if (acc > 2047) acc = 2047;
+71             a3[j] = acc;
+72         }
+73 
+74         // camada 4, output_softmax: 32 entradas, 5 saídas
+75         p = 0;
+76         for (j = 0; j < 5; j++)
+77         {
+78             acc = b4[j];
+79             for (k = 0; k < 32; k++)
+80             {
+81                 acc = acc + w4[p] * a3[k];
+82                 p++;
+83             }
+84             acc = acc >>> 10;
+85             if (acc > 1023) acc = 1023;
+86             if (acc < -1024) acc = -1024;
+87             out(0, acc);
+88         }
+89     }
+90 }
