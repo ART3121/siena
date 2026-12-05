@@ -94,3 +94,17 @@ MLAB é contado em células de 32 palavras de 1 bit (a regra do Yosys para memó
 | jet_tagger_dirac | 32 | 15564 | 867 | 130 | 3 | 60 | 32 |
 | jet_tagger_laco_b27 | 27 | 66644 | 582 | 104 | 1 | 16 | 27 |
 | jet_tagger_dirac_b27 | 27 | 15564 | 645 | 111 | 1 | 57 | 27 |
+
+## Um processador SAPHO com a NPU da rede no link (o processador, o adaptador e a rede em série)
+
+| circuito | palavra (bits) | latência (ciclos) | LUTs | registros | multiplicadores | M10K | MLAB |
+|---|---|---|---|---|---|---|---|
+| jet_tagger_link, só o processador | 13 |  | 177 | 134 | 0 | 0 | 0 |
+| jet_tagger_link com a NPU de jet_tagger, 1 MAC | 13 | 4413 | 563 | 280 | 1 | 18 | 13 |
+| jet_tagger_link com a NPU de jet_tagger, 16 MACs | 13 | 473 | 4106 | 1115 | 16 | 28 | 208 |
+| jet_tagger_link com a NPU de jet_tagger, 64 MACs | 13 | 329 | 15761 | 5170 | 64 | 26 | 832 |
+| jet_tagger_link_semlaco, só o processador | 13 |  | 69 | 52 | 0 | 0 | 0 |
+| jet_tagger_link_semlaco com a NPU de jet_tagger, 64 MACs | 13 | 238 | 15660 | 5088 | 64 | 26 | 832 |
+| tile_cnn_link, só o processador | 18 |  | 189 | 153 | 0 | 0 | 0 |
+| tile_cnn_link com a NPU de tile_cnn, 1 MAC | 18 | 21200 | 812 | 391 | 1 | 35 | 0 |
+| tile_cnn_link com a NPU de tile_cnn, 16 MACs | 18 | 1430 | 5322 | 1065 | 16 | 67 | 0 |

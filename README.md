@@ -17,6 +17,11 @@ A CNN de referência do grupo (a de Cardinot e outros, que já roda em um
 SAPHO) passa pelo gerador na forma em série, de 1 a 16 MACs (seção "A CNN de
 referência").
 
+A rede gerada também roda como periférico de um SAPHO: o processador
+entrega a janela pelo link e pega as saídas, com um adaptador entre os dois
+e sem mudança no YANC nem no processador (seção "O SAPHO com a NPU no
+link").
+
 O plano inteiro está no manifesto (o PDF desta pasta) e a revisão de
 literatura em `reports/`. Tudo aqui foi conferido em simulação, e o tamanho
 vem de síntese com o Yosys (seção "Tamanho"). No Quartus, com área e
@@ -62,6 +67,11 @@ python3 modelo/gera_sapho.py redes/jet_tagger --forma dirac  # a rede em C±, nu
 aurora sim gerado/sapho_jet_tagger_dirac/sapho_tb.v --fast   # confere as saídas e conta os ciclos
 aurora sim -p jet_tagger_dirac   # o mesmo processador com o testbench do YANC; mostra as saídas
 python3 modelo/demo_sapho.py     # os quatro SAPHOs do jet tagger; grava medidas/sapho.md
+python3 modelo/gera_sapho_npu.py redes/jet_tagger --mult 16  # um SAPHO com a NPU da rede no link (16 MACs)
+aurora sim gerado/sapho_jet_tagger_link_m16/sapho_npu_tb.v --fast   # confere as saídas e conta os ciclos
+aurora sim -p jet_tagger_link    # só o processador; o testbench do YANC faz o papel da NPU
+aurora sim tb/link_sapho_tb.v    # o adaptador do link sozinho
+python3 modelo/demo_sapho_npu.py # os seis conjuntos de SAPHO com NPU; grava medidas/sapho_npu.md
 python3 modelo/sintetiza.py      # síntese de todos para Cyclone V (Yosys); grava medidas/sintese.md
 python3 modelo/quartus.py        # a CNN em série no Quartus: ALMs, DSPs e Fmax; grava medidas/quartus.md
 uv run --no-project --python 3.12 --with matplotlib python modelo/grafico.py   # o gráfico; grava medidas/latencia_custo.png
@@ -79,10 +89,11 @@ deixa compilado o último conjunto dele (as sete redes), então rode
 
 A AURORA põe no projeto todo testbench que simula, e ele vira o padrão.
 Depois de simular um circuito gerado, `aurora remove gerado/.../rede_tb.v` o
-tira, e `aurora sim tb/npu_tb.v` devolve o padrão (`demo_dedicado.py` e
-`demo_sapho.py` já removem os seus).
+tira, e `aurora sim tb/npu_tb.v` devolve o padrão (`demo_dedicado.py`,
+`demo_sapho.py` e `demo_sapho_npu.py` já removem os seus).
 
-Os quatro processadores SAPHO estão no projeto, e a AURORA os compila de
+Os sete processadores SAPHO estão no projeto (quatro com a rede em C± e
+três que só usam o link), e a AURORA os compila de
 novo a cada simulação e copia para a raiz as memórias de cada um
 (`NOME_data.mif`, `NOME_inst.mif`, `pc_NOME_mem.txt`), que é de onde a
 simulação do projeto roda. Por causa deles `aurora check --lint` mostra dois
@@ -120,12 +131,19 @@ quando a rede ou os bits mudam: `exporta_keras.py` (ou `treina_rede.py`),
 | `tb/rede_tb.v.modelo`, `tb/rede_serie_tb.v.modelo` | os moldes do testbench dos circuitos gerados, em camadas e em série |
 | `modelo/compara_alkaid.py` | descreve a rede ao alkaid, compara as saídas com o modelo de referência e gera o Verilog dele em `gerado/alkaid_NOME/` |
 | `modelo/quartus.py` | compila circuitos de `gerado/` no Quartus (o de `QUARTUS_ROOTDIR`), com o topo sozinho e as portas em pinos virtuais, e grava ALMs, registros, DSPs, M10K e Fmax em `medidas/quartus.md`; os projetos ficam em `quartus/`, fora do git |
-| `modelo/sintetiza.py` | sintetiza as NPUs, os circuitos dedicados, os do alkaid e os SAPHOs para Cyclone V com o Yosys do bundle da AURORA e grava a tabela em `medidas/` |
+| `modelo/sintetiza.py` | sintetiza as NPUs, os circuitos dedicados, os do alkaid, os SAPHOs e os SAPHOs com NPU para Cyclone V com o Yosys do bundle da AURORA e grava a tabela em `medidas/` |
 | `modelo/gera_sapho.py` | escreve a rede em C± para um processador SAPHO, em laço ou em notação de Dirac, com os pesos em arquivos, e o testbench que confere e conta os ciclos |
 | `modelo/demo_sapho.py` | gera e simula os quatro SAPHOs do jet tagger e grava a tabela em `medidas/` |
 | `modelo/grafico.py` | desenha `medidas/latencia_custo.png` (e `.svg`) com os números de `medidas/`: ciclos por jato do jet tagger contra multiplicadores e contra LUTs |
 | `jet_tagger_laco/`, `jet_tagger_dirac/`, e os dois `_b27` | os processadores, onde a AURORA os põe: o `.cmm`, os pesos (`wL.txt`, `bL.txt`), `input_0.txt`, e na subpasta de mesmo nome o que o YANC gera |
 | `tb/sapho_tb.v.modelo` | o molde do testbench dos processadores |
+| `adaptadores/link_sapho.v` | o adaptador do link do SAPHO (`toma` e `cade`) para a interface da rede gerada |
+| `adaptadores/dois_relogios.md` | nota de uma ideia para depois: a NPU em relógio próprio, com o cruzamento no adaptador |
+| `tb/link_sapho_tb.v` | o adaptador sozinho, entre um modelo do processador e um da rede que atrapalham de propósito |
+| `modelo/gera_sapho_npu.py` | escreve o programa em C± que usa a NPU pelo link, o conjunto (processador, adaptador e rede em série) e o testbench que confere e conta os ciclos |
+| `modelo/demo_sapho_npu.py` | gera e simula os seis conjuntos de SAPHO com NPU e grava a tabela em `medidas/` |
+| `jet_tagger_link/`, `jet_tagger_link_semlaco/`, `tile_cnn_link/` | os processadores que usam o link: o `.cmm`, `input_0.txt` e `cade_0.txt` (as saídas certas, para o testbench do YANC fazer o papel da NPU) |
+| `tb/sapho_npu_tb.v.modelo` | o molde do testbench dos conjuntos |
 | `modelo/demo_npu.py` | gera e simula uma NPU para cada conjunto de redes e grava a tabela em `medidas/` |
 | `modelo/treina_rede.py` | treina uma rede densa com a forma dada, só com numpy |
 | `modelo/prepara_constituintes.py` | prepara as entradas da rede conv1D a partir dos `.h5` de constituintes dos jatos |
@@ -135,7 +153,7 @@ quando a rede ou os bits mudam: `exporta_keras.py` (ou `treina_rede.py`),
 | `modelo/quantiza_janelas.py` | passa para ponto fixo uma rede de regressão sobre janelas de amostras (a CNN de referência), imprime a grade de erro contra o float e grava o `rede_fixa.json` com 100 vetores de teste |
 | `redes/tile_cnn/` | a CNN de referência: `modelo_cnn.keras` (do repositório DiogoCardinot/RedeNeuralConvolucionalFPGA), `janelas.json` (as 20 janelas de teste do porte para o SAPHO), `rede.json` e `rede_fixa.json` |
 | `redes/` | as sete redes de jatos, cada uma com `rede.json` e `rede_fixa.json` (tabela abaixo) |
-| `medidas/` | gerado por `demo_npu.py`, `demo_dedicado.py`, `demo_sapho.py` e `sintetiza.py` |
+| `medidas/` | gerado por `demo_npu.py`, `demo_dedicado.py`, `demo_sapho.py`, `demo_sapho_npu.py`, `sintetiza.py` e `quartus.py` |
 | `redes/jet_tagger/dados/` | o conjunto `hls4ml_lhc_jets_hlf` do OpenML (id 42468, CC BY, DOI 10.5281/zenodo.3602260), 80 MB: não vai para o repositório |
 | `modelo/analisa_dados.py` | acurácia em float, faixa de cada camada e acurácia em ponto fixo por número de bits |
 | `modelo/analisa_bits.py` | bits de fração de pesos e de ativações em separado (grade) e uma busca camada por camada, que ainda não é estável |
@@ -734,6 +752,150 @@ O que falta para esta rede:
 - **Registro no caminho do MAC**, para subir a frequência.
 - **Erro com pulsos de verdade**, e a comparação com o Keras rodando.
 
+## O SAPHO com a NPU no link
+
+O segundo uso do manifesto: a rede como periférico de um SAPHO. O
+processador fica com o programa e passa a conta da rede para a NPU pelo
+link do YANC 9.1 (`toma` e `cade`). O YANC e o processador são os do bundle
+da AURORA, sem mudança; o que entra é `adaptadores/link_sapho.v`, entre os
+pinos do link e a interface da rede (dado, válido e pronto).
+
+O programa do jet tagger, escrito por `gera_sapho_npu.py`:
+
+```c
+#NUBITS 13
+#NUIOIN 1
+#NUIOOU 1
+
+void main()
+{
+    int j;
+    while (1)
+    {
+        for (j = 0; j < 16; j++) toma_sync(0, in(0));
+        for (j = 0; j < 5; j++) out(0, cade_sync(0));
+    }
+}
+```
+
+São 21 instruções e 5 palavras de dados, contra 180 instruções e 4548
+palavras do mesmo jet tagger em laço. A palavra do processador cai para 13
+bits, os de uma ativação da NPU: a soma dos produtos, que pedia 27, agora é
+feita do outro lado do link. A palavra cruza o link como está, em inteiro
+de ponto fixo. Com `--bits` o processador fica com uma palavra maior, e o
+adaptador usa os 13 bits de baixo do que chega e estende o sinal do que
+volta.
+
+O adaptador faz o papel do parceiro do link. Na entrada, a palavra que o
+processador oferece vai direto à rede, sem registro, e o adaptador só diz
+que pegou (`valeu`) quando a rede aceitou. Na saída, a rede solta as saídas
+em grupos de `NM` e não espera ninguém; o adaptador guarda os grupos e
+oferece as saídas uma por vez, na ordem. Enquanto houver saída guardada, a
+rede não recebe entrada. Sozinho, no Yosys, ele tem de 5 a 37 LUTs e de 22
+a 72 registros nos conjuntos da tabela abaixo.
+
+O conjunto (`gerado/sapho_NOME_link_mM/conjunto.v`) tem por fora as portas
+de um processador (`in`, `out`, `req_in`, `out_en`), e o testbench conta os
+ciclos como o dos SAPHOs com a rede em C±: do ciclo em que o programa pede
+a primeira entrada ao ciclo em que entrega a última saída. Medido em
+simulação (`demo_sapho_npu.py`, tabela em `medidas/sapho_npu.md`), com as
+saídas iguais bit a bit às do modelo de referência em 100 vetores de teste
+e 2 de canto por conjunto:
+
+| Rede | MACs | Programa | Latência (ciclos) | Entrega | Rede | Devolução | NPU sem o processador | SAPHO sozinho | Vezes menos ciclos |
+|---|---|---|---|---|---|---|---|---|---|
+| jet tagger | 1 | laço | 4413 | 138 | 4272 | 3 | 4288 | 15.564 a 66.644 | 3,5 a 15,1 |
+| jet tagger | 16 | laço | 473 | 138 | 304 | 31 | 320 | 15.564 a 66.644 | 32,9 a 140,9 |
+| jet tagger | 64 | laço | 329 | 138 | 160 | 31 | 176 | 15.564 a 66.644 | 47,3 a 202,6 |
+| jet tagger | 64 | sem laço | 238 | 63 | 160 | 15 | 176 | 15.564 a 66.644 | 65,4 a 280,0 |
+| CNN de referência | 1 | laço | 21.200 | 57 | 21.140 | 3 | 21.147 | 432.677 | 20,4 |
+| CNN de referência | 16 | laço | 1430 | 57 | 1370 | 3 | 1377 | 432.677 | 302,6 |
+
+A entrega vai até a NPU receber a última entrada, a rede daí ao fim da
+NPU, e a devolução daí à última saída do processador. "NPU sem o
+processador" é a latência do circuito com as entradas chegando uma por
+ciclo. O SAPHO sozinho é o da seção "A rede em C± no SAPHO" (Dirac e laço);
+na CNN são os ciclos do artigo do ENMC, em ponto flutuante, que não medi.
+
+O que a tabela diz sobre o link:
+
+- Cada palavra custa 8,6 ciclos com o programa em laço (138 para as 16
+  entradas do jet tagger). Lido no `.asm`, a volta do laço tem sete
+  instruções: `INN`, `TOM` e as cinco do contador. Com `--sem-laco` o
+  programa tem uma linha por palavra, sobram `INN` e `TOM`, e cada palavra
+  custa 3,9 ciclos (63 para as 16), com 45 instruções no lugar de 21.
+- Com um MAC o link quase não aparece: 125 ciclos a mais que a NPU sem o
+  processador em 4413 no jet tagger, e 53 em 21.200 na CNN. Com 64 MACs a
+  rede leva 160 ciclos e o link, 169; sem laço, 78.
+- Com um MAC a devolução custa 3 ciclos, porque as saídas da última camada
+  saem mais devagar do que o processador as pega. Com 16 MACs ou mais as
+  cinco saem juntas e o processador leva 31 ciclos para pegá-las.
+
+O tamanho, no Yosys (`sintetiza.py sapho_npu`, tabela em
+`medidas/sintese.md`), para o jet tagger:
+
+| Circuito | Ciclos por jato | LUTs | Registros | Multiplicadores | M10K | MLAB |
+|---|---|---|---|---|---|---|
+| SAPHO sozinho, laço, 27 bits | 66.644 | 582 | 104 | 1 | 16 | 27 |
+| SAPHO sozinho, Dirac, 27 bits | 15.564 | 645 | 111 | 1 | 57 | 27 |
+| SAPHO com a NPU de 1 MAC | 4413 | 563 | 280 | 1 | 18 | 13 |
+| SAPHO com a NPU de 16 MACs | 473 | 4106 | 1115 | 16 | 28 | 208 |
+| SAPHO com a NPU de 64 MACs, sem laço | 238 | 15.660 | 5088 | 64 | 26 | 832 |
+
+Com um MAC, o conjunto tem os LUTs do menor SAPHO sozinho (563 contra 582),
+2,7 vezes os registros, e faz o jato em 15 vezes menos ciclos que ele.
+Contra a forma de Dirac são 3,5 vezes menos ciclos, com menos LUTs e um
+terço dos blocos de memória. Dos 563 LUTs, sintetizados em separado, 177
+são do processador, 357 da NPU e 22 do adaptador (as partes não somam o
+todo, porque a síntese do conjunto é outra). O processador encolhe porque o
+programa não multiplica, não desloca e não guarda pesos: sem multiplicador
+e sem bloco de memória. O do programa sem laço tem 69 LUTs e 52 registros.
+
+Na CNN, o conjunto com um MAC tem 812 LUTs, 391 registros, 1 multiplicador
+e 35 M10K, e com 16 MACs, 5322 LUTs, 1065 registros, 16 multiplicadores e
+67 M10K. O porte da CNN para o SAPHO só foi medido no Quartus (2385 ALMs),
+e o conjunto ainda não passou por lá, então não há comparação de área para
+ela.
+
+O adaptador também é conferido sozinho, em `tb/link_sapho_tb.v`, entre um
+modelo do processador e um da rede: `x_pronto` cai ao acaso, os grupos de
+saídas saem colados ou com intervalo, o último grupo vem pela metade com
+lixo no resto, quem lê atrasa, e quem escreve oferece a janela seguinte
+antes de as saídas terem sido pegas. São sete combinações de palavra,
+ativação, MACs e saídas, com 200 vetores cada, e passam no Icarus e no
+Verilator. Oito erros postos de propósito no adaptador foram pegos por
+ele: sem a extensão de sinal, `valeu` sem esperar a rede, sem a guarda das
+saídas, a posição no grupo ignorada, a oferta antes de o grupo estar
+guardado, a contagem da última saída errada, os grupos guardados sem
+voltar a zero e o grupo guardado no lugar errado. Dois deles (`valeu` sem
+esperar a rede e a falta da guarda) passam nos conjuntos, porque o
+programa gerado nunca manda uma palavra com a rede ocupada.
+
+Fora da tabela, passaram também o jet tagger com 2 e com 4 MACs (2301 e
+1245 ciclos), em que as cinco saídas vêm em mais de um grupo, e o programa
+com as formas comuns do link (`toma` e `cade`, com os sincronizadores do
+lado do processador): 4445 ciclos com um MAC, 10,5 por palavra entregue.
+Com `--bits 32` o conjunto de um MAC passou com os mesmos ciclos da palavra
+de 13, numa versão do adaptador com um registro a mais que a de agora.
+
+O que pesa:
+
+- É simulação. O manifesto pede o adaptador em simulação e na placa, e a
+  placa falta.
+- Sem frequência. O conjunto não passou pelo Quartus, e a entrada da rede
+  é o barramento de saída do processador, sem registro: esse caminho pode
+  ser o mais lento do conjunto. Não medi.
+- O processador e a rede estão no mesmo relógio. A ideia de pôr a NPU em
+  relógio próprio, com o cruzamento no adaptador, está registrada em
+  `adaptadores/dois_relogios.md`; não foi feita.
+- Uma janela por vez. O programa tem que pegar todas as saídas antes de
+  mandar a janela seguinte; se mandar antes, os dois lados ficam esperando
+  e nada avisa, como no próprio link.
+- A rede é a dedicada, com os pesos fixos. Carregar outra rede pelo link
+  não foi feito.
+- O programa só repassa palavras. O que o processador faria com a predição
+  (um limiar, a classe de maior saída) é C± comum e não está aqui.
+
 ## Tamanho
 
 `sintetiza.py` passa cada circuito pelo Yosys do bundle da AURORA
@@ -934,7 +1096,13 @@ gerado da rede inteira tem a mesma interface.
     MHz (290 µs por inferência, 1 MAC) a 2281 ALMs, 16 DSPs e 53,5 MHz
     (26 µs, 16 MACs). O porte para o SAPHO, na mesma peça: 2385 ALMs, 37,3
     MHz e 11,6 ms. São de 40 a 451 vezes mais rápido.
-11. O que ficou de fora: conv1D em camadas, pesos esparsos com vários MACs,
+11. A rede como periférico de um SAPHO, pelo link. **Feito em simulação:**
+    o adaptador (`adaptadores/link_sapho.v`), o programa em C± e o conjunto,
+    com o jet tagger em 4413 ciclos (1 MAC) a 238 (64 MACs, programa sem
+    laço) e a CNN de referência em 21.200 (1 MAC) e 1430 (16 MACs), contra
+    15.564 a 66.644 e 432.677 do SAPHO sozinho. Falta a placa.
+12. O que ficou de fora: conv1D em camadas, pesos esparsos com vários MACs,
     planejador para vazão, registro entre o produto e a soma no MAC, conv1D
-    e pesos esparsos no programa em C±, e a CNN de referência na NPU
-    carregável.
+    e pesos esparsos no programa em C±, a CNN de referência na NPU
+    carregável, a carga de uma rede pelo link, e a NPU em relógio próprio
+    (`adaptadores/dois_relogios.md`).

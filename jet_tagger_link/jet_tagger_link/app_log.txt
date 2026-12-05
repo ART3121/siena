@@ -1,0 +1,13 @@
+prname jet_tagger_link
+nubits 13
+@main 1
+@__Lwh1 1
+@__Lwh2 3
+@__Lwh2end 10
+@__Lwh3 12
+@__Lwh3end 19
+@__Lwh1end 20
+@fim 20
+n_ins 21
+n_dat 5
+max_io 0

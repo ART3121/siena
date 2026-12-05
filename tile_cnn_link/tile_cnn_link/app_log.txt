@@ -1,0 +1,11 @@
+prname tile_cnn_link
+nubits 18
+@main 1
+@__Lwh1 1
+@__Lwh2 3
+@__Lwh2end 10
+@__Lwh1end 13
+@fim 13
+n_ins 14
+n_dat 4
+max_io 0

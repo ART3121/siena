@@ -2,7 +2,7 @@
   "metadata": {
     "projectName": "serena",
     "createdAt": "2026-12-03T21:53:45.858Z",
-    "lastModified": "2026-12-04T02:09:37.051Z",
+    "lastModified": "2026-12-05T21:24:26.454Z",
     "computerName": "",
     "appVersion": "aurora 1.1.0",
     "projectPath": "/home/aaraujo/Projetos/serena"
@@ -25,10 +25,19 @@
       {
         "name": "jet_tagger_dirac_b27",
         "numClocks": 31244
+      },
+      {
+        "name": "jet_tagger_link"
+      },
+      {
+        "name": "tile_cnn_link"
+      },
+      {
+        "name": "jet_tagger_link_semlaco"
       }
     ],
     "folders": [],
-    "topLevelFile": "rtl/npu.v",
+    "topLevelFile": "gerado/sapho_tile_cnn_link_m1/conjunto.v",
     "testbenchFile": "tb/npu_tb.v",
     "synthesizableFiles": [
       {
@@ -54,7 +63,7 @@
       {
         "name": "npu.v",
         "path": "rtl/npu.v",
-        "isTopLevel": true
+        "isTopLevel": false
       },
       {
         "name": "macp.v",
@@ -80,6 +89,31 @@
         "name": "jet_tagger_dirac_b27.v",
         "path": "jet_tagger_dirac_b27/jet_tagger_dirac_b27/jet_tagger_dirac_b27.v",
         "isTopLevel": false
+      },
+      {
+        "name": "link_sapho.v",
+        "path": "adaptadores/link_sapho.v",
+        "isTopLevel": false
+      },
+      {
+        "name": "jet_tagger_link.v",
+        "path": "jet_tagger_link/jet_tagger_link/jet_tagger_link.v",
+        "isTopLevel": false
+      },
+      {
+        "name": "tile_cnn_link.v",
+        "path": "tile_cnn_link/tile_cnn_link/tile_cnn_link.v",
+        "isTopLevel": false
+      },
+      {
+        "name": "jet_tagger_link_semlaco.v",
+        "path": "jet_tagger_link_semlaco/jet_tagger_link_semlaco/jet_tagger_link_semlaco.v",
+        "isTopLevel": false
+      },
+      {
+        "name": "conjunto.v",
+        "path": "gerado/sapho_tile_cnn_link_m1/conjunto.v",
+        "isTopLevel": true
       }
     ],
     "testbenchFiles": [
@@ -117,8 +151,27 @@
         "name": "jet_tagger_dirac_b27_tb.v",
         "path": "jet_tagger_dirac_b27/jet_tagger_dirac_b27/jet_tagger_dirac_b27_tb.v",
         "isTopLevel": false
+      },
+      {
+        "name": "jet_tagger_link_tb.v",
+        "path": "jet_tagger_link/jet_tagger_link/jet_tagger_link_tb.v",
+        "isTopLevel": false
+      },
+      {
+        "name": "tile_cnn_link_tb.v",
+        "path": "tile_cnn_link/tile_cnn_link/tile_cnn_link_tb.v",
+        "isTopLevel": false
+      },
+      {
+        "name": "jet_tagger_link_semlaco_tb.v",
+        "path": "jet_tagger_link_semlaco/jet_tagger_link_semlaco/jet_tagger_link_semlaco_tb.v",
+        "isTopLevel": false
+      },
+      {
+        "name": "link_sapho_tb.v",
+        "path": "tb/link_sapho_tb.v",
+        "isTopLevel": false
       }
-    ],
-    "topLevelModule": "npu"
+    ]
   }
 }

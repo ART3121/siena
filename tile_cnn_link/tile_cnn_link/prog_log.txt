@@ -1,0 +1,4 @@
+main j 1
+num_ins 14
+srcdir /home/aaraujo/Projetos/serena/tile_cnn_link
+lang C+-

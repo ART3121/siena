@@ -1,0 +1,38 @@
+-1 INTERNAL
+-2 void main();
+-3 END
+1 // Escrito por modelo/gera_sapho_npu.py: não editar.
+2 // A rede jet_tagger roda na NPU que está no link 0 (adaptadores/link_sapho.v).
+3 // Lê as 16 entradas de uma janela na porta 0, entrega à NPU, pega as 5
+4 // saídas e escreve na porta 0.
+5 #NUBITS 13
+6 #NUIOIN 1
+7 #NUIOOU 1
+8 
+9 void main()
+10 {
+11     while (1)
+12     {
+13         toma_sync(0, in(0));
+14         toma_sync(0, in(0));
+15         toma_sync(0, in(0));
+16         toma_sync(0, in(0));
+17         toma_sync(0, in(0));
+18         toma_sync(0, in(0));
+19         toma_sync(0, in(0));
+20         toma_sync(0, in(0));
+21         toma_sync(0, in(0));
+22         toma_sync(0, in(0));
+23         toma_sync(0, in(0));
+24         toma_sync(0, in(0));
+25         toma_sync(0, in(0));
+26         toma_sync(0, in(0));
+27         toma_sync(0, in(0));
+28         toma_sync(0, in(0));
+29         out(0, cade_sync(0));
+30         out(0, cade_sync(0));
+31         out(0, cade_sync(0));
+32         out(0, cade_sync(0));
+33         out(0, cade_sync(0));
+34     }
+35 }

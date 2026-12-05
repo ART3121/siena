@@ -1,0 +1,17 @@
+// Escrito por modelo/gera_sapho_npu.py: não editar.
+// A rede jet_tagger roda na NPU que está no link 0 (adaptadores/link_sapho.v).
+// Lê as 16 entradas de uma janela na porta 0, entrega à NPU, pega as 5
+// saídas e escreve na porta 0.
+#NUBITS 13
+#NUIOIN 1
+#NUIOOU 1
+
+void main()
+{
+    int j;
+    while (1)
+    {
+        for (j = 0; j < 16; j++) toma_sync(0, in(0));
+        for (j = 0; j < 5; j++) out(0, cade_sync(0));
+    }
+}

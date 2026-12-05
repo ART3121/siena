@@ -1,10 +1,10 @@
-"""Sintetiza as NPUs, os circuitos dedicados, o do alkaid e os SAPHOs para Cyclone V, com o Yosys da AURORA.
+"""Sintetiza as NPUs, os circuitos dedicados, o do alkaid, os SAPHOs e os SAPHOs com NPU para Cyclone V, com o Yosys da AURORA.
 
 Uso, da raiz do projeto:
 
     python3 modelo/sintetiza.py [SEÇÃO ...]
 
-As seções são npu, serie, dedicado, alkaid e sapho; sem argumentos, todas. Só as
+As seções são npu, serie, dedicado, alkaid, sapho e sapho_npu; sem argumentos, todas. Só as
 pedidas são sintetizadas de novo: as outras ficam como estavam em
 medidas/sintese.json. Grava medidas/sintese.md. Para cada circuito, o que o Yosys conta depois de
 mapear (synth_intel_alm, família cyclonev): LUTs (as células ALUT, incluídas
@@ -30,11 +30,19 @@ síntese do SAPHO usa uma cópia temporária de processor.v sem essas duas
 guardas (o bundle não é alterado), lê os módulos com -defer, para o
 $readmemb valer com o nome de arquivo de cada processador, e roda na pasta
 do processador, onde estão os .mif.
+
+Os SAPHOs com NPU são os conjuntos de demo_sapho_npu.py que já foram gerados
+e compilados: o processador, adaptadores/link_sapho.v e a rede em série,
+sintetizados juntos, e o processador sozinho, para ver quanto dele sobrou.
+O conjunto é sintetizado da raiz do projeto, por causa dos caminhos dos
+.hex da rede, e os .mif do processador são copiados para lá (a AURORA faz o
+mesmo quando simula; o git não os guarda).
 """
 import concurrent.futures
 import json
 import os
 import pathlib
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -45,6 +53,7 @@ import compila_npu  # noqa: E402
 from demo_dedicado import SERIE  # noqa: E402
 from demo_npu import PEDIDOS  # noqa: E402
 from demo_sapho import SAPHOS  # noqa: E402
+from demo_sapho_npu import CONJUNTOS  # noqa: E402
 from gera_dedicado import ciclos, descreve, gera, gera_serie  # noqa: E402
 
 RAIZ = pathlib.Path(__file__).resolve().parent.parent
@@ -92,15 +101,19 @@ def sintetiza(arquivos, topo, parametros=None):
     with tempfile.TemporaryDirectory() as tmp:
         saida = pathlib.Path(tmp) / "stat.json"
         onde, ler = RAIZ, "read_verilog"
-        if parametros == "sapho":
-            # o processador `topo`, com as memórias inicializadas (ver o cabeçalho)
+        if parametros in ("sapho", "conjunto"):
+            # um processador com as memórias inicializadas (ver o cabeçalho)
             fonte = (SAPHO / "processor.v").read_text(encoding="utf-8")
             if fonte.count(GUARDA) != 2:
                 return "o processor.v do bundle mudou: as guardas do $readmemb não estão onde estavam"
             copia = pathlib.Path(tmp) / "processor.v"
             copia.write_text(fonte.replace(GUARDA, "\tinitial $readmemb(FNAME, mem);\n"), encoding="utf-8")
-            arquivos = [copia] + [SAPHO / f for f in ("core.v", "ula.v", "addr_dec.v", "instr_dec.v")] + [topo + ".v"]
-            onde, ler, parametros = RAIZ / topo / topo, "read_verilog -defer", None
+            nucleo = [copia] + [SAPHO / f for f in ("core.v", "ula.v", "addr_dec.v", "instr_dec.v")]
+            if parametros == "sapho":       # o processador `topo`, sozinho, na pasta dele
+                arquivos, onde = nucleo + [topo + ".v"], RAIZ / topo / topo
+            else:                           # o processador vem em `arquivos`, com o adaptador e a rede
+                arquivos = nucleo + list(arquivos)
+            ler, parametros = "read_verilog -defer", None
         if parametros:
             # os parâmetros entram por um módulo de cima (o chparam do Yosys não aceita valor negativo)
             topo_v = pathlib.Path(tmp) / "topo.v"
@@ -193,8 +206,29 @@ def tarefas_sapho():
     return tarefas
 
 
+def tarefas_sapho_npu():
+    medido = RAIZ / "medidas" / "sapho_npu.json"
+    medido = json.load(open(medido, encoding="utf-8")) if medido.exists() else {}
+    tarefas, vistos = [], set()
+    for nome, m in medido.items():
+        proc = m["processador"]
+        fonte = RAIZ / proc / proc / (proc + ".v")
+        if (m["rede"], m["mult"], m["sem_laco"]) not in CONJUNTOS or not fonte.exists() or not (RAIZ / "gerado" / nome / "conjunto.v").exists():
+            continue
+        if proc not in vistos:
+            vistos.add(proc)
+            for mif in fonte.parent.glob("*.mif"):
+                shutil.copyfile(mif, RAIZ / mif.name)
+            tarefas.append(("sapho_npu", "%s, só o processador" % proc, ["%d" % m["bits"], ""], [], proc, "sapho"))
+        tarefas.append(("sapho_npu", "%s com a NPU de %s, %d MAC%s" % (proc, m["rede"], m["mult"], "" if m["mult"] == 1 else "s"),
+                        ["%d" % m["bits"], "%d" % m["latencia"]],
+                        [fonte.relative_to(RAIZ), "rtl/mac.v", "rtl/ram.v", "rtl/npu.v", "adaptadores/link_sapho.v",
+                         "gerado/%s/conjunto.v" % nome], nome, "conjunto"))
+    return tarefas
+
+
 SECOES = {"npu": tarefas_npu, "serie": tarefas_serie, "dedicado": tarefas_dedicado, "alkaid": tarefas_alkaid,
-          "sapho": tarefas_sapho}
+          "sapho": tarefas_sapho, "sapho_npu": tarefas_sapho_npu}
 
 
 def main():
@@ -220,11 +254,13 @@ def main():
            "dedicado": "| circuito | multiplicadores por camada | latência (ciclos) | LUTs | registros | multiplicadores | M10K | MLAB |",
            "serie": "| circuito | MACs | latência (ciclos) | LUTs | registros | multiplicadores | M10K | MLAB |",
            "alkaid": "| rede | multiplicadores pedidos | latência (ciclos) | LUTs | registros | multiplicadores | M10K | MLAB |",
-           "sapho": "| processador | palavra (bits) | latência (ciclos) | LUTs | registros | multiplicadores | M10K | MLAB |"}
+           "sapho": "| processador | palavra (bits) | latência (ciclos) | LUTs | registros | multiplicadores | M10K | MLAB |",
+           "sapho_npu": "| circuito | palavra (bits) | latência (ciclos) | LUTs | registros | multiplicadores | M10K | MLAB |"}
     titulo = {"npu": "NPU, uma por conjunto de redes", "dedicado": "Circuito dedicado em camadas, por botão",
               "serie": "Circuito dedicado em série (a rede fixa em memória)",
               "alkaid": "Circuito do alkaid (todo em paralelo, registro a cada 5 somadores)",
-              "sapho": "A rede em C± em um processador SAPHO (programa e pesos em memória)"}
+              "sapho": "A rede em C± em um processador SAPHO (programa e pesos em memória)",
+              "sapho_npu": "Um processador SAPHO com a NPU da rede no link (o processador, o adaptador e a rede em série)"}
     texto = ["# Síntese para Cyclone V com o Yosys", "",
              "Escrito por modelo/sintetiza.py. Contagem de células depois de synth_intel_alm (família",
              "cyclonev), sem pinos. É estimativa de síntese: não há posicionamento, roteamento nem",
