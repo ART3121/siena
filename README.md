@@ -1,4 +1,6 @@
-# serena
+# SIENA
+
+Synthesis of Inference Engines for Neural Acceleration.
 
 Pré-projeto do gerador de aceleradores de redes, para decidir se o projeto
 segue. Duas formas de pôr uma rede em Verilog, conferidas bit a bit contra
@@ -49,7 +51,7 @@ criado. Não foi conferido o que a AURORA faz com ele em outra pasta.
 
 ## Como rodar
 
-O projeto é um projeto AURORA (`serena.spf`). Da raiz:
+O projeto é um projeto AURORA (`serena.spf`, do primeiro nome do protótipo). Da raiz:
 
 ```sh
 python3 modelo/compila_npu.py    # compila as duas redes para a NPU (--mult 4: com 4 MACs; --esparsa: pula pesos nulos)
