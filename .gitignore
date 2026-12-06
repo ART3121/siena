@@ -20,3 +20,6 @@ __pycache__/
 
 # binários da simulação do alkaid
 gerado/alkaid_*/sim/*.so
+
+# o manifesto serviu de base para o projeto e fica fora do repositório
+/Manifesto do gerador de aceleradores de redes.pdf

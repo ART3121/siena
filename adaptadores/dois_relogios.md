@@ -46,7 +46,7 @@ Além da velocidade:
   53,5 MHz de 1 para 16 MACs, medido), e uma NPU grande pode ser o bloco
   lento. Os dois relógios então protegem o processador.
 - A NPU vira um bloco independente, com a fronteira tratada, o que serve
-  aos outros dois usos do manifesto: o fluxo direto sem processador e o
+  aos outros dois usos previstos: o fluxo direto sem processador e o
   periférico de outro processador.
 
 ## Antes de fazer

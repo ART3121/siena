@@ -1,4 +1,4 @@
-"""Análise da rede de jet tagging sobre os dados: o que a etapa 2 do manifesto pede.
+"""Análise da rede de jet tagging sobre os dados.
 
 Uso, da raiz do projeto:
 

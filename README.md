@@ -27,12 +27,11 @@ entrega a janela pelo link e pega as saídas, com um adaptador entre os dois
 e sem mudança no YANC nem no processador (seção "O SAPHO com a NPU no
 link").
 
-O plano inteiro está no manifesto (o PDF desta pasta) e a revisão de
-literatura em `reports/`. Tudo aqui foi conferido em simulação, e o tamanho
-vem de síntese com o Yosys (seção "Tamanho"). No Quartus, com área e
-frequência máxima, só passaram a CNN de referência em série, o porte dela
-para o SAPHO e um circuito do jet tagger (seção "A CNN de referência").
-Nada foi para a placa.
+A revisão de literatura está em `reports/`. Tudo aqui foi conferido em
+simulação, e o tamanho vem de síntese com o Yosys (seção "Tamanho"). No
+Quartus, com área e frequência máxima, só passaram a CNN de referência em
+série, o porte dela para o SAPHO e um circuito do jet tagger (seção "A CNN
+de referência"). Nada foi para a placa.
 
 ## Em outro computador
 
@@ -760,7 +759,7 @@ O que falta para esta rede:
 
 ## O SAPHO com a NPU no link
 
-O segundo uso do manifesto: a rede como periférico de um SAPHO. O
+A rede gerada também serve de periférico a um SAPHO. O
 processador fica com o programa e passa a conta da rede para a NPU pelo
 link do YANC 9.1 (`toma` e `cade`). O YANC e o processador são os do bundle
 da AURORA, sem mudança; o que entra é `adaptadores/link_sapho.v`, entre os
@@ -886,8 +885,7 @@ de 13, numa versão do adaptador com um registro a mais que a de agora.
 
 O que pesa:
 
-- É simulação. O manifesto pede o adaptador em simulação e na placa, e a
-  placa falta.
+- É simulação. Falta o adaptador na placa.
 - Sem frequência. O conjunto não passou pelo Quartus, e a entrada da rede
   é o barramento de saída do processador, sem registro: esse caminho pode
   ser o mais lento do conjunto. Não medi.
