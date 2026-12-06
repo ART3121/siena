@@ -1,6 +1,9 @@
-# SIENA
-
-Synthesis of Inference Engines for Neural Acceleration.
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/identidade/siena-logo-fundo-escuro.svg">
+    <img src="docs/identidade/siena-logo.svg" alt="SIENA: Synthesis of Inference Engines for Neural Acceleration" width="560">
+  </picture>
+</h1>
 
 Pré-projeto do gerador de aceleradores de redes, para decidir se o projeto
 segue. Duas formas de pôr uma rede em Verilog, conferidas bit a bit contra
@@ -170,6 +173,7 @@ quando a rede ou os bits mudam: `exporta_keras.py` (ou `treina_rede.py`),
 | `tb/densa_tb.v` | 100 jatos pela camada, contra o modelo |
 | `tb/vetores/` | gerado |
 | `vendor/yanc/` | o YANC, para consulta |
+| `docs/identidade/` | a identidade visual: ícone, símbolo, logo e a folha de apresentação (`folha.pdf`); `gera.py` refaz tudo |
 
 ## As redes
 
