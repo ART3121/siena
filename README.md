@@ -48,12 +48,15 @@ processador. Ficam fora do repositório (`.gitignore`):
 - O que a AURORA refaz: `.aurora8/`, as ondas `.fst` e as cópias de `.mif` e
   de `pc_*_mem.txt` na raiz.
 
-O `serena.spf` guarda o caminho absoluto da pasta em que o projeto foi
-criado. Não foi conferido o que a AURORA faz com ele em outra pasta.
+O `siena.spf` guarda o caminho absoluto da pasta do projeto. Em outra pasta,
+`aurora sim` (AURORA 1.1.0) regrava esse caminho e o `srcdir` dos
+`prog_log.txt` dos processadores, e a simulação roda. Quem clonar em outro
+caminho deve ver esses arquivos alterados no git depois da primeira
+simulação. Na janela da IDE não foi conferido.
 
 ## Como rodar
 
-O projeto é um projeto AURORA (`serena.spf`, do primeiro nome do protótipo). Da raiz:
+O projeto é um projeto AURORA (`siena.spf`). Da raiz:
 
 ```sh
 python3 modelo/compila_npu.py    # compila as duas redes para a NPU (--mult 4: com 4 MACs; --esparsa: pula pesos nulos)
