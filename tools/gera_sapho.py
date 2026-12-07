@@ -189,12 +189,12 @@ def gera(pasta, forma="laco", bits=32, jatos=None):
     (destino / "x.hex").write_text(hexa(x, bits))
     (destino / "y.hex").write_text(hexa(y, bits))
     produtos = sum(c["entradas"] * c["saidas"] for c in camadas)
-    troca = {"NOME": nome, "REDE": pasta.name, "PASTA": rel(destino),
-             "NV": len(vetores) + len(extremos), "NJ": len(vetores),
-             "NE": camadas[0]["entradas"], "NS": camadas[-1]["saidas"], "NB": bits,
+    troca = {"NAME": nome, "NET": pasta.name, "DIR": rel(destino),
+             "NV": len(vetores) + len(extremos), "NT": len(vetores),
+             "NI": camadas[0]["entradas"], "NO": camadas[-1]["saidas"], "NB": bits,
              # folga larga: o laço, a forma mais lenta, gasta 16 ciclos por produto
-             "LIMITE": (len(vetores) + len(extremos)) * (40 * produtos + 10000)}
-    tb = (MODELOS / "sapho_tb.v.modelo").read_text()
+             "LIMIT": (len(vetores) + len(extremos)) * (40 * produtos + 10000)}
+    tb = (MODELOS / "sapho_tb.v.template").read_text()
     for k, v in troca.items():
         tb = tb.replace("@%s@" % k, str(v))
     (destino / "sapho_tb.v").write_text(tb)

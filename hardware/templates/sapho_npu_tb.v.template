@@ -1,0 +1,111 @@
+`timescale 1ns / 1ps
+// ======================================================================== //
+// Module Name: sapho_npu_tb
+// Author:      Arthur Araújo Martins
+// Date:        2026-12-05
+//
+// Description: Written by tools/gera_sapho_npu.py from
+//              templates/sapho_npu_tb.v.template: do not edit.
+//              Checks the system @NAME@ against the reference model and
+//              counts the cycles. The SAPHO processor @PROC@ asks for each
+//              input on req (in(0) in the program), hands it to the NPU of
+//              network @NET@ over the link, takes the outputs back and
+//              delivers each one with en (out(0, ...)). A vector's time runs
+//              from the cycle the processor asks for the first input to the
+//              cycle it delivers the last output, and is also split in three:
+//                delivery  until the NPU receives the last input
+//                network   from there until the NPU's done
+//                return    from there until the processor's last output
+//              Of the NV vectors, the first NT are the network's test
+//              vectors and the rest are corner vectors, with the inputs at
+//              the ends of the range.
+// ======================================================================== //
+`include "@DIR@/system.v"
+
+module sapho_npu_tb;
+
+    localparam NV = @NV@, NT = @NT@, NI = @NI@, NO = @NO@, NB = @NB@, LIMIT = @LIMIT@;
+
+    reg                  clk = 0;
+    reg                  rst = 1;
+    wire signed [NB-1:0] y_out;
+    wire                 req;
+    wire                 en;
+
+// Vectors
+    reg [NB-1:0] vx [0:NV*NI-1];
+    reg [NB-1:0] vy [0:NV*NO-1];
+
+    integer ix = 0, iy = 0, nx = 0;
+    wire signed [NB-1:0] x_in = ix < NV*NI ? vx[ix] : {NB{1'b0}};
+
+// Instances
+    @NAME@ dut (clk, rst, x_in, y_out, req, en);
+
+    integer errors = 0, cycle = 0, start = 0, entered = 0, finished = 0;
+    integer lat, lat_min = 0, lat_max = 0, per, per_min = 0, per_max = 0;
+    integer t_delivery = 0, t_network = 0, t_return = 0;
+
+    always #5 clk = ~clk;
+
+    initial begin
+        $readmemh("@DIR@/x.hex", vx);
+        $readmemh("@DIR@/y.hex", vy);
+        repeat (3) @(negedge clk);
+        rst = 0;
+    end
+
+    always @(posedge clk) begin
+        cycle = cycle + 1;
+        if (cycle > LIMIT) begin
+            $display("sapho_npu_tb: FAILED, %0d outputs of %0d in %0d cycles", iy, NV*NO, LIMIT);
+            $fatal(1);
+        end
+        if (req) begin
+            if (ix % NI == 0) begin
+                if (ix != 0) begin
+                    per = cycle - start;
+                    if (per_min == 0 || per < per_min) per_min = per;
+                    if (per > per_max) per_max = per;
+                end
+                start = cycle;
+            end
+            ix <= ix + 1;
+        end
+        if (dut.x_valid && dut.x_ready) begin
+            nx = nx + 1;
+            if (nx % NI == 0) entered = cycle;
+        end
+        if (dut.done) finished = cycle;
+        if (en) begin
+            if (y_out !== vy[iy]) begin
+                errors = errors + 1;
+                if (errors <= 10)
+                    $display("ERROR in vector %0d, output %0d: %0d, expected %0d",
+                             iy / NO, iy % NO, y_out, $signed(vy[iy]));
+            end
+            iy = iy + 1;
+            if (iy % NO == 0) begin
+                lat = cycle - start + 1;
+                if (lat_min == 0 || lat < lat_min) lat_min = lat;
+                if (lat > lat_max) begin
+                    lat_max    = lat;
+                    t_delivery = entered - start + 1;
+                    t_network  = finished - entered;
+                    t_return   = cycle - finished;
+                end
+            end
+            if (iy == NV*NO) begin
+                if (errors == 0) begin
+                    $display("sapho_npu_tb: PASSED, %0d vectors and %0d corner, latency of %0d to %0d cycles (delivery %0d, network %0d, return %0d), one vector every %0d to %0d cycles",
+                             NT, NV - NT, lat_min, lat_max, t_delivery, t_network, t_return, per_min, per_max);
+                    $finish;
+                end else begin
+                    $display("sapho_npu_tb: FAILED, %0d errors", errors);
+                    $fatal(1);
+                end
+            end
+        end
+    end
+
+endmodule

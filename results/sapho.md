@@ -1,7 +1,7 @@
 # A rede em C± no SAPHO
 
-Escrito por modelo/demo_sapho.py. Cada processador roda a rede inteira em C±, compilado pelo
-YANC do bundle da AURORA, e é simulado com o testbench de gerado/sapho_NOME/, que confere as
+Escrito por experiments/demo_sapho.py. Cada processador roda a rede inteira em C±, compilado pelo
+YANC do bundle da AURORA, e é simulado com o testbench de build/sapho_NOME/, que confere as
 saídas contra o modelo de referência e conta os ciclos. A latência vai do ciclo em que o
 programa pede a primeira entrada ao ciclo em que entrega a última saída. Os vetores de canto
 vêm depois dos jatos e servem para a saturação acontecer; o tempo deles sai à parte.

@@ -1,145 +1,178 @@
 `timescale 1ns / 1ps
-
-// Confere rtl/core/npu.v contra o modelo de referência, com mais de uma rede no
-// mesmo hardware: para cada rede, carrega comandos, pesos e vieses pela porta
-// de carga, passa os jatos de teste e confere cada saída. Entre uma rede e a
-// outra só há um pulso de rst: as memórias são reescritas, o circuito é o mesmo.
-// Para ver só o resultado, sem gravar a onda: vvp ... +semonda
+// ======================================================================== //
+// Module Name: npu_tb
+// Author:      Arthur Araújo Martins
+// Date:        2026-12-04
 //
-// Segue o roteiro escrito por tools/compila_npu.py (o formato está lá), que
-// também escolhe os parâmetros da NPU (npu_param.vh).
+// Description: Checks rtl/core/npu.v against the reference model, with more
+//              than one network on the same hardware: for each network it
+//              loads commands, weights and biases through the load port,
+//              runs the test samples and checks every output. Between one
+//              network and the next there is only a rst pulse: the memories
+//              are rewritten, the circuit is the same. To see only the
+//              result, without dumping the waveform: vvp ... +nowave
+//
+//              It follows the script written by tools/compila_npu.py (the
+//              format is documented there), which also picks the NPU
+//              parameters (npu_param.vh).
+// ======================================================================== //
 module npu_tb;
 
 `include "tb/vectors/npu_param.vh"
 
-reg clk = 0, rst = 1;
-reg                 cfg_escreve = 0;
-reg  [1:0]          cfg_qual = 0;
-reg  [23:0]         cfg_ender = 0;
-reg  [AB-1:0]       cfg_dado = 0;
-reg                 x_valido = 0;
-reg  signed [XB-1:0] x_dado = 0;
-wire                x_pronto, y_valido, fim;
-wire [NM*XB-1:0]    y_dado;
+    reg                  clk      = 0;
+    reg                  rst      = 1;
+    reg                  cfg_we   = 0;
+    reg           [ 1:0] cfg_sel  = 0;
+    reg           [23:0] cfg_addr = 0;
+    reg         [AB-1:0] cfg_data = 0;
+    reg                  x_valid  = 0;
+    reg  signed [XB-1:0] x_data   = 0;
+    wire                 x_ready;
+    wire                 y_valid;
+    wire                 done;
+    wire     [NM*XB-1:0] y_data;
 
-npu #(
-	.XB(XB), .WB(WB), .AB(AB), .AMAX(AMAX), .PMAX(PMAX), .VMAX(VMAX), .LMAX(LMAX), .SB(SB),
-	.TEM_RELU(TEM_RELU), .TEM_CONV(TEM_CONV), .DESLOCA_FIXO(DESLOCA_FIXO), .NM(NM), .ESPARSA(ESPARSA),
-	.TEM_PREENCHE(TEM_PREENCHE), .TEM_VIES_POS(TEM_VIES_POS)
-) dut (
-	.clk(clk), .rst(rst),
-	.cfg_escreve(cfg_escreve), .cfg_qual(cfg_qual), .cfg_ender(cfg_ender), .cfg_dado(cfg_dado),
-	.x_valido(x_valido), .x_dado(x_dado), .x_pronto(x_pronto),
-	.y_valido(y_valido), .y_dado(y_dado), .fim(fim)
-);
+// Instances
+    npu #(
+        .XB(XB),
+        .WB(WB),
+        .AB(AB),
+        .AMAX(AMAX),
+        .WMAX(WMAX),
+        .BMAX(BMAX),
+        .LMAX(LMAX),
+        .SB(SB),
+        .HAS_RELU(HAS_RELU),
+        .HAS_CONV(HAS_CONV),
+        .FIXED_SHIFT(FIXED_SHIFT),
+        .NM(NM),
+        .SPARSE(SPARSE),
+        .HAS_PAD(HAS_PAD),
+        .HAS_POS_BIAS(HAS_POS_BIAS)
+    ) dut (
+        .clk(clk),
+        .rst(rst),
+        .cfg_we(cfg_we),
+        .cfg_sel(cfg_sel),
+        .cfg_addr(cfg_addr),
+        .cfg_data(cfg_data),
+        .x_valid(x_valid),
+        .x_data(x_data),
+        .x_ready(x_ready),
+        .y_valid(y_valid),
+        .y_data(y_data),
+        .done(done)
+    );
 
-reg [71:0] roteiro [0:NREG-1];
-reg [3:0]  op;
-reg [23:0] ender;
-reg [43:0] dado;
+// Script
+    reg [71:0] script [0:NREG-1];
+    reg  [3:0] op;
+    reg [23:0] addr;
+    reg [43:0] data;
 
-integer n;
-integer rede = 0, jatos = 0, palavras = 0;
-integer erros = 0, erros_rede = 0;
-integer ciclos = 0, ciclos_jato = 0;
-reg     contando = 0;
-reg     aberto = 0;                     // o grupo de saídas em y_dado ainda está sendo conferido
+    integer n;
+    integer network = 0, samples = 0, words = 0;
+    integer errors = 0, errors_network = 0;
+    integer cycles = 0, cycles_sample = 0;
+    reg     counting = 0;
+    reg     open = 0;                       // the output group on y_data is still being checked
 
-always #5 clk = ~clk;
-always @ (posedge clk) if (contando) ciclos = ciclos + 1;
+    always #5 clk = ~clk;
+    always @(posedge clk) if (counting) cycles = cycles + 1;
 
-task resumo;
-	if (rede > 0)
-		$display("  rede %0d: %0d palavras carregadas, %0d jatos, %0d ciclos por jato, %0d erros",
-		         rede, palavras, jatos, ciclos_jato, erros_rede);
-endtask
+    task summary;
+        if (network > 0)
+            $display("  network %0d: %0d words loaded, %0d samples, %0d cycles per sample, %0d errors",
+                     network, words, samples, cycles_sample, errors_network);
+    endtask
 
-initial begin
-	if (!$test$plusargs("semonda")) begin
-		$dumpfile("npu_tb.fst");
-		$dumpvars(0, npu_tb);
-	end
-	$readmemh("tb/vectors/npu_roteiro.hex", roteiro);
+    initial begin
+        if (!$test$plusargs("nowave")) begin
+            $dumpfile("npu_tb.fst");
+            $dumpvars(0, npu_tb);
+        end
+        $readmemh("tb/vectors/npu_script.hex", script);
 
-	for (n = 0; n < NREG; n = n + 1) begin
-		{op, ender, dado} = roteiro[n];
-		case (op)
-		4'd1, 4'd2, 4'd3: begin                 // carga: comando, peso ou viés
-			cfg_escreve = 1;
-			cfg_qual    = op[1:0] - 2'd1;
-			cfg_ender   = ender;
-			cfg_dado    = dado[AB-1:0];
-			@(negedge clk);
-			cfg_escreve = 0;
-			palavras    = palavras + 1;
-		end
-		4'd8: begin                             // carga: quantas entradas a rede tem
-			cfg_escreve = 1;
-			cfg_qual    = 2'd3;
-			cfg_ender   = 0;
-			cfg_dado    = dado[AB-1:0];
-			@(negedge clk);
-			cfg_escreve = 0;
-			palavras    = palavras + 1;
-		end
-		4'd4: begin                             // uma entrada
-			if (!contando) begin
-				contando = 1;
-				ciclos   = 0;
-			end
-			x_valido = 1;
-			x_dado   = dado[XB-1:0];
-			while (!x_pronto) @(negedge clk);
-			@(negedge clk);
-			x_valido = 0;
-		end
-		4'd5: begin                             // uma saída esperada; elas saem em grupos de NM
-			if (ender % NM == 0) begin
-				if (aberto) @(negedge clk);
-				while (!y_valido) @(negedge clk);
-			end
-			aberto = 1;
-			if (y_dado[(ender % NM)*XB +: XB] !== dado[XB-1:0]) begin
-				erros      = erros + 1;
-				erros_rede = erros_rede + 1;
-				if (erros <= 10)
-					$display("ERRO na rede %0d, jato %0d, saída %0d: %h, esperado %h",
-					         rede, jatos, ender, y_dado[(ender % NM)*XB +: XB], dado[XB-1:0]);
-			end
-		end
-		4'd6: begin                             // fim do jato
-			aberto = 0;
-			while (!fim) @(negedge clk);
-			@(negedge clk);
-			contando    = 0;
-			ciclos_jato = ciclos;
-			jatos       = jatos + 1;
-		end
-		4'd7: begin                             // outra rede (ou, com endereço 1, o fim)
-			resumo;
-			rede       = rede + 1;
-			jatos      = 0;
-			palavras   = 0;
-			erros_rede = 0;
-			rst = 1;
-			repeat (3) @(negedge clk);
-			rst = 0;
-			repeat (2) @(negedge clk);
-		end
-		default: begin
-			$display("registro %0d do roteiro com operação desconhecida", n);
-			$fatal(1);
-		end
-		endcase
-	end
+        for (n = 0; n < NREG; n = n + 1) begin
+            {op, addr, data} = script[n];
+            case (op)
+                4'd1, 4'd2, 4'd3: begin             // load: command, weight or bias
+                    cfg_we   = 1;
+                    cfg_sel  = op[1:0] - 2'd1;
+                    cfg_addr = addr;
+                    cfg_data = data[AB-1:0];
+                    @(negedge clk);
+                    cfg_we   = 0;
+                    words    = words + 1;
+                end
+                4'd8: begin                         // load: the network's number of inputs
+                    cfg_we   = 1;
+                    cfg_sel  = 2'd3;
+                    cfg_addr = 0;
+                    cfg_data = data[AB-1:0];
+                    @(negedge clk);
+                    cfg_we   = 0;
+                    words    = words + 1;
+                end
+                4'd4: begin                         // one input
+                    if (!counting) begin
+                        counting = 1;
+                        cycles   = 0;
+                    end
+                    x_valid = 1;
+                    x_data  = data[XB-1:0];
+                    while (!x_ready) @(negedge clk);
+                    @(negedge clk);
+                    x_valid = 0;
+                end
+                4'd5: begin                         // one expected output; they leave in groups of NM
+                    if (addr % NM == 0) begin
+                        if (open) @(negedge clk);
+                        while (!y_valid) @(negedge clk);
+                    end
+                    open = 1;
+                    if (y_data[(addr % NM)*XB +: XB] !== data[XB-1:0]) begin
+                        errors         = errors + 1;
+                        errors_network = errors_network + 1;
+                        if (errors <= 10)
+                            $display("ERROR in network %0d, sample %0d, output %0d: %h, expected %h",
+                                     network, samples, addr, y_data[(addr % NM)*XB +: XB], data[XB-1:0]);
+                    end
+                end
+                4'd6: begin                         // end of the sample
+                    open = 0;
+                    while (!done) @(negedge clk);
+                    @(negedge clk);
+                    counting      = 0;
+                    cycles_sample = cycles;
+                    samples       = samples + 1;
+                end
+                4'd7: begin                         // next network (or, with address 1, the end)
+                    summary;
+                    network        = network + 1;
+                    samples        = 0;
+                    words          = 0;
+                    errors_network = 0;
+                    rst = 1;
+                    repeat (3) @(negedge clk);
+                    rst = 0;
+                    repeat (2) @(negedge clk);
+                end
+                default: begin
+                    $display("script record %0d has an unknown operation", n);
+                    $fatal(1);
+                end
+            endcase
+        end
 
-	if (erros == 0) begin
-		$display("npu_tb: PASSOU, %0d redes no mesmo hardware", rede - 1);
-		$finish;
-	end else begin
-		$display("npu_tb: FALHOU, %0d erros", erros);
-		$fatal(1);
-	end
-end
+        if (errors == 0) begin
+            $display("npu_tb: PASSED, %0d networks on the same hardware", network - 1);
+            $finish;
+        end else begin
+            $display("npu_tb: FAILED, %0d errors", errors);
+            $fatal(1);
+        end
+    end
 
 endmodule

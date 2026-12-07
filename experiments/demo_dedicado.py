@@ -24,7 +24,7 @@ from caminhos import RAIZ, PROJETO, RTL, TB, MODELOS, VETORES, GERADO, QUARTUS, 
 SAIDA = MEDIDAS / "dedicado.md"
 
 # rede e os valores do botão; o maior que adianta é o número de produtos da rede
-REDES = [
+BOTOES = [
     ("jet_linear", [1, 2, 3, 5, 20, 80]),
     ("jet_mlp_b", [3, 8, 16, 53, 200, 1104]),
     ("jet_tagger", [4, 8, 16, 32, 64, 133, 266, 532, 1064, 2128, 4256]),
@@ -48,12 +48,12 @@ SERIE = [
 
 
 def simula(destino):
-    r = subprocess.run(["aurora", "sim", rel(destino / "rede_tb.v"), "--timeout", "900"],
+    r = subprocess.run(["aurora", "sim", rel(destino / "net_tb.v"), "--timeout", "900"],
                        cwd=PROJETO, capture_output=True, text=True, encoding="utf-8", errors="replace")
     # a AURORA põe no projeto todo testbench que simula: este sai de novo
-    subprocess.run(["aurora", "remove", rel(destino / "rede_tb.v")],
+    subprocess.run(["aurora", "remove", rel(destino / "net_tb.v")],
                    cwd=PROJETO, capture_output=True, text=True, encoding="utf-8", errors="replace")
-    m = re.search(r"rede_tb: PASSOU, (\d+) jatos, latência de (\d+) ciclos, um jato a cada (\d+) ciclos",
+    m = re.search(r"net_tb: PASSED, (\d+) samples, latency of (\d+) cycles, one sample every (\d+) cycles",
                   r.stdout + r.stderr)
     return m, (r.stdout + r.stderr)[-1500:]
 
@@ -65,7 +65,7 @@ def main():
     linhas = ["| rede | botão | multiplicadores por camada | latência prevista | latência medida | um jato a cada | NPU | erros |",
               "|---|---|---|---|---|---|---|---|"]
     falhou = False
-    for nome, botoes in REDES:
+    for nome, botoes in BOTOES:
         for mult in botoes:
             destino, plano, camadas = gera(REDES / nome, mult, a.jatos)
             prevista = sum(ciclos(c, f) for c, f in zip(camadas, plano))

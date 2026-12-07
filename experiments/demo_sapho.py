@@ -46,8 +46,8 @@ def simula(destino):
     texto = aurora("sim", tb, "--fast", "--timeout", "1800")
     # a AURORA põe no projeto todo testbench que simula: este sai de novo
     aurora("remove", tb)
-    m = re.search(r"sapho_tb: PASSOU, (\d+) jatos, latência de (\d+) a (\d+) ciclos, um jato a cada (\d+) a (\d+) ciclos; "
-                  r"(\d+) vetores de canto, latência de (\d+) a (\d+) ciclos", texto)
+    m = re.search(r"sapho_tb: PASSED, (\d+) samples, latency of (\d+) to (\d+) cycles, one sample every (\d+) to (\d+) cycles; "
+                  r"(\d+) corner vectors, latency of (\d+) to (\d+) cycles", texto)
     return m, texto[-1500:]
 
 

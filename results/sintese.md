@@ -1,6 +1,6 @@
 # Síntese para Cyclone V com o Yosys
 
-Escrito por modelo/sintetiza.py. Contagem de células depois de synth_intel_alm (família
+Escrito por tools/sintetiza.py. Contagem de células depois de synth_intel_alm (família
 cyclonev), sem pinos. É estimativa de síntese: não há posicionamento, roteamento nem
 frequência máxima, e o Quartus pode contar diferente. LUTs inclui as células de soma.
 MLAB é contado em células de 32 palavras de 1 bit (a regra do Yosys para memória em LUT).
@@ -19,8 +19,8 @@ MLAB é contado em células de 32 palavras de 1 bit (a regra do Yosys para memó
 | jet tagger, inteiro e podado | ReLU | 8192 | 362 | 130 | 1 | 18 | 14 |
 | jet tagger e pequena | ReLU | 8192 | 362 | 130 | 1 | 18 | 14 |
 | conv1D e jet tagger | ReLU, conv1D | 8192 | 410 | 193 | 1 | 18 | 30 |
-| as seis densas | ReLU, deslocador variável | 65536 | 603 | 156 | 1 | 131 | 22 |
-| as sete | ReLU, conv1D, deslocador variável | 65536 | 643 | 216 | 1 | 131 | 36 |
+| as seis densas | ReLU, deslocador variável | 65536 | 602 | 156 | 1 | 131 | 22 |
+| as sete | ReLU, conv1D, deslocador variável | 65536 | 641 | 216 | 1 | 131 | 36 |
 | jet tagger e pequena | ReLU, 2 MACs | 4096 | 612 | 176 | 2 | 20 | 14 |
 | jet tagger e pequena | ReLU, 4 MACs | 2048 | 1091 | 323 | 4 | 20 | 66 |
 | jet tagger e pequena | ReLU, 8 MACs | 1024 | 2080 | 568 | 8 | 24 | 118 |
@@ -48,7 +48,7 @@ MLAB é contado em células de 32 palavras de 1 bit (a regra do Yosys para memó
 | jet_tagger, 1 MACs, pula nulos | 1 | 4261 | 338 | 135 | 1 | 25 | 0 |
 | jet_podada, 1 MACs | 1 | 4288 | 357 | 125 | 1 | 18 | 0 |
 | jet_podada, 1 MACs, pula nulos | 1 | 200 | 328 | 130 | 1 | 3 | 0 |
-| jet_larga, 1 MACs | 1 | 42140 | 398 | 137 | 1 | 99 | 0 |
+| jet_larga, 1 MACs | 1 | 42140 | 401 | 137 | 1 | 99 | 0 |
 | jet_larga, 8 MACs | 8 | 5548 | 1724 | 480 | 8 | 102 | 80 |
 | jet_conv, 1 MACs | 1 | 6608 | 366 | 161 | 1 | 8 | 0 |
 | jet_conv, 8 MACs | 8 | 894 | 1939 | 804 | 8 | 5 | 96 |

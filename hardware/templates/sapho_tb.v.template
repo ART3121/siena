@@ -1,0 +1,101 @@
+`timescale 1ns / 1ps
+// ======================================================================== //
+// Module Name: sapho_tb
+// Author:      Arthur Araújo Martins
+// Date:        2026-12-04
+//
+// Description: Written by tools/gera_sapho.py from
+//              templates/sapho_tb.v.template: do not edit.
+//              Checks the SAPHO processor @NAME@, which runs network @NET@
+//              in C±, against the reference model, and counts the cycles of
+//              each sample. The processor asks for each input on req (in(0)
+//              in the program) and delivers each output with en
+//              (out(0, ...)). A sample's time runs from the cycle it asks for
+//              the first input to the cycle it delivers the last output; it
+//              depends on the data, because saturation is a branch in the
+//              program, so the minimum and the maximum are reported. Of the
+//              NV vectors, the first NT are test samples and the rest are
+//              corner vectors made to saturate: they are checked like the
+//              samples, and their time is reported apart.
+// ======================================================================== //
+module sapho_tb;
+
+    localparam NV = @NV@, NT = @NT@, NI = @NI@, NO = @NO@, NB = @NB@, LIMIT = @LIMIT@;
+
+    reg                  clk = 0;
+    reg                  rst = 1;
+    wire signed [NB-1:0] y_out;
+    wire                 req;
+    wire                 en;
+
+// Vectors
+    reg [NB-1:0] vx [0:NV*NI-1];
+    reg [NB-1:0] vy [0:NV*NO-1];
+
+    integer ix = 0, iy = 0;
+    wire signed [NB-1:0] x_in = ix < NV*NI ? vx[ix] : {NB{1'b0}};
+
+// Instances
+    @NAME@ dut (clk, rst, x_in, y_out, req, en);
+
+    integer errors = 0, cycle = 0, start = 0;
+    integer lat, lat_min = 0, lat_max = 0, per, per_min = 0, per_max = 0, corner_min = 0, corner_max = 0;
+
+    always #5 clk = ~clk;
+
+    initial begin
+        $readmemh("@DIR@/x.hex", vx);
+        $readmemh("@DIR@/y.hex", vy);
+        repeat (3) @(negedge clk);
+        rst = 0;
+    end
+
+    always @(posedge clk) begin
+        cycle = cycle + 1;
+        if (cycle > LIMIT) begin
+            $display("sapho_tb: FAILED, %0d outputs of %0d in %0d cycles", iy, NV*NO, LIMIT);
+            $fatal(1);
+        end
+        if (req) begin
+            if (ix % NI == 0) begin
+                if (ix != 0 && ix <= NT*NI) begin
+                    per = cycle - start;
+                    if (per_min == 0 || per < per_min) per_min = per;
+                    if (per > per_max) per_max = per;
+                end
+                start = cycle;
+            end
+            ix <= ix + 1;
+        end
+        if (en) begin
+            if (y_out !== vy[iy]) begin
+                errors = errors + 1;
+                if (errors <= 10)
+                    $display("ERROR in sample %0d, output %0d: %0d, expected %0d",
+                             iy / NO, iy % NO, y_out, $signed(vy[iy]));
+            end
+            iy = iy + 1;
+            if (iy % NO == 0) begin
+                lat = cycle - start + 1;
+                if (iy <= NT*NO) begin
+                    if (lat_min == 0 || lat < lat_min) lat_min = lat;
+                    if (lat > lat_max) lat_max = lat;
+                end else begin
+                    if (corner_min == 0 || lat < corner_min) corner_min = lat;
+                    if (lat > corner_max) corner_max = lat;
+                end
+            end
+            if (iy == NV*NO) begin
+                if (errors == 0) begin
+                    $display("sapho_tb: PASSED, %0d samples, latency of %0d to %0d cycles, one sample every %0d to %0d cycles; %0d corner vectors, latency of %0d to %0d cycles",
+                             NT, lat_min, lat_max, per_min, per_max, NV - NT, corner_min, corner_max);
+                    $finish;
+                end else begin
+                    $display("sapho_tb: FAILED, %0d errors", errors);
+                    $fatal(1);
+                end
+            end
+        end
+    end
+
+endmodule

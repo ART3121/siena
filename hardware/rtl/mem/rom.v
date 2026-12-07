@@ -1,21 +1,34 @@
 `timescale 1ns / 1ps
-
-// Memória só de leitura, carregada de um arquivo .hex (um valor por linha).
-// A leitura é registrada: o dado do endereço posto num ciclo sai no seguinte,
-// que é a forma que as ferramentas mapeiam em bloco de RAM.
-module rom #(parameter BITS = 16, PALAVRAS = 256, ARQUIVO = "") (
-	input                             clk,
-	input      [(PALAVRAS > 1 ? $clog2(PALAVRAS) : 1)-1:0] ender,
-	output reg signed [BITS-1:0]      dado
+// ======================================================================== //
+// Module Name: rom
+// Author:      Arthur Araújo Martins
+// Date:        2026-12-04
+//
+// Description: Read-only memory loaded from a .hex file (one value per
+//              line). The read is registered: the data of the address set
+//              in one cycle comes out in the next, which is the form the
+//              tools map to block RAM. With no INIT_FILE (the module
+//              elaborated alone, with the default parameters) nothing is
+//              read.
+// ======================================================================== //
+module rom #(
+    parameter WIDTH     = 16,
+    parameter DEPTH     = 256,
+    parameter INIT_FILE = ""
+)(
+    input                                       clk,
+    input      [(DEPTH > 1 ? $clog2(DEPTH) : 1)-1:0] addr,
+    output reg signed                [WIDTH-1:0] data
 );
 
-reg [BITS-1:0] mem [0:PALAVRAS-1];
+// Memory
+    reg [WIDTH-1:0] mem [0:DEPTH-1];
 
-// sem arquivo (o módulo elaborado sozinho, com os parâmetros de fábrica), nada é lido
-generate if (ARQUIVO != "") begin : carga
-	initial $readmemh(ARQUIVO, mem);
-end endgenerate
+    generate if (INIT_FILE != "") begin : g_init
+        initial $readmemh(INIT_FILE, mem);
+    end endgenerate
 
-always @ (posedge clk) dado <= mem[ender];
+// Registered read
+    always @(posedge clk) data <= mem[addr];
 
 endmodule

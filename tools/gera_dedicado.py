@@ -7,7 +7,7 @@ Uso, da raiz do projeto:
 PASTA tem um rede_fixa.json (de quantiza_rede.py). M é o botão: quantos
 multiplicadores o circuito inteiro pode ter. O gerador tem duas formas:
 
-  camadas  uma rtl/core/densa.v por camada, cada uma com os seus multiplicadores,
+  camadas  uma rtl/core/dense.v por camada, cada uma com os seus multiplicadores,
            ligadas em cadeia; as ativações ficam em registros. Só camadas
            densas. De um multiplicador por camada ao número de produtos da
            rede. Escreve em build/NOME_mM/.
@@ -26,15 +26,15 @@ multiplicador. Na série, mais MACs que saídas na maior camada não adiantam,
 e numa conv1D o número de MACs tem que dividir os filtros: M é limitado a
 isso. Na forma camadas:
 
-  rede.v                 o circuito: módulo rede_NOME, uma rtl/core/densa.v por
+  net.v                 o circuito: módulo net_NOME, uma rtl/core/dense.v por
                          camada, ligadas por dado, válido e pronto
-  camadaL_pesos.hex      as memórias de cada camada, no formato de rtl/core/densa.v
+  camadaL_pesos.hex      as memórias de cada camada, no formato de rtl/core/dense.v
   camadaL_vies.hex
-  rede_tb.v              o testbench: os N primeiros jatos de teste da rede
-  rede_x.hex, rede_y.hex (sem --jatos, todos) e as saídas que o modelo de
+  net_tb.v              o testbench: os N primeiros jatos de teste da rede
+  net_x.hex, net_y.hex (sem --jatos, todos) e as saídas que o modelo de
                          referência dá para eles
 
-e confere com:  aurora sim build/NOME_mM/rede_tb.v
+e confere com:  aurora sim build/NOME_mM/net_tb.v
 
 O planejador reparte os M multiplicadores entre as camadas para a menor
 latência. Uma camada tem NM MACs (saídas em paralelo) de NP produtos por
@@ -45,7 +45,7 @@ passo o planejador avança a camada onde cada multiplicador a mais tira mais
 ciclos, enquanto couber em M. O M que aproveita tudo é o número de produtos
 da rede: cada camada em um ciclo.
 
-Os caminhos dos .hex dentro de rede.v são relativos à raiz do projeto, de
+Os caminhos dos .hex dentro de net.v são relativos à raiz do projeto, de
 onde a simulação roda.
 """
 import argparse
@@ -152,49 +152,70 @@ def gera(pasta, mult=None, jatos=None):
     onde = rel(destino)
 
     # o circuito
-    v = ["`timescale 1ns / 1ps", "",
-         "// Escrito por tools/gera_dedicado.py: não editar.",
-         "// Rede %s, %s." % (nome, " -> ".join([str(camadas[0]["entradas"])] + [str(c["saidas"]) for c in camadas])),
-         "// Botão: %d multiplicadores pedidos, %d usados, %s por camada."
+    entradas_v = camadas[0]["entradas"] * camadas[0]["bits_entrada"]
+    saidas_v = camadas[-1]["saidas"] * camadas[-1]["bits_saida"]
+    v = ["`timescale 1ns / 1ps",
+         "// " + "=" * 72 + " //",
+         "// Module Name: net_%s" % nome,
+         "// Description: Written by tools/gera_dedicado.py: do not edit.",
+         "//              Network %s, %s." % (nome, " -> ".join([str(camadas[0]["entradas"])] + [str(c["saidas"]) for c in camadas])),
+         "//              Knob: %d multipliers asked, %d used, %s per layer."
          % (mult, sum(nm * npc for nm, npc in plano), descreve(plano)),
-         "// Latência: %d ciclos da entrada aceita à saída válida."
+         "//              Latency: %d cycles from the accepted input to the valid output."
          % (sum(ciclos(c, f) for c, f in zip(camadas, plano))),
-         "module rede_%s (" % nome,
-         "\tinput  clk, rst,",
-         "\tinput  [%d:0] x,          // %d entradas de %d bits"
-         % (camadas[0]["entradas"] * camadas[0]["bits_entrada"] - 1, camadas[0]["entradas"], camadas[0]["bits_entrada"]),
-         "\tinput  valido_e,",
-         "\toutput pronto_e,",
-         "\toutput [%d:0] y,          // %d saídas de %d bits"
-         % (camadas[-1]["saidas"] * camadas[-1]["bits_saida"] - 1, camadas[-1]["saidas"], camadas[-1]["bits_saida"]),
-         "\toutput valido_s,",
-         "\tinput  pronto_s",
-         ");", ""]
+         "// " + "=" * 72 + " //",
+         "module net_%s (" % nome,
+         "    input                  clk,",
+         "    input                  rst,",
+         "    input  %-15s x,           // %d inputs of %d bits"
+         % ("[%d:0]" % (entradas_v - 1), camadas[0]["entradas"], camadas[0]["bits_entrada"]),
+         "    input                  in_valid,",
+         "    output                 in_ready,",
+         "    output %-15s y,           // %d outputs of %d bits"
+         % ("[%d:0]" % (saidas_v - 1), camadas[-1]["saidas"], camadas[-1]["bits_saida"]),
+         "    output                 out_valid,",
+         "    input                  out_ready",
+         ");", "",
+         "// Auxiliar Wires"]
     for l, c in enumerate(camadas[:-1], 1):
-        v.append("wire [%d:0] a%d;" % (c["saidas"] * c["bits_saida"] - 1, l))
-        v.append("wire v%d, p%d;" % (l, l))
+        v.append("    wire [%d:0] a%d;" % (c["saidas"] * c["bits_saida"] - 1, l))
+        v.append("    wire v%d;" % l)
+        v.append("    wire r%d;" % l)
+    v += ["", "// Instances"]
     for l, (c, (nm, npc)) in enumerate(zip(camadas, plano), 1):
         pesos, vies = memorias(c, nm, npc)
         (destino / ("camada%d_pesos.hex" % l)).write_text(pesos, encoding="utf-8")
         (destino / ("camada%d_vies.hex" % l)).write_text(vies, encoding="utf-8")
         ultima = l == len(camadas)
-        v += ["",
-              "// %s: %d -> %d, %d MACs de %d produtos por ciclo, %d ciclos"
+        xe, ve, re_ = ("x", "in_valid", "in_ready") if l == 1 else ("a%d" % (l - 1), "v%d" % (l - 1), "r%d" % (l - 1))
+        ys, vs, rs = ("y", "out_valid", "out_ready") if ultima else ("a%d" % l, "v%d" % l, "r%d" % l)
+        v += ["    // %s: %d -> %d, %d MACs of %d products per cycle, %d cycles"
               % (c["nome"], c["entradas"], c["saidas"], nm, npc, ciclos(c, (nm, npc))),
-              "densa #(",
-              "\t.NE(%d), .NS(%d), .NM(%d), .NP(%d)," % (c["entradas"], c["saidas"], nm, npc),
-              "\t.XB(%d), .WB(%d), .AB(%d), .YB(%d)," % (c["bits_entrada"], c["bits_peso"], c["bits_acc"], c["bits_saida"]),
-              "\t.DESLOCA(%d), .RELU(%d)," % (c["desloca"], int(c["relu"])),
-              '\t.PESOS("%s/camada%d_pesos.hex"), .VIES("%s/camada%d_vies.hex")' % (onde, l, onde, l),
-              ") camada%d (" % l,
-              "\t.clk(clk), .rst(rst),",
-              "\t.x(%s), .valido_e(%s), .pronto_e(%s)," % (
-                  ("x", "valido_e", "pronto_e") if l == 1 else ("a%d" % (l - 1), "v%d" % (l - 1), "p%d" % (l - 1))),
-              "\t.y(%s), .valido_s(%s), .pronto_s(%s)" % (
-                  ("y", "valido_s", "pronto_s") if ultima else ("a%d" % l, "v%d" % l, "p%d" % l)),
-              ");"]
-    v += ["", "endmodule", ""]
-    (destino / "rede.v").write_text("\n".join(v), encoding="utf-8")
+              "    dense #(",
+              "        .NI(%d)," % c["entradas"],
+              "        .NO(%d)," % c["saidas"],
+              "        .NM(%d)," % nm,
+              "        .NP(%d)," % npc,
+              "        .XB(%d)," % c["bits_entrada"],
+              "        .WB(%d)," % c["bits_peso"],
+              "        .AB(%d)," % c["bits_acc"],
+              "        .YB(%d)," % c["bits_saida"],
+              "        .SHIFT(%d)," % c["desloca"],
+              "        .RELU(%d)," % int(c["relu"]),
+              '        .WEIGHTS_FILE("%s/camada%d_pesos.hex"),' % (onde, l),
+              '        .BIAS_FILE("%s/camada%d_vies.hex")' % (onde, l),
+              "    ) u_layer%d (" % l,
+              "        .clk(clk),",
+              "        .rst(rst),",
+              "        .x(%s)," % xe,
+              "        .in_valid(%s)," % ve,
+              "        .in_ready(%s)," % re_,
+              "        .y(%s)," % ys,
+              "        .out_valid(%s)," % vs,
+              "        .out_ready(%s)" % rs,
+              "    );", ""]
+    v += ["endmodule", ""]
+    (destino / "net.v").write_text("\n".join(v), encoding="utf-8")
 
     # os vetores e o testbench
     usados = rede["jatos"][:jatos]
@@ -205,14 +226,14 @@ def gera(pasta, mult=None, jatos=None):
             a = passa_camada(a, c)
         xs += jato
         ys += a
-    (destino / "rede_x.hex").write_text(hexa(xs, camadas[0]["bits_entrada"]), encoding="utf-8")
-    (destino / "rede_y.hex").write_text(hexa(ys, camadas[-1]["bits_saida"]), encoding="utf-8")
-    modelo_tb = (MODELOS / "rede_tb.v.modelo").read_text(encoding="utf-8")
-    for chave, valor in (("@PASTA@", onde), ("@NOME@", nome), ("@NV@", len(usados)),
-                         ("@NE@", camadas[0]["entradas"]), ("@XB@", camadas[0]["bits_entrada"]),
-                         ("@NS@", camadas[-1]["saidas"]), ("@YB@", camadas[-1]["bits_saida"])):
+    (destino / "net_x.hex").write_text(hexa(xs, camadas[0]["bits_entrada"]), encoding="utf-8")
+    (destino / "net_y.hex").write_text(hexa(ys, camadas[-1]["bits_saida"]), encoding="utf-8")
+    modelo_tb = (MODELOS / "net_tb.v.template").read_text(encoding="utf-8")
+    for chave, valor in (("@DIR@", onde), ("@NAME@", nome), ("@NV@", len(usados)),
+                         ("@NI@", camadas[0]["entradas"]), ("@XB@", camadas[0]["bits_entrada"]),
+                         ("@NO@", camadas[-1]["saidas"]), ("@YB@", camadas[-1]["bits_saida"])):
         modelo_tb = modelo_tb.replace(chave, str(valor))
-    (destino / "rede_tb.v").write_text(modelo_tb, encoding="utf-8")
+    (destino / "net_tb.v").write_text(modelo_tb, encoding="utf-8")
     return destino, plano, camadas
 
 
@@ -265,38 +286,55 @@ def gera_serie(pasta, mult=1, jatos=None, esparsa=False):
 
     cmds = compila_npu.comandos(camadas, npu)
     (destino / "comandos.hex").write_text(hexa(cmds + [0] * (npu["LMAX"] - len(cmds)), npu["bits_comando"]), encoding="utf-8")
-    (destino / "pesos.hex").write_text(palavras(pesos, pw, npu["PMAX"]), encoding="utf-8")
-    (destino / "vies.hex").write_text(palavras(vies, npu["AB"], npu["VMAX"]), encoding="utf-8")
+    (destino / "pesos.hex").write_text(palavras(pesos, pw, npu["WMAX"]), encoding="utf-8")
+    (destino / "vies.hex").write_text(palavras(vies, npu["AB"], npu["BMAX"]), encoding="utf-8")
 
     entradas = compila_npu.ativacoes_entrada(camadas[0])
     previsto = entradas + len(pesos) + 5 * len(camadas) if esparsa else latencia_serie(camadas, nm)
     saidas = compila_npu.posicoes(camadas[-1]) * camadas[-1]["saidas"]
-    v = ["`timescale 1ns / 1ps", "",
-         "// Escrito por tools/gera_dedicado.py: não editar.",
-         "// Rede %s em série: as camadas uma depois da outra no mesmo hardware, com a rede fixa em memória." % nome,
-         "// %d MACs%s. Latência: %d ciclos da primeira entrada ao fim."
-         % (nm, ", pulando os pesos nulos" if esparsa else "", previsto),
-         "// As entradas chegam uma por ciclo; as %d saídas saem em grupos de %d (ver rtl/core/npu.v)." % (saidas, nm),
-         "module rede_%s (" % nome,
-         "\tinput  clk, rst,",
-         "\tinput  x_valido,",
-         "\tinput  signed [%d:0] x_dado," % (npu["XB"] - 1),
-         "\toutput x_pronto,",
-         "\toutput y_valido,",
-         "\toutput [%d:0] y_dado," % (nm * npu["XB"] - 1),
-         "\toutput fim",
+    xb, ab = npu["XB"], npu["AB"]
+    v = ["`timescale 1ns / 1ps",
+         "// " + "=" * 72 + " //",
+         "// Module Name: net_%s" % nome,
+         "// Description: Written by tools/gera_dedicado.py: do not edit.",
+         "//              Network %s in series: the layers one after the other on the same" % nome,
+         "//              hardware, with the network fixed in memory. %d MACs%s." % (nm, ", skipping zero weights" if esparsa else ""),
+         "//              Latency: %d cycles from the first input to done." % previsto,
+         "//              The inputs arrive one per cycle; the %d outputs leave in groups" % saidas,
+         "//              of %d (see rtl/core/npu.v)." % nm,
+         "// " + "=" * 72 + " //",
+         "module net_%s (" % nome,
+         "    input                  clk,",
+         "    input                  rst,",
+         "    input                  x_valid,",
+         "    input  signed %-8s x_data," % ("[%d:0]" % (xb - 1)),
+         "    output                 x_ready,",
+         "    output                 y_valid,",
+         "    output        %-8s y_data," % ("[%d:0]" % (nm * xb - 1)),
+         "    output                 done",
          ");", "",
-         "npu #(",
-         "\t%s," % ", ".join(".%s(%d)" % (n, npu[n]) for n in compila_npu.NOMES),
-         "\t.N_ENTRADAS(%d)," % entradas,
-         '\t.CMD_ARQ("%s/comandos.hex"), .PESOS_ARQ("%s/pesos.hex"), .VIES_ARQ("%s/vies.hex")' % (onde, onde, onde),
-         ") rede (",
-         "\t.clk(clk), .rst(rst),",
-         "\t.cfg_escreve(1'b0), .cfg_qual(2'd0), .cfg_ender(24'd0), .cfg_dado(%d'd0)," % npu["AB"],
-         "\t.x_valido(x_valido), .x_dado(x_dado), .x_pronto(x_pronto),",
-         "\t.y_valido(y_valido), .y_dado(y_dado), .fim(fim)",
-         ");", "", "endmodule", ""]
-    (destino / "rede.v").write_text("\n".join(v), encoding="utf-8")
+         "// Instances",
+         "    npu #("]
+    v += ["        .%s(%d)," % (n, npu[n]) for n in compila_npu.NOMES]
+    v += ["        .N_INPUTS(%d)," % entradas,
+          '        .CMD_FILE("%s/comandos.hex"),' % onde,
+          '        .WEIGHTS_FILE("%s/pesos.hex"),' % onde,
+          '        .BIAS_FILE("%s/vies.hex")' % onde,
+          "    ) u_npu (",
+          "        .clk(clk),",
+          "        .rst(rst),",
+          "        .cfg_we(1'b0),",
+          "        .cfg_sel(2'd0),",
+          "        .cfg_addr(24'd0),",
+          "        .cfg_data(%d'd0)," % ab,
+          "        .x_valid(x_valid),",
+          "        .x_data(x_data),",
+          "        .x_ready(x_ready),",
+          "        .y_valid(y_valid),",
+          "        .y_data(y_data),",
+          "        .done(done)",
+          "    );", "", "endmodule", ""]
+    (destino / "net.v").write_text("\n".join(v), encoding="utf-8")
 
     usados = rede["jatos"][:jatos]
     xs, ys = [], []
@@ -306,13 +344,13 @@ def gera_serie(pasta, mult=1, jatos=None, esparsa=False):
             a = passa_camada(a, c, npu["AB"], npu["XB"])      # na série toda camada satura em XB
         xs += jato
         ys += a
-    (destino / "rede_x.hex").write_text(hexa(xs, npu["XB"]), encoding="utf-8")
-    (destino / "rede_y.hex").write_text(hexa(ys, npu["XB"]), encoding="utf-8")
-    modelo_tb = (MODELOS / "rede_serie_tb.v.modelo").read_text(encoding="utf-8")
-    for chave, valor in (("@PASTA@", onde), ("@NOME@", nome), ("@NV@", len(usados)), ("@NE@", entradas),
-                         ("@NS@", saidas), ("@XB@", npu["XB"]), ("@NM@", nm)):
+    (destino / "net_x.hex").write_text(hexa(xs, npu["XB"]), encoding="utf-8")
+    (destino / "net_y.hex").write_text(hexa(ys, npu["XB"]), encoding="utf-8")
+    modelo_tb = (MODELOS / "net_serial_tb.v.template").read_text(encoding="utf-8")
+    for chave, valor in (("@DIR@", onde), ("@NAME@", nome), ("@NV@", len(usados)), ("@NI@", entradas),
+                         ("@NO@", saidas), ("@XB@", npu["XB"]), ("@NM@", nm)):
         modelo_tb = modelo_tb.replace(chave, str(valor))
-    (destino / "rede_tb.v").write_text(modelo_tb, encoding="utf-8")
+    (destino / "net_tb.v").write_text(modelo_tb, encoding="utf-8")
     return destino, npu, previsto
 
 
@@ -336,7 +374,7 @@ def main():
         print("escrito %s" % mostra(destino))
         print("  em série, %d MACs%s, latência prevista de %d ciclos"
               % (npu["NM"], ", pulando os pesos nulos" if a.esparsa else "", previsto))
-        print("  para conferir, em hardware/: aurora sim %s/rede_tb.v" % rel(destino))
+        print("  para conferir, em hardware/: aurora sim %s/net_tb.v" % rel(destino))
         return
     destino, plano, camadas = gera(a.pasta, a.mult, a.jatos)
     print("escrito %s" % mostra(destino))
@@ -345,7 +383,7 @@ def main():
               % (c["nome"], c["entradas"], c["saidas"], nm, npc, nm * npc, ciclos(c, (nm, npc))))
     print("  %d multiplicadores, latência prevista de %d ciclos"
           % (sum(nm * npc for nm, npc in plano), sum(ciclos(c, f) for c, f in zip(camadas, plano))))
-    print("  para conferir, em hardware/: aurora sim %s/rede_tb.v" % rel(destino))
+    print("  para conferir, em hardware/: aurora sim %s/net_tb.v" % rel(destino))
 
 
 if __name__ == "__main__":

@@ -9,7 +9,7 @@ rede_fixa.json (de quantiza_rede.py). Escreve em tb/vectors/:
 
   npu_param.vh     os parâmetros da NPU: os menores que servem a todas as
                    redes dadas, e os blocos que elas usam
-  npu_roteiro.hex  o que tb/npu_tb.v faz, um registro por linha: para cada
+  npu_script.hex  o que tb/npu_tb.v faz, um registro por linha: para cada
                    rede, a carga (comandos, pesos, vieses) e, para cada jato
                    de teste (os N primeiros de cada rede; sem --jatos, todos),
                    as entradas e as saídas esperadas
@@ -18,14 +18,14 @@ O que o compilador decide olhando as redes:
   XB, WB, AB       a maior largura de ativação e de peso, e o acumulador que
                    cabe a maior soma
   AMAX             o maior número de ativações entre duas camadas
-  PMAX, VMAX, LMAX o tamanho das memórias de pesos, de vieses e de comandos
-  TEM_RELU         0 se nenhuma camada tem ReLU: o bloco não é gerado
-  DESLOCA_FIXO     o deslocamento, se for o mesmo em todas as camadas: o
+  WMAX, BMAX, LMAX o tamanho das memórias de pesos, de vieses e de comandos
+  HAS_RELU         0 se nenhuma camada tem ReLU: o bloco não é gerado
+  FIXED_SHIFT     o deslocamento, se for o mesmo em todas as camadas: o
                    deslocador variável não é gerado; senão -1
-  TEM_CONV         0 se nenhuma camada é conv1D: o bloco não é gerado
-  TEM_PREENCHE     1 se alguma conv1D tem preenchimento nas pontas: o bloco
+  HAS_CONV         0 se nenhuma camada é conv1D: o bloco não é gerado
+  HAS_PAD     1 se alguma conv1D tem preenchimento nas pontas: o bloco
                    que lê zero fora da sequência
-  TEM_VIES_POS     1 se alguma conv1D tem um viés por posição
+  HAS_POS_BIAS     1 se alguma conv1D tem um viés por posição
 
 E o que se pede:
   --mult NM        MACs em paralelo, potência de 2 (o botão de multiplicadores
@@ -40,16 +40,16 @@ referência calcula as saídas esperadas daqui.
 Um comando por camada, em uma palavra, do bit 0 para cima:
   KB bits    entradas - 1          (KB = log2 de AMAX; na conv1D, a janela)
   KB bits    grupos - 1            (grupos de NM saídas)
-  KB bits    posições - 1          (só com TEM_CONV = 1; a densa tem 1 posição)
-  KB bits    passo da janela       (só com TEM_CONV = 1)
-  KB bits    preenchimento         (só com TEM_PREENCHE = 1: ativações nulas
+  KB bits    posições - 1          (só com HAS_CONV = 1; a densa tem 1 posição)
+  KB bits    passo da janela       (só com HAS_CONV = 1)
+  KB bits    preenchimento         (só com HAS_PAD = 1: ativações nulas
                                    antes da sequência)
-  KB+1 bits  preenchimento mais as ativações lidas (só com TEM_PREENCHE = 1:
+  KB+1 bits  preenchimento mais as ativações lidas (só com HAS_PAD = 1:
                                    onde a sequência acaba, contando do
                                    começo do preenchimento)
-  1 bit      viés por posição      (só com TEM_VIES_POS = 1)
-  SB bits    deslocamento          (só com DESLOCA_FIXO = -1)
-  1 bit      ReLU                  (só com TEM_RELU = 1)
+  1 bit      viés por posição      (só com HAS_POS_BIAS = 1)
+  SB bits    deslocamento          (só com FIXED_SHIFT = -1)
+  1 bit      ReLU                  (só com HAS_RELU = 1)
   1 bit      última camada
 
 A memória de pesos tem NM faixas por palavra, e o endereço de carga de um
@@ -70,7 +70,7 @@ Cada palavra leva o peso (WB bits), o índice da ativação (KB bits) e um bit
 que marca o último peso da saída. Uma saída sem peso nenhum leva uma palavra
 de peso zero.
 
-Com TEM_CONV = 1, a carga leva também o número de entradas da rede, que
+Com HAS_CONV = 1, a carga leva também o número de entradas da rede, que
 deixa de ser o da primeira camada.
 
 Um registro do roteiro tem 72 bits: operação [71:68], endereço [67:44],
@@ -90,8 +90,8 @@ DESTINO = VETORES
 PADRAO = [REDES / "jet_tagger", REDES / "jet_mlp_b"]
 
 SB = 6     # bits do campo de deslocamento
-NOMES = ("XB", "WB", "AB", "AMAX", "PMAX", "VMAX", "LMAX", "SB", "TEM_RELU", "TEM_CONV", "DESLOCA_FIXO",
-         "NM", "ESPARSA", "TEM_PREENCHE", "TEM_VIES_POS")     # os parâmetros de rtl/core/npu.v que o compilador escolhe
+NOMES = ("XB", "WB", "AB", "AMAX", "WMAX", "BMAX", "LMAX", "SB", "HAS_RELU", "HAS_CONV", "FIXED_SHIFT",
+         "NM", "SPARSE", "HAS_PAD", "HAS_POS_BIAS")     # os parâmetros de rtl/core/npu.v que o compilador escolhe
 
 # operações do roteiro
 CARGA_CMD, CARGA_PESO, CARGA_VIES, ENTRADA, ESPERADO, FIM_JATO, NOVA_REDE, CARGA_ENTRADAS = 1, 2, 3, 4, 5, 6, 7, 8
@@ -122,10 +122,10 @@ def vieses(c):
 
 def campos_conv(npu, kb):
     """os bits dos campos da conv1D no comando: todos, os do preenchimento e o do viés por posição"""
-    if not npu["TEM_CONV"]:
+    if not npu["HAS_CONV"]:
         return 0, 0, 0
-    eb = 2 * kb + 1 if npu["TEM_PREENCHE"] else 0
-    return 2 * kb + eb + npu["TEM_VIES_POS"], eb, npu["TEM_VIES_POS"]
+    eb = 2 * kb + 1 if npu["HAS_PAD"] else 0
+    return 2 * kb + eb + npu["HAS_POS_BIAS"], eb, npu["HAS_POS_BIAS"]
 
 
 def programa(camadas, nm, esparsa, kb, wb):
@@ -157,14 +157,14 @@ def dimensiona(redes, mult=1, esparsa=False):
     npu = {}
     npu["XB"] = max(max(c["bits_entrada"], c["bits_saida"]) for c in todas)
     npu["WB"] = max(c["bits_peso"] for c in todas)
-    npu["TEM_RELU"] = int(any(c["relu"] for c in todas))
-    npu["TEM_CONV"] = int(any(posicoes(c) > 1 for c in todas))
-    npu["TEM_PREENCHE"] = int(any(c.get("preenche", 0) for c in todas))
-    npu["TEM_VIES_POS"] = int(any(c.get("vies_por_posicao") for c in todas))
+    npu["HAS_RELU"] = int(any(c["relu"] for c in todas))
+    npu["HAS_CONV"] = int(any(posicoes(c) > 1 for c in todas))
+    npu["HAS_PAD"] = int(any(c.get("preenche", 0) for c in todas))
+    npu["HAS_POS_BIAS"] = int(any(c.get("vies_por_posicao") for c in todas))
     npu["NM"] = nm = mult
-    npu["ESPARSA"] = int(esparsa)
+    npu["SPARSE"] = int(esparsa)
     assert nm == pot2(nm) or nm == 1, "o número de MACs da NPU tem que ser potência de 2"
-    assert not esparsa or (nm == 1 and not npu["TEM_CONV"]), "--esparsa só com um MAC e sem conv1D"
+    assert not esparsa or (nm == 1 and not npu["HAS_CONV"]), "--esparsa só com um MAC e sem conv1D"
     assert all(c["saidas"] % nm == 0 for c in todas if posicoes(c) > 1), \
         "o número de MACs tem que dividir os filtros de toda conv1D"
     npu["AMAX"] = max(pot2(max(max(ativacoes_entrada(c), posicoes(c) * c["saidas"]) for c in todas)), 2 * nm)
@@ -173,25 +173,25 @@ def dimensiona(redes, mult=1, esparsa=False):
         "preenchimento grande demais para o índice da janela")
     npu["AB"] = npu["XB"] + npu["WB"] + kb + 1
     programas = [programa(r["camadas"], nm, esparsa, kb, npu["WB"]) for r in redes]
-    npu["PMAX"] = pot2(max(len(p) // nm for p, _ in programas))
-    npu["VMAX"] = pot2(max(len(v) // nm for _, v in programas))
+    npu["WMAX"] = pot2(max(len(p) // nm for p, _ in programas))
+    npu["BMAX"] = pot2(max(len(v) // nm for _, v in programas))
     npu["LMAX"] = pot2(max(len(r["camadas"]) for r in redes))
     npu["SB"] = SB
     deslocamentos = sorted(set(c["desloca"] for c in todas))
-    npu["DESLOCA_FIXO"] = deslocamentos[0] if len(deslocamentos) == 1 else -1
+    npu["FIXED_SHIFT"] = deslocamentos[0] if len(deslocamentos) == 1 else -1
     assert max(deslocamentos) < (1 << SB)
-    DB = SB if npu["DESLOCA_FIXO"] < 0 else 0
+    DB = SB if npu["FIXED_SHIFT"] < 0 else 0
     OB = campos_conv(npu, kb)[0]
-    npu["bits_comando"] = 2 * kb + OB + DB + npu["TEM_RELU"] + 1
+    npu["bits_comando"] = 2 * kb + OB + DB + npu["HAS_RELU"] + 1
     return npu, programas
 
 
 def comandos(camadas, npu):
     """a palavra de comando de cada camada"""
     kb = int(math.log2(npu["AMAX"]))
-    DB = SB if npu["DESLOCA_FIXO"] < 0 else 0
+    DB = SB if npu["FIXED_SHIFT"] < 0 else 0
     OB, EB, UB = campos_conv(npu, kb)
-    RB = npu["TEM_RELU"]
+    RB = npu["HAS_RELU"]
     cmds = []
     for l, c in enumerate(camadas):
         if l:
@@ -214,7 +214,7 @@ def comandos(camadas, npu):
 
 
 def compila(pastas, jatos=None, mult=1, esparsa=False):
-    """escreve npu_param.vh e npu_roteiro.hex; devolve os parâmetros da NPU e um resumo por rede"""
+    """escreve npu_param.vh e npu_script.hex; devolve os parâmetros da NPU e um resumo por rede"""
     pastas = [pathlib.Path(p) for p in pastas]
     redes = [json.load(open(p / "rede_fixa.json", encoding="utf-8")) for p in pastas]
     npu, programas = dimensiona(redes, mult, esparsa)
@@ -228,7 +228,7 @@ def compila(pastas, jatos=None, mult=1, esparsa=False):
     for pasta, rede, (pesos, vies) in zip(pastas, redes, programas):
         camadas = rede["camadas"]
         roteiro.append(registro(NOVA_REDE, 0, 0))
-        if npu["TEM_CONV"]:
+        if npu["HAS_CONV"]:
             roteiro.append(registro(CARGA_ENTRADAS, 0, ativacoes_entrada(camadas[0]) - 1))
         roteiro += [registro(CARGA_CMD, l, cmd) for l, cmd in enumerate(comandos(camadas, npu))]
         roteiro += [registro(CARGA_PESO, n, w) for n, w in enumerate(pesos)]
@@ -260,9 +260,9 @@ def compila(pastas, jatos=None, mult=1, esparsa=False):
     roteiro.append(registro(NOVA_REDE, 1, 0))     # endereço 1: fim do roteiro
 
     DESTINO.mkdir(parents=True, exist_ok=True)
-    (DESTINO / "npu_roteiro.hex").write_text("\n".join(roteiro) + "\n", encoding="utf-8")
+    (DESTINO / "npu_script.hex").write_text("\n".join(roteiro) + "\n", encoding="utf-8")
     (DESTINO / "npu_param.vh").write_text(
-        "// escrito por tools/compila_npu.py, para: %s\n" % ", ".join(p.name for p in pastas)
+        "// written by tools/compila_npu.py for: %s\n" % ", ".join(p.name for p in pastas)
         + "".join("localparam %-12s = %d;\n" % (n, npu[n]) for n in NOMES)
         + "localparam %-12s = %d;\n" % ("NREG", len(roteiro)), encoding="utf-8")
     return npu, resumo
@@ -279,12 +279,12 @@ def main():
 
     print("NPU: ativações de %d bits, pesos de %d, acumulador de %d; até %d ativações entre camadas; "
           "memórias de %d palavras de pesos, %d de vieses, %d comandos de %d bits"
-          % (npu["XB"], npu["WB"], npu["AB"], npu["AMAX"], npu["PMAX"], npu["VMAX"],
+          % (npu["XB"], npu["WB"], npu["AB"], npu["AMAX"], npu["WMAX"], npu["BMAX"],
              npu["LMAX"], npu["bits_comando"]))
     print("     %d MACs; bloco de ReLU: %s; bloco de conv1D: %s; pula pesos nulos: %s; deslocador: %s"
-          % (npu["NM"], "gerado" if npu["TEM_RELU"] else "não gerado",
-             "gerado" if npu["TEM_CONV"] else "não gerado", "sim" if npu["ESPARSA"] else "não",
-             "variável" if npu["DESLOCA_FIXO"] < 0 else "fixo em %d, sem campo no comando" % npu["DESLOCA_FIXO"]))
+          % (npu["NM"], "gerado" if npu["HAS_RELU"] else "não gerado",
+             "gerado" if npu["HAS_CONV"] else "não gerado", "sim" if npu["SPARSE"] else "não",
+             "variável" if npu["FIXED_SHIFT"] < 0 else "fixo em %d, sem campo no comando" % npu["FIXED_SHIFT"]))
     for r in resumo:
         print("  %-14s %-34s %5d pesos na memória (%d produtos, %d não nulos), %3d vieses; %d jatos, "
               "%d diferentes da rede de larguras próprias"

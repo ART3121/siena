@@ -1,12 +1,12 @@
 # Uma NPU por conjunto de redes
 
-Escrito por modelo/demo_npu.py. O rtl/npu.v é o mesmo em todas as linhas; os parâmetros
-são os que modelo/compila_npu.py escolheu para o conjunto. Simulação no Icarus, saídas
+Escrito por experiments/demo_npu.py. O rtl/core/npu.v é o mesmo em todas as linhas; os parâmetros
+são os que tools/compila_npu.py escolheu para o conjunto. Simulação no Icarus, saídas
 conferidas bit a bit contra o modelo de referência, 20 jatos por rede.
 
 ## O que foi gerado
 
-| conjunto | MACs | pula nulos | XB | WB | AB | AMAX | PMAX | VMAX | LMAX | comando | ReLU | conv1D | deslocador |
+| conjunto | MACs | pula nulos | XB | WB | AB | AMAX | WMAX | BMAX | LMAX | comando | ReLU | conv1D | deslocador |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | só a linear | 1 | não | 10 | 14 | 29 | 16 | 128 | 8 | 2 | 9 bits | não gerada | não gerada | fixo em 10 |
 | só a pequena | 1 | não | 11 | 13 | 30 | 32 | 2048 | 64 | 4 | 12 bits | gerada | não gerada | fixo em 10 |

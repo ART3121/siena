@@ -48,6 +48,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+sys.path.insert(1, str(pathlib.Path(__file__).resolve().parent.parent / "experiments"))     # the circuit lists live in the demos
 from compila_npu import compila  # noqa: E402
 import compila_npu  # noqa: E402
 from demo_dedicado import SERIE  # noqa: E402
@@ -86,10 +87,10 @@ DEDICADOS = [
 ]
 ALKAID = ["jet_mlp_b", "jet_tagger"]
 
-PORTAS_NPU = [("input", "clk"), ("input", "rst"), ("input", "cfg_escreve"), ("input [1:0]", "cfg_qual"),
-              ("input [23:0]", "cfg_ender"), ("input [AB-1:0]", "cfg_dado"), ("input", "x_valido"),
-              ("input [XB-1:0]", "x_dado"), ("output", "x_pronto"), ("output", "y_valido"),
-              ("output [NM*XB-1:0]", "y_dado"), ("output", "fim")]
+PORTAS_NPU = [("input", "clk"), ("input", "rst"), ("input", "cfg_we"), ("input [1:0]", "cfg_sel"),
+              ("input [23:0]", "cfg_addr"), ("input [AB-1:0]", "cfg_data"), ("input", "x_valid"),
+              ("input [XB-1:0]", "x_data"), ("output", "x_ready"), ("output", "y_valid"),
+              ("output [NM*XB-1:0]", "y_data"), ("output", "done")]
 
 FIM = ("techmap -map +/intel_alm/common/abc9_map.v; abc9 -exe {abc} -maxlut 6 -W 600; "
        "techmap -map +/intel_alm/common/abc9_unmap.v; techmap -map +/intel_alm/common/alm_map.v; "
@@ -151,10 +152,10 @@ def tarefas_npu():
     for nome, redes, mult, esparsa in PEDIDOS:
         npu, _ = compila([REDES / r for r in redes], 1, mult, esparsa)
         par = {k: npu[k] for k in compila_npu.NOMES}
-        blocos = [b for b, tem in (("ReLU", npu["TEM_RELU"]), ("conv1D", npu["TEM_CONV"]),
-                                   ("deslocador variável", npu["DESLOCA_FIXO"] < 0),
+        blocos = [b for b, tem in (("ReLU", npu["HAS_RELU"]), ("conv1D", npu["HAS_CONV"]),
+                                   ("deslocador variável", npu["FIXED_SHIFT"] < 0),
                                    ("%d MACs" % mult, mult > 1), ("pula nulos", esparsa)) if tem]
-        tarefas.append(("npu", nome, [", ".join(blocos) or "nenhum", "%d" % npu["PMAX"]],
+        tarefas.append(("npu", nome, [", ".join(blocos) or "nenhum", "%d" % npu["WMAX"]],
                         NUCLEO_NPU, "npu", par))
     compila([REDES / "jet_tagger", REDES / "jet_mlp_b"])      # o roteiro padrão de volta
     return tarefas
@@ -167,8 +168,8 @@ def tarefas_dedicado():
             destino, plano, camadas = gera(REDES / nome, mult, 30)
             lat = sum(ciclos(c, f) for c, f in zip(camadas, plano))
             tarefas.append(("dedicado", "%s, botão %d" % (nome, mult), [descreve(plano), "%d" % lat],
-                            NUCLEO_DENSA + [rel(destino / "rede.v")],
-                            "rede_" + nome, None))
+                            NUCLEO_DENSA + [rel(destino / "net.v")],
+                            "net_" + nome, None))
     return tarefas
 
 
@@ -178,8 +179,8 @@ def tarefas_serie():
         destino, npu, lat = gera_serie(REDES / nome, nm, 30, esparsa)
         tarefas.append(("serie", "%s, %d MACs%s" % (nome, nm, ", pula nulos" if esparsa else ""),
                         ["%d" % nm, "%d" % lat],
-                        NUCLEO_NPU + [rel(destino / "rede.v")],
-                        "rede_" + nome, None))
+                        NUCLEO_NPU + [rel(destino / "net.v")],
+                        "net_" + nome, None))
     return tarefas
 
 
@@ -213,7 +214,7 @@ def tarefas_sapho_npu():
     for nome, m in medido.items():
         proc = m["processador"]
         fonte = PROJETO / proc / proc / (proc + ".v")
-        if (m["rede"], m["mult"], m["sem_laco"]) not in CONJUNTOS or not fonte.exists() or not (GERADO / nome / "conjunto.v").exists():
+        if (m["rede"], m["mult"], m["sem_laco"]) not in CONJUNTOS or not fonte.exists() or not (GERADO / nome / "system.v").exists():
             continue
         if proc not in vistos:
             vistos.add(proc)
@@ -222,7 +223,7 @@ def tarefas_sapho_npu():
             tarefas.append(("sapho_npu", "%s, só o processador" % proc, ["%d" % m["bits"], ""], [], proc, "sapho"))
         tarefas.append(("sapho_npu", "%s com a NPU de %s, %d MAC%s" % (proc, m["rede"], m["mult"], "" if m["mult"] == 1 else "s"),
                         ["%d" % m["bits"], "%d" % m["latencia"]],
-                        [rel(fonte)] + NUCLEO_NPU + [ADAPTADOR_LINK, rel(GERADO / nome / "conjunto.v")], nome, "conjunto"))
+                        [rel(fonte)] + NUCLEO_NPU + [ADAPTADOR_LINK, rel(GERADO / nome / "system.v")], nome, "conjunto"))
     return tarefas
 
 

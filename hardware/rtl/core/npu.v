@@ -1,472 +1,561 @@
 `timescale 1ns / 1ps
-
-// NPU: um motor de camadas densas e conv1D que roda a rede que estiver carregada.
+// ======================================================================== //
+// Module Name: npu
+// Author:      Arthur Araújo Martins
+// Date:        2026-12-04
 //
-// A rede não está no circuito. Está em três memórias: um comando por camada,
-// os pesos e os vieses. Escritas pela porta de carga, trocar de rede é
-// escrever outras palavras nelas, sem nova síntese. Os parâmetros dizem o
-// tamanho da maior rede que cabe e que blocos existem (tools/compila_npu.py
-// os escolhe para um conjunto de redes e descreve o formato das memórias).
+// Description: An engine of dense and conv1D layers that runs whatever
+//              network is loaded.
 //
-// A aritmética de cada camada é a de tools/densa.py, com todas as ativações
-// em XB bits: acc = soma de w * x; saída = satura(relu((acc + viés) >>> desloca)).
+//              The network is not in the circuit. It is in three memories:
+//              one command per layer, the weights and the biases. Written
+//              through the load port, changing networks means writing other
+//              words into them, with no new synthesis. The parameters set the
+//              size of the largest network that fits and which blocks exist
+//              (tools/compila_npu.py picks them for a set of networks and
+//              documents the memory formats).
 //
-// Uso:
-//   carga    cfg_escreve com cfg_qual (0 comando, 1 peso, 2 viés; com TEM_CONV,
-//            3 o número de entradas da rede menos 1), cfg_ender e cfg_dado,
-//            uma palavra por ciclo, com a NPU parada (x_pronto em 1). Com NM
-//            MACs, o endereço de um peso ou de um viés é palavra * NM + faixa.
-//   entrada  uma ativação por ciclo em x_dado, com x_valido, enquanto x_pronto
-//            está em 1; ao receber a última entrada da rede, a NPU começa
-//            sozinha
-//   saída    as saídas da última camada, NM por vez em y_dado (a do MAC m em
-//            y_dado[m*XB +: XB]), com y_valido em 1 por um ciclo para cada
-//            grupo; fim fica em 1 por um ciclo depois do último
+//              The arithmetic of each layer is that of tools/densa.py, with
+//              every activation in XB bits:
+//                acc = sum of w * x
+//                out = sat(relu((acc + bias) >>> shift))
 //
-// Só o que as redes usam. Os parâmetros que ligam blocos:
-//   TEM_RELU      a ReLU
-//   DESLOCA_FIXO  se não for -1, o deslocador é fio e o comando perde o campo
-//   TEM_CONV      a conv1D: a conta da densa repetida, com os mesmos pesos
-//                 sobre uma janela das ativações que anda `passo` por posição
-//   TEM_PREENCHE  o preenchimento nas pontas da conv1D ("same"): a janela
-//                 anda sobre a sequência com ativações nulas antes e depois,
-//                 e o que ela lê fora da sequência entra no MAC como zero. O
-//                 produto por zero é feito: a conta leva os mesmos ciclos.
-//   TEM_VIES_POS  o viés por posição da conv1D: a memória de vieses tem os
-//                 grupos de cada posição em sequência, e o ponteiro não volta
-//                 ao começo a cada posição (os pesos continuam sendo os mesmos)
-//   NM            MACs em paralelo (potência de 2). Cada um faz a soma de uma
-//                 saída, sobre a mesma ativação: as saídas saem em grupos de
-//                 NM, e as memórias de pesos, de vieses e de ativações têm NM
-//                 faixas por palavra
-//   ESPARSA       pula os pesos nulos (só com NM = 1 e sem conv1D): a memória
-//                 de pesos só tem os pesos não nulos, cada um com o índice da
-//                 sua ativação e a marca de último da saída
-//   CMD_ARQ, PESOS_ARQ, VIES_ARQ, N_ENTRADAS
-//                 a rede fixa: as memórias começam com o conteúdo dos .hex e a
-//                 porta de carga fica sem uso (tools/gera_dedicado.py)
+//              Use:
+//                load    cfg_we with cfg_sel (0 command, 1 weight, 2 bias;
+//                        with HAS_CONV, 3 the network's number of inputs
+//                        minus 1), cfg_addr and cfg_data, one word per cycle,
+//                        with the NPU idle (x_ready at 1). With NM MACs the
+//                        address of a weight or a bias is word * NM + lane.
+//                input   one activation per cycle on x_data, with x_valid,
+//                        while x_ready is 1; after the network's last input
+//                        the NPU starts by itself
+//                output  the last layer's outputs, NM at a time on y_data
+//                        (MAC m's in y_data[m*XB +: XB]), with y_valid at 1
+//                        for one cycle per group; done is 1 for one cycle
+//                        after the last group
 //
-// As ativações ficam em uma memória de duas metades: cada camada lê de uma e
-// escreve na outra, e as metades trocam de papel a cada camada.
+//              Only what the networks use. The parameters that enable blocks:
+//                HAS_RELU      the ReLU
+//                FIXED_SHIFT   if not -1, the shifter is a wire and the
+//                              command loses its field
+//                HAS_CONV      conv1D: the dense computation repeated with
+//                              the same weights over a window of the
+//                              activations that moves `stride` per position
+//                HAS_PAD       padding at the ends of the conv1D ("same"):
+//                              the window moves over the sequence with zero
+//                              activations before and after it, and whatever
+//                              it reads outside the sequence enters the MAC
+//                              as zero. The product by zero is still done:
+//                              the computation takes the same cycles.
+//                HAS_POS_BIAS  per-position conv1D bias: the bias memory
+//                              holds the groups of each position in
+//                              sequence, and its pointer does not return to
+//                              the start at each position (the weights are
+//                              still the same)
+//                NM            MACs in parallel (a power of 2). Each one
+//                              computes the sum of one output over the same
+//                              activation: outputs leave in groups of NM, and
+//                              the weight, bias and activation memories have
+//                              NM lanes per word
+//                SPARSE        skips zero weights (only with NM = 1 and no
+//                              conv1D): the weight memory holds only the
+//                              nonzero weights, each with the index of its
+//                              activation and the output's last mark
+//                CMD_FILE, WEIGHTS_FILE, BIAS_FILE, N_INPUTS
+//                              the fixed network: the memories start with the
+//                              contents of the .hex files and the load port
+//                              is unused (tools/gera_dedicado.py)
 //
-// Tempo de uma inferência: as entradas, mais (posições * entradas * grupos + 4)
-// ciclos por camada, com grupos = saídas / NM (a densa tem uma posição). Com
-// ESPARSA, (pesos não nulos + 5) por camada, e toda saída conta pelo menos um.
-// Dentro de uma camada, sem ESPARSA:
-//   ciclo t      os contadores põem os endereços nas memórias
-//   ciclo t + 1  os NM pesos e a ativação saem das memórias; os MACs acumulam
-//   ciclo t + 2  depois do último termo de um grupo: viés, deslocamento,
-//                ReLU e saturação, e as NM saídas são escritas na outra metade
-// Com ESPARSA há um ciclo a mais, porque o endereço da ativação vem da
-// memória de pesos.
+//              The activations live in a two-half memory: each layer reads
+//              one half and writes the other, and the halves swap roles at
+//              every layer.
+//
+//              Inference time: the inputs, plus
+//              (positions * inputs * groups + 4) cycles per layer, with
+//              groups = outputs / NM (a dense layer has one position). With
+//              SPARSE, (nonzero weights + 5) per layer, and every output
+//              counts at least one. Within a layer, without SPARSE:
+//                cycle t      the counters set the memory addresses
+//                cycle t + 1  the NM weights and the activation leave the
+//                             memories; the MACs accumulate
+//                cycle t + 2  after the last term of a group: bias, shift,
+//                             ReLU and saturation, and the NM outputs are
+//                             written to the other half
+//              SPARSE adds one cycle, because the activation's address comes
+//              from the weight memory.
+// ======================================================================== //
 module npu #(
-	parameter XB = 14, WB = 16, AB = 40,    // bits das ativações, dos pesos e do acumulador
-	parameter AMAX = 64,                    // maior número de ativações entre duas camadas
-	parameter PMAX = 8192,                  // palavras da memória de pesos
-	parameter VMAX = 256,                   // palavras da memória de vieses
-	parameter LMAX = 8,                     // maior número de camadas
-	parameter SB = 6,                       // bits do campo de deslocamento
-	parameter TEM_RELU = 1,
-	parameter TEM_CONV = 0,
-	parameter DESLOCA_FIXO = -1,
-	parameter NM = 1,
-	parameter ESPARSA = 0,
-	parameter TEM_PREENCHE = 0,
-	parameter TEM_VIES_POS = 0,
-	parameter N_ENTRADAS = 0,
-	parameter CMD_ARQ = "", PESOS_ARQ = "", VIES_ARQ = ""
-) (
-	input                      clk, rst,
-	input                      cfg_escreve,
-	input  [1:0]               cfg_qual,
-	input  [23:0]              cfg_ender,
-	input  [AB-1:0]            cfg_dado,
-	input                      x_valido,
-	input  signed [XB-1:0]     x_dado,
-	output                     x_pronto,
-	output reg                 y_valido,
-	output reg [NM*XB-1:0]     y_dado,
-	output reg                 fim
+    parameter XB           = 14,        // activation bits
+    parameter WB           = 16,        // weight bits
+    parameter AB           = 40,        // accumulator bits
+    parameter AMAX         = 64,        // largest number of activations between two layers
+    parameter WMAX         = 8192,      // weight memory words
+    parameter BMAX         = 256,       // bias memory words
+    parameter LMAX         = 8,         // largest number of layers
+    parameter SB           = 6,         // shift field bits
+    parameter HAS_RELU     = 1,
+    parameter HAS_CONV     = 0,
+    parameter FIXED_SHIFT  = -1,
+    parameter NM           = 1,
+    parameter SPARSE       = 0,
+    parameter HAS_PAD      = 0,
+    parameter HAS_POS_BIAS = 0,
+    parameter N_INPUTS     = 0,
+    parameter CMD_FILE     = "",
+    parameter WEIGHTS_FILE = "",
+    parameter BIAS_FILE    = ""
+)(
+    input                    clk,
+    input                    rst,
+    input                    cfg_we,
+    input             [ 1:0] cfg_sel,
+    input             [23:0] cfg_addr,
+    input           [AB-1:0] cfg_data,
+    input                    x_valid,
+    input    signed [XB-1:0] x_data,
+    output                   x_ready,
+    output reg               y_valid,
+    output reg [NM*XB-1:0]   y_data,
+    output reg               done
 );
 
-localparam KB = $clog2(AMAX), PB = $clog2(PMAX), VB = $clog2(VMAX), LB = $clog2(LMAX);
-localparam MB = $clog2(NM);                     // bits que escolhem a faixa
-localparam GB = KB - MB;                        // bits do endereço de uma palavra de ativações
-localparam PW = (ESPARSA != 0) ? WB + KB + 1 : WB;  // bits de uma faixa da memória de pesos
-localparam DB = (DESLOCA_FIXO < 0) ? SB : 0;    // bits do campo de deslocamento no comando
-localparam RB = (TEM_RELU != 0) ? 1 : 0;        // bits do campo de ReLU
-localparam EB = (TEM_CONV != 0 && TEM_PREENCHE != 0) ? 2*KB + 1 : 0;   // campos do preenchimento
-localparam UB = (TEM_CONV != 0 && TEM_VIES_POS != 0) ? 1 : 0;          // o bit do viés por posição
-localparam OB = (TEM_CONV != 0) ? 2*KB + EB + UB : 0;   // bits dos campos da conv1D: posições, passo e os dois acima
-localparam CB = 2*KB + OB + DB + RB + 1;        // bits de um comando
-localparam BB = (EB != 0) ? KB + 1 : KB;        // bits do início da janela: com preenchimento, passa de AMAX
+    localparam KB = $clog2(AMAX);
+    localparam PB = $clog2(WMAX);
+    localparam VB = $clog2(BMAX);
+    localparam LB = $clog2(LMAX);
+    localparam MB = $clog2(NM);                                         // bits that select the lane
+    localparam GB = KB - MB;                                            // address bits of an activation word
+    localparam PW = (SPARSE != 0) ? WB + KB + 1 : WB;                   // bits of one weight memory lane
+    localparam DB = (FIXED_SHIFT < 0) ? SB : 0;                         // shift field bits in the command
+    localparam RB = (HAS_RELU != 0) ? 1 : 0;                            // ReLU field bits
+    localparam EB = (HAS_CONV != 0 && HAS_PAD != 0) ? 2*KB + 1 : 0;     // padding fields
+    localparam UB = (HAS_CONV != 0 && HAS_POS_BIAS != 0) ? 1 : 0;       // per-position bias bit
+    localparam OB = (HAS_CONV != 0) ? 2*KB + EB + UB : 0;               // conv1D fields: positions, stride and the two above
+    localparam CB = 2*KB + OB + DB + RB + 1;                            // command bits
+    localparam BB = (EB != 0) ? KB + 1 : KB;                            // window start bits: with padding it exceeds AMAX
 
-localparam RECEBE = 2'd0, RODA = 2'd1, ESVAZIA = 2'd2;
+    localparam LOAD = 2'd0, RUN = 2'd1, DRAIN = 2'd2;
 
-// ---- estado -----------------------------------------------------------------
-reg [1:0]    estado;
-reg [LB-1:0] camada;
-reg          metade;                        // a metade da memória de ativações que a camada lê
-reg [KB-1:0] k, j;                          // a entrada e o grupo de saídas do ciclo t
-reg [PB-1:0] pp;                            // a próxima palavra de pesos
-reg [VB-1:0] vp;                            // a palavra de vieses do grupo j
-reg [KB-1:0] cnt;                           // entradas já recebidas
-reg [1:0]    esv;                           // ciclos em ESVAZIA
+// State
+    reg    [1:0] state;
+    reg [LB-1:0] layer;
+    reg          half;                          // the activation half the layer reads
+    reg [KB-1:0] k;                             // input of cycle t
+    reg [KB-1:0] j;                             // output group of cycle t
+    reg [PB-1:0] pp;                            // next weight word
+    reg [VB-1:0] vp;                            // bias word of group j
+    reg [KB-1:0] cnt;                           // inputs received so far
+    reg    [1:0] drn;                           // cycles in DRAIN
 
-wire inicio = (estado == RECEBE) | (estado == ESVAZIA && esv == 2'd3);     // uma camada vai começar
+    wire start = (state == LOAD) | (state == DRAIN && drn == 2'd3);    // a layer is about to start
 
-// ---- a carga: a faixa e a palavra de um endereço ----------------------------
-wire [NM-1:0] cfg_faixa;
-wire [23:0]   cfg_palavra;
-generate
-	if (NM > 1) begin : carga_faixas
-		assign cfg_faixa   = {{(NM-1){1'b0}}, 1'b1} << cfg_ender[MB-1:0];
-		assign cfg_palavra = cfg_ender >> MB;
-	end else begin : carga_simples
-		assign cfg_faixa   = 1'b1;
-		assign cfg_palavra = cfg_ender;
-	end
-endgenerate
+// Load: the lane and the word of an address
+    wire [NM-1:0] cfg_lane;
+    wire   [23:0] cfg_word;
 
-// ---- o comando da camada ----------------------------------------------------
-wire [CB-1:0] cmd;
-wire [CB-1:0] cfg_cmd;
+    generate
+        if (NM > 1) begin : g_cfg_lanes
+            assign cfg_lane = {{(NM-1){1'b0}}, 1'b1} << cfg_addr[MB-1:0];
+            assign cfg_word = cfg_addr >> MB;
+        end else begin : g_cfg_single
+            assign cfg_lane = 1'b1;
+            assign cfg_word = cfg_addr;
+        end
+    endgenerate
 
-// um comando mais largo que a porta de carga só existe com a rede fixa em memória
-generate
-	if (CB <= AB) begin : cmd_cabe
-		assign cfg_cmd = cfg_dado[CB-1:0];
-	end else begin : cmd_largo
-		assign cfg_cmd = {{(CB-AB){1'b0}}, cfg_dado};
-	end
-endgenerate
+// Layer command
+    wire [CB-1:0] cmd;
+    wire [CB-1:0] cfg_cmd;
 
-ram #(.BITS(CB), .PALAVRAS(LMAX), .ARQUIVO(CMD_ARQ)) comandos (
-	.clk(clk),
-	.escreve(cfg_escreve && cfg_qual == 2'd0), .ender_e(cfg_ender[LB-1:0]), .dado_e(cfg_cmd),
-	.ender_l(camada), .dado_l(cmd)
-);
+    // a command wider than the load port only exists with the fixed network in memory
+    generate
+        if (CB <= AB) begin : g_cmd_fits
+            assign cfg_cmd = cfg_data[CB-1:0];
+        end else begin : g_cmd_wide
+            assign cfg_cmd = {{(CB-AB){1'b0}}, cfg_data};
+        end
+    endgenerate
 
-wire [KB-1:0] ne_m1   = cmd[KB-1:0];        // entradas de uma conta, menos 1
-wire [KB-1:0] ng_m1   = cmd[2*KB-1:KB];     // grupos de NM saídas, menos 1
-wire          ultima  = cmd[CB-1];
+    ram #(
+        .WIDTH(CB),
+        .DEPTH(LMAX),
+        .INIT_FILE(CMD_FILE)
+    ) u_commands (
+        .clk(clk),
+        .we(cfg_we && cfg_sel == 2'd0),
+        .waddr(cfg_addr[LB-1:0]),
+        .wdata(cfg_cmd),
+        .raddr(layer),
+        .rdata(cmd)
+    );
 
-wire ultimo_k = (k == ne_m1);
-wire ultimo_j = (j == ng_m1);
-wire fim_pos  = (estado == RODA) & ultimo_k & ultimo_j;     // o último produto de uma posição
+    wire [KB-1:0] ni_m1      = cmd[KB-1:0];         // inputs of one sum, minus 1
+    wire [KB-1:0] ng_m1      = cmd[2*KB-1:KB];      // groups of NM outputs, minus 1
+    wire          last_layer = cmd[CB-1];
 
-// ---- conv1D: a janela que anda ----------------------------------------------
-wire          ultima_pos;                   // a posição em curso é a última da camada
-wire [KB-1:0] janela;                       // onde a janela começa nas ativações
-wire [KB-1:0] entradas_m1;                  // entradas da rede, menos 1
-wire [PB-1:0] pp_ini;                       // a primeira palavra de pesos da camada
-wire [VB-1:0] vp_ini;                       // a primeira palavra de vieses da camada
-wire          zera;                         // a ativação lida caiu no preenchimento: entra como zero
+    wire last_k  = (k == ni_m1);
+    wire last_j  = (j == ng_m1);
+    wire pos_end = (state == RUN) & last_k & last_j;    // last product of a position
 
-generate
-	if (TEM_CONV != 0) begin : com_conv
-		wire [KB-1:0] np_m1 = cmd[3*KB-1:2*KB];
-		wire [KB-1:0] passo = cmd[4*KB-1:3*KB];
-		reg  [KB-1:0] pos;
-		reg  [BB-1:0] base;                     // onde a janela começa, contando o preenchimento
-		reg  [PB-1:0] pp0;
-		reg  [VB-1:0] vp0;
+// conv1D: the moving window
+    wire          last_pos;                     // the current position is the layer's last
+    wire [KB-1:0] window;                       // where the window starts in the activations
+    wire [KB-1:0] inputs_m1;                    // network inputs, minus 1
+    wire [PB-1:0] pp_first;                     // the layer's first weight word
+    wire [VB-1:0] vp_first;                     // the layer's first bias word
+    wire          zero_x;                       // the activation read fell in the padding: it enters as zero
 
-		always @ (posedge clk) begin
-			if (inicio) begin
-				pos  <= 0;
-				base <= 0;
-				pp0  <= pp;
-				vp0  <= vp;
-			end else if (fim_pos) begin
-				pos  <= pos + 1'b1;
-				base <= base + passo;
-			end
-		end
+    generate
+        if (HAS_CONV != 0) begin : g_conv
+            wire [KB-1:0] np_m1  = cmd[3*KB-1:2*KB];
+            wire [KB-1:0] stride = cmd[4*KB-1:3*KB];
+            reg  [KB-1:0] pos;
+            reg  [BB-1:0] base;                 // where the window starts, counting the padding
+            reg  [PB-1:0] pp0;
+            reg  [VB-1:0] vp0;
 
-		assign ultima_pos = (pos == np_m1);
-		assign pp_ini     = pp0;
-		assign vp_ini     = vp0;
+            always @(posedge clk) begin
+                if (start) begin
+                    pos  <= {KB{1'b0}};
+                    base <= {BB{1'b0}};
+                    pp0  <= pp;
+                    vp0  <= vp;
+                end else if (pos_end) begin
+                    pos  <= pos + 1'b1;
+                    base <= base + stride;
+                end
+            end
 
-		if (TEM_PREENCHE != 0) begin : com_preenche
-			wire [KB-1:0] pre   = cmd[5*KB-1:4*KB];         // ativações nulas antes da sequência
-			wire [KB:0]   acaba = cmd[6*KB:5*KB];           // o preenchimento mais as ativações da sequência
-			wire [KB:0]   idx   = base + k;                 // a ativação do ciclo, contando o preenchimento
-			// janela + k dá idx - pre, o índice na memória (só vale dentro da sequência)
-			assign janela = base[KB-1:0] - pre;
-			// um ciclo depois, junto com a ativação que a memória entrega
-			reg fora1;
-			always @ (posedge clk) fora1 <= (idx < {1'b0, pre}) | (idx >= acaba);
-			assign zera = fora1;
-		end else begin : sem_preenche
-			assign janela = base;
-			assign zera   = 1'b0;
-		end
+            assign last_pos = (pos == np_m1);
+            assign pp_first = pp0;
+            assign vp_first = vp0;
 
-		// o número de entradas da rede: fixo, ou carregado
-		if (N_ENTRADAS != 0) begin : entradas_fixas
-			assign entradas_m1 = N_ENTRADAS - 1;
-		end else begin : entradas_carregadas
-			reg [KB-1:0] n_ent;
-			always @ (posedge clk)
-				if (cfg_escreve && cfg_qual == 2'd3) n_ent <= cfg_dado[KB-1:0];
-			assign entradas_m1 = n_ent;
-		end
-	end else begin : sem_conv
-		assign ultima_pos  = 1'b1;
-		assign janela      = {KB{1'b0}};
-		assign entradas_m1 = (N_ENTRADAS != 0) ? N_ENTRADAS - 1 : ne_m1;
-		assign pp_ini      = {PB{1'b0}};
-		assign vp_ini      = {VB{1'b0}};
-		assign zera        = 1'b0;
-	end
-endgenerate
+            if (HAS_PAD != 0) begin : g_pad
+                wire [KB-1:0] pad_pre = cmd[5*KB-1:4*KB];   // zero activations before the sequence
+                wire   [KB:0] pad_end = cmd[6*KB:5*KB];     // the padding plus the sequence's activations
+                wire   [KB:0] idx     = base + k;           // this cycle's activation, counting the padding
+                reg           out1;
 
-wire volta = fim_pos & ~ultima_pos;         // outra posição: os mesmos pesos de novo
-wire volta_vp;                              // e os mesmos vieses, se a camada não tem um por posição
+                // window + k gives idx - pad_pre, the memory index (valid only inside the sequence)
+                assign window = base[KB-1:0] - pad_pre;
 
-generate
-	if (UB != 0) begin : com_vies_pos
-		assign volta_vp = volta & ~cmd[4*KB+EB];
-	end else begin : sem_vies_pos
-		assign volta_vp = volta;
-	end
-endgenerate
+                // one cycle later, together with the activation the memory delivers
+                always @(posedge clk) out1 <= (idx < {1'b0, pad_pre}) | (idx >= pad_end);
+                assign zero_x = out1;
+            end else begin : g_no_pad
+                assign window = base;
+                assign zero_x = 1'b0;
+            end
 
-wire parar;                                 // ESPARSA: a última palavra de pesos da camada passou
+            // the network's number of inputs: fixed or loaded
+            if (N_INPUTS != 0) begin : g_inputs_fixed
+                assign inputs_m1 = N_INPUTS - 1;
+            end else begin : g_inputs_loaded
+                reg [KB-1:0] n_in;
+                always @(posedge clk)
+                    if (cfg_we && cfg_sel == 2'd3) n_in <= cfg_data[KB-1:0];
+                assign inputs_m1 = n_in;
+            end
+        end else begin : g_no_conv
+            assign last_pos  = 1'b1;
+            assign window    = {KB{1'b0}};
+            assign inputs_m1 = (N_INPUTS != 0) ? N_INPUTS - 1 : ni_m1;
+            assign pp_first  = {PB{1'b0}};
+            assign vp_first  = {VB{1'b0}};
+            assign zero_x    = 1'b0;
+        end
+    endgenerate
 
-// ---- sequenciador -----------------------------------------------------------
-assign x_pronto = (estado == RECEBE);
-wire   recebe   = x_valido & x_pronto;
+    wire rewind = pos_end & ~last_pos;          // another position: the same weights again
+    wire rewind_vp;                             // and the same biases, unless the layer has one per position
 
-always @ (posedge clk) begin
-	fim <= 0;
-	if (rst) begin
-		estado <= RECEBE;
-		camada <= 0;
-		metade <= 0;
-		cnt    <= 0;
-		pp     <= 0;
-		vp     <= 0;
-	end else case (estado)
-	RECEBE: if (recebe) begin
-		cnt <= cnt + 1'b1;
-		if (cnt == entradas_m1) begin
-			estado <= RODA;
-			k      <= 0;
-			j      <= 0;
-		end
-	end
-	RODA: if (ESPARSA != 0) begin
-		// as palavras de pesos passam em fila; quem diz onde a camada acaba é a marca nelas
-		if (parar) begin
-			estado <= ESVAZIA;
-			esv    <= 0;
-		end else
-			pp <= pp + 1'b1;
-	end else begin
-		pp <= volta ? pp_ini : pp + 1'b1;
-		k  <= ultimo_k ? {KB{1'b0}} : k + 1'b1;
-		if (ultimo_k) begin
-			vp <= volta_vp ? vp_ini : vp + 1'b1;
-			j  <= ultimo_j ? {KB{1'b0}} : j + 1'b1;
-			if (ultimo_j & ultima_pos) begin
-				estado <= ESVAZIA;
-				esv    <= 0;
-			end
-		end
-	end
-	// espera os últimos estágios terminarem e o comando seguinte sair da memória
-	ESVAZIA: begin
-		esv <= esv + 1'b1;
-		if (esv == 2'd2) begin
-			fim <= ultima;
-			if (ultima) begin
-				camada <= 0;
-				metade <= 0;
-				cnt    <= 0;
-				pp     <= 0;
-				vp     <= 0;
-			end else begin
-				camada <= camada + 1'b1;
-				metade <= ~metade;
-			end
-		end
-		if (esv == 2'd3) begin
-			estado <= ultima ? RECEBE : RODA;
-			k      <= 0;
-			j      <= 0;
-		end
-	end
-	default: estado <= RECEBE;
-	endcase
-end
+    generate
+        if (UB != 0) begin : g_pos_bias
+            assign rewind_vp = rewind & ~cmd[4*KB+EB];
+        end else begin : g_no_pos_bias
+            assign rewind_vp = rewind;
+        end
+    endgenerate
 
-// ---- as memórias de pesos, de vieses e de ativações -------------------------
-wire [NM*PW-1:0] w;                         // a palavra de pesos
-wire [NM*AB-1:0] vies;                      // a palavra de vieses
-wire [NM*XB-1:0] ativ;                      // a palavra de ativações
-wire [XB-1:0]    a;                         // a ativação escolhida nela
-wire [KB-1:0]    le;                        // o índice da ativação a ler
-wire [VB-1:0]    vies_ender;
-wire             fim_soma;                  // os acumuladores têm as somas inteiras de um grupo
-wire [NM*XB-1:0] saturado;                  // as saídas do grupo
-reg  [GB-1:0]    ee;                        // a palavra onde o próximo grupo de saídas é escrito
+    wire stop;                                  // SPARSE: the layer's last weight word went by
 
-ram #(.BITS(PW), .FAIXAS(NM), .PALAVRAS(PMAX), .ARQUIVO(PESOS_ARQ)) pesos (
-	.clk(clk),
-	.escreve({NM{cfg_escreve && cfg_qual == 2'd1}} & cfg_faixa),
-	.ender_e(cfg_palavra[PB-1:0]), .dado_e({NM{cfg_dado[PW-1:0]}}),
-	.ender_l(pp), .dado_l(w)
-);
+// Sequencer
+    assign x_ready = (state == LOAD);
+    wire   recv    = x_valid & x_ready;
 
-ram #(.BITS(AB), .FAIXAS(NM), .PALAVRAS(VMAX), .ARQUIVO(VIES_ARQ)) vieses (
-	.clk(clk),
-	.escreve({NM{cfg_escreve && cfg_qual == 2'd2}} & cfg_faixa),
-	.ender_e(cfg_palavra[VB-1:0]), .dado_e({NM{cfg_dado}}),
-	.ender_l(vies_ender), .dado_l(vies)
-);
+    always @(posedge clk) begin
+        done <= 1'b0;
+        if (rst) begin
+            state <= LOAD;
+            layer <= {LB{1'b0}};
+            half  <= 1'b0;
+            cnt   <= {KB{1'b0}};
+            pp    <= {PB{1'b0}};
+            vp    <= {VB{1'b0}};
+        end else case (state)
+            LOAD: if (recv) begin
+                cnt <= cnt + 1'b1;
+                if (cnt == inputs_m1) begin
+                    state <= RUN;
+                    k     <= {KB{1'b0}};
+                    j     <= {KB{1'b0}};
+                end
+            end
+            RUN: if (SPARSE != 0) begin
+                // the weight words go by in a row; the mark in them says where the layer ends
+                if (stop) begin
+                    state <= DRAIN;
+                    drn   <= 2'd0;
+                end else
+                    pp <= pp + 1'b1;
+            end else begin
+                pp <= rewind ? pp_first : pp + 1'b1;
+                k  <= last_k ? {KB{1'b0}} : k + 1'b1;
+                if (last_k) begin
+                    vp <= rewind_vp ? vp_first : vp + 1'b1;
+                    j  <= last_j ? {KB{1'b0}} : j + 1'b1;
+                    if (last_j & last_pos) begin
+                        state <= DRAIN;
+                        drn   <= 2'd0;
+                    end
+                end
+            end
+            // wait for the last stages and for the next command to leave the memory
+            DRAIN: begin
+                drn <= drn + 1'b1;
+                if (drn == 2'd2) begin
+                    done <= last_layer;
+                    if (last_layer) begin
+                        layer <= {LB{1'b0}};
+                        half  <= 1'b0;
+                        cnt   <= {KB{1'b0}};
+                        pp    <= {PB{1'b0}};
+                        vp    <= {VB{1'b0}};
+                    end else begin
+                        layer <= layer + 1'b1;
+                        half  <= ~half;
+                    end
+                end
+                if (drn == 2'd3) begin
+                    state <= last_layer ? LOAD : RUN;
+                    k     <= {KB{1'b0}};
+                    j     <= {KB{1'b0}};
+                end
+            end
+            default: state <= LOAD;
+        endcase
+    end
 
-// a ativação de índice n está na palavra n / NM, faixa n % NM
-wire [NM-1:0]  cnt_faixa;
-wire [GB-1:0]  cnt_palavra, le_palavra;
+// Weight, bias and activation memories
+    wire [NM*PW-1:0] w;                         // weight word
+    wire [NM*AB-1:0] bias;                      // bias word
+    wire [NM*XB-1:0] act;                       // activation word
+    wire    [XB-1:0] a;                         // the activation picked from it
+    wire    [KB-1:0] rd;                        // index of the activation to read
+    wire    [VB-1:0] bias_addr;
+    wire             sum_done;                  // the accumulators hold the whole sums of a group
+    wire [NM*XB-1:0] sat;                       // the group's outputs
+    reg     [GB-1:0] wr;                        // word where the next output group is written
 
-generate
-	if (NM > 1) begin : ativ_faixas
-		reg [MB-1:0] le_faixa1;
-		always @ (posedge clk) le_faixa1 <= le[MB-1:0];
-		assign cnt_faixa   = {{(NM-1){1'b0}}, 1'b1} << cnt[MB-1:0];
-		assign cnt_palavra = cnt[KB-1:MB];
-		assign le_palavra  = le[KB-1:MB];
-		assign a           = ativ[le_faixa1*XB +: XB];
-	end else begin : ativ_simples
-		assign cnt_faixa   = 1'b1;
-		assign cnt_palavra = cnt;
-		assign le_palavra  = le;
-		assign a           = ativ;
-	end
-endgenerate
+    ram #(
+        .WIDTH(PW),
+        .LANES(NM),
+        .DEPTH(WMAX),
+        .INIT_FILE(WEIGHTS_FILE)
+    ) u_weights (
+        .clk(clk),
+        .we({NM{cfg_we && cfg_sel == 2'd1}} & cfg_lane),
+        .waddr(cfg_word[PB-1:0]),
+        .wdata({NM{cfg_data[PW-1:0]}}),
+        .raddr(pp),
+        .rdata(w)
+    );
 
-ram #(.BITS(XB), .FAIXAS(NM), .PALAVRAS(2 * AMAX / NM)) ativacoes (
-	.clk(clk),
-	.escreve(recebe ? cnt_faixa : {NM{fim_soma}}),
-	.ender_e(recebe ? {1'b0, cnt_palavra} : {~metade, ee}),
-	.dado_e(recebe ? {NM{x_dado}} : saturado),
-	.ender_l({metade, le_palavra}), .dado_l(ativ)
-);
+    ram #(
+        .WIDTH(AB),
+        .LANES(NM),
+        .DEPTH(BMAX),
+        .INIT_FILE(BIAS_FILE)
+    ) u_bias (
+        .clk(clk),
+        .we({NM{cfg_we && cfg_sel == 2'd2}} & cfg_lane),
+        .waddr(cfg_word[VB-1:0]),
+        .wdata({NM{cfg_data}}),
+        .raddr(bias_addr),
+        .rdata(bias)
+    );
 
-// as saídas de uma camada vão em sequência, de todas as posições
-always @ (posedge clk) begin
-	if (inicio)        ee <= 0;
-	else if (fim_soma) ee <= ee + 1'b1;
-end
+    // activation n is in word n / NM, lane n % NM
+    wire [NM-1:0] cnt_lane;
+    wire [GB-1:0] cnt_word;
+    wire [GB-1:0] rd_word;
 
-// ---- os MACs ----------------------------------------------------------------
-wire [NM*AB-1:0] acc;
+    generate
+        if (NM > 1) begin : g_act_lanes
+            reg [MB-1:0] rd_lane1;
+            always @(posedge clk) rd_lane1 <= rd[MB-1:0];
+            assign cnt_lane = {{(NM-1){1'b0}}, 1'b1} << cnt[MB-1:0];
+            assign cnt_word = cnt[KB-1:MB];
+            assign rd_word  = rd[KB-1:MB];
+            assign a        = act[rd_lane1*XB +: XB];
+        end else begin : g_act_single
+            assign cnt_lane = 1'b1;
+            assign cnt_word = cnt;
+            assign rd_word  = rd;
+            assign a        = act;
+        end
+    endgenerate
 
-generate
-	if (ESPARSA != 0) begin : esparsa
-		// ciclo t + 1: a palavra de pesos traz o peso, o índice da ativação e a marca de último
-		wire [KB-1:0] ks      = w[WB +: KB];
-		wire          ultimos = w[WB+KB];
-		reg           vs, primeiros;            // a palavra vale; é a primeira de uma saída
-		reg [KB-1:0]  js;                       // a saída da palavra
-		reg [VB-1:0]  vps, vps2;                // o viés da saída
-		// ciclo t + 2: a ativação chega ao MAC, com o peso guardado
-		reg           v2, primeiro2, ultimo2;
-		reg [WB-1:0]  w2;
-		reg           fim3;
+    ram #(
+        .WIDTH(XB),
+        .LANES(NM),
+        .DEPTH(2 * AMAX / NM)
+    ) u_activations (
+        .clk(clk),
+        .we(recv ? cnt_lane : {NM{sum_done}}),
+        .waddr(recv ? {1'b0, cnt_word} : {~half, wr}),
+        .wdata(recv ? {NM{x_data}} : sat),
+        .raddr({half, rd_word}),
+        .rdata(act)
+    );
 
-		assign parar = vs & ultimos & (js == ng_m1);
-		assign le    = ks;
+    // a layer's outputs go in sequence, over all positions
+    always @(posedge clk) begin
+        if      (start)    wr <= {GB{1'b0}};
+        else if (sum_done) wr <= wr + 1'b1;
+    end
 
-		always @ (posedge clk) begin
-			vs <= rst ? 1'b0 : (estado == RODA) & ~parar;
-			if (inicio) begin
-				js        <= 0;
-				primeiros <= 1;
-			end else if (vs) begin
-				primeiros <= ultimos;
-				if (ultimos) js <= js + 1'b1;
-			end
-			if (estado == RECEBE)  vps <= 0;
-			else if (vs & ultimos) vps <= vps + 1'b1;
-			vps2      <= vps;
-			v2        <= rst ? 1'b0 : vs;
-			primeiro2 <= primeiros;
-			ultimo2   <= ultimos;
-			w2        <= w[WB-1:0];
-			fim3      <= rst ? 1'b0 : v2 & ultimo2;
-		end
+// MACs
+    wire [NM*AB-1:0] acc;
 
-		mac #(.XB(XB), .WB(WB), .AB(AB)) soma (
-			.clk(clk), .clr(v2 & primeiro2), .en(v2), .x(a), .w(w2), .acc(acc)
-		);
+    generate
+        if (SPARSE != 0) begin : g_sparse
+            // cycle t + 1: the weight word brings the weight, the activation index and the last mark
+            wire [KB-1:0] ks     = w[WB +: KB];
+            wire          lasts  = w[WB+KB];
+            reg           vs;                   // the word is valid
+            reg           firsts;               // it is the first of an output
+            reg  [KB-1:0] js;                   // the word's output
+            reg  [VB-1:0] vps;                  // the output's bias
+            reg  [VB-1:0] vps2;
+            // cycle t + 2: the activation reaches the MAC, with the stored weight
+            reg           v2;
+            reg           first2;
+            reg           last2;
+            reg  [WB-1:0] w2;
+            reg           done3;
 
-		assign vies_ender = vps2;
-		assign fim_soma   = fim3;
-	end else begin : cheia
-		// ciclo t + 1: os pesos e a ativação chegam aos MACs
-		reg          v1, primeiro1, ultimo1;
-		reg [VB-1:0] vp1;
-		reg          fim2;
+            assign stop = vs & lasts & (js == ng_m1);
+            assign rd   = ks;
 
-		assign parar = 1'b0;
-		assign le    = janela + k;
+            always @(posedge clk) begin
+                vs <= rst ? 1'b0 : (state == RUN) & ~stop;
+                if (start) begin
+                    js     <= {KB{1'b0}};
+                    firsts <= 1'b1;
+                end else if (vs) begin
+                    firsts <= lasts;
+                    if (lasts) js <= js + 1'b1;
+                end
+                if      (state == LOAD) vps <= {VB{1'b0}};
+                else if (vs & lasts)    vps <= vps + 1'b1;
+                vps2   <= vps;
+                v2     <= rst ? 1'b0 : vs;
+                first2 <= firsts;
+                last2  <= lasts;
+                w2     <= w[WB-1:0];
+                done3  <= rst ? 1'b0 : v2 & last2;
+            end
 
-		always @ (posedge clk) begin
-			v1        <= rst ? 1'b0 : (estado == RODA);
-			primeiro1 <= (k == 0);
-			ultimo1   <= ultimo_k;
-			vp1       <= vp;
-			fim2      <= rst ? 1'b0 : v1 & ultimo1;
-		end
+            mac #(
+                .XB(XB),
+                .WB(WB),
+                .AB(AB)
+            ) u_mac (
+                .clk(clk),
+                .clr(v2 & first2),
+                .en(v2),
+                .x(a),
+                .w(w2),
+                .acc(acc)
+            );
 
-		// o que a janela lê no preenchimento entra como zero (sem preenchimento, zera é a constante 0)
-		wire [XB-1:0] a_mac = zera ? {XB{1'b0}} : a;
+            assign bias_addr = vps2;
+            assign sum_done  = done3;
+        end else begin : g_full
+            // cycle t + 1: the weights and the activation reach the MACs
+            reg          v1;
+            reg          first1;
+            reg          last1;
+            reg [VB-1:0] vp1;
+            reg          done2;
 
-		genvar m;
-		for (m = 0; m < NM; m = m + 1) begin : macs
-			mac #(.XB(XB), .WB(WB), .AB(AB)) soma (
-				.clk(clk), .clr(v1 & primeiro1), .en(v1), .x(a_mac), .w(w[m*WB +: WB]), .acc(acc[m*AB +: AB])
-			);
-		end
+            assign stop = 1'b0;
+            assign rd   = window + k;
 
-		assign vies_ender = vp1;
-		assign fim_soma   = fim2;
-	end
-endgenerate
+            always @(posedge clk) begin
+                v1     <= rst ? 1'b0 : (state == RUN);
+                first1 <= (k == 0);
+                last1  <= last_k;
+                vp1    <= vp;
+                done2  <= rst ? 1'b0 : v1 & last1;
+            end
 
-// ---- viés, deslocamento, ReLU e saturação -----------------------------------
-localparam signed [AB-1:0] MAXIMO =  (1 <<< (XB - 1)) - 1;
-localparam signed [AB-1:0] MINIMO = -(1 <<< (XB - 1));
+            // what the window reads in the padding enters as zero (without padding zero_x is the constant 0)
+            wire [XB-1:0] a_mac = zero_x ? {XB{1'b0}} : a;
 
-genvar n;
-generate for (n = 0; n < NM; n = n + 1) begin : saidas
-	wire signed [AB-1:0] com_vies = $signed(acc[n*AB +: AB]) + $signed(vies[n*AB +: AB]);
-	wire signed [AB-1:0] deslocado, ativado;
+            genvar m;
+            for (m = 0; m < NM; m = m + 1) begin : g_mac
+                mac #(
+                    .XB(XB),
+                    .WB(WB),
+                    .AB(AB)
+                ) u_mac (
+                    .clk(clk),
+                    .clr(v1 & first1),
+                    .en(v1),
+                    .x(a_mac),
+                    .w(w[m*WB +: WB]),
+                    .acc(acc[m*AB +: AB])
+                );
+            end
 
-	if (DESLOCA_FIXO < 0) begin : desl_variavel
-		wire [SB-1:0] desloca = cmd[2*KB+OB+SB-1:2*KB+OB];
-		assign deslocado = com_vies >>> desloca;
-	end else begin : desl_fixo
-		assign deslocado = com_vies >>> DESLOCA_FIXO;
-	end
+            assign bias_addr = vp1;
+            assign sum_done  = done2;
+        end
+    endgenerate
 
-	if (TEM_RELU != 0) begin : com_relu
-		wire relu = cmd[2*KB+OB+DB];
-		assign ativado = (relu && deslocado < 0) ? {AB{1'b0}} : deslocado;
-	end else begin : sem_relu
-		assign ativado = deslocado;
-	end
+// Bias, shift, ReLU and saturation
+    localparam signed [AB-1:0] Y_MAX =  (1 <<< (XB - 1)) - 1;
+    localparam signed [AB-1:0] Y_MIN = -(1 <<< (XB - 1));
 
-	assign saturado[n*XB +: XB] = (ativado > MAXIMO) ? MAXIMO[XB-1:0] :
-	                              (ativado < MINIMO) ? MINIMO[XB-1:0] : ativado[XB-1:0];
-end endgenerate
+    genvar n;
+    generate for (n = 0; n < NM; n = n + 1) begin : g_out
+        wire signed [AB-1:0] biased = $signed(acc[n*AB +: AB]) + $signed(bias[n*AB +: AB]);
+        wire signed [AB-1:0] shifted;
+        wire signed [AB-1:0] activ;
 
-always @ (posedge clk) begin
-	y_valido <= rst ? 1'b0 : fim_soma & ultima;
-	y_dado   <= saturado;
-end
+        if (FIXED_SHIFT < 0) begin : g_shift_var
+            wire [SB-1:0] shift = cmd[2*KB+OB+SB-1:2*KB+OB];
+            assign shifted = biased >>> shift;
+        end else begin : g_shift_fixed
+            assign shifted = biased >>> FIXED_SHIFT;
+        end
+
+        if (HAS_RELU != 0) begin : g_relu
+            wire relu = cmd[2*KB+OB+DB];
+            assign activ = (relu && shifted < 0) ? {AB{1'b0}} : shifted;
+        end else begin : g_no_relu
+            assign activ = shifted;
+        end
+
+        assign sat[n*XB +: XB] = (activ > Y_MAX) ? Y_MAX[XB-1:0] :
+                                 (activ < Y_MIN) ? Y_MIN[XB-1:0] : activ[XB-1:0];
+    end endgenerate
+
+    always @(posedge clk) begin
+        y_valid <= rst ? 1'b0 : sum_done & last_layer;
+        y_data  <= sat;
+    end
 
 endmodule

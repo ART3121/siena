@@ -26,7 +26,7 @@ MEDIDAS = RAIZ / "results"
 
 # the core Verilog, relative to PROJETO, as the synthesis scripts list it
 NUCLEO_NPU = ["rtl/core/mac.v", "rtl/mem/ram.v", "rtl/core/npu.v"]
-NUCLEO_DENSA = ["rtl/core/macp.v", "rtl/mem/rom.v", "rtl/core/densa.v"]
+NUCLEO_DENSA = ["rtl/core/mac_par.v", "rtl/mem/rom.v", "rtl/core/dense.v"]
 ADAPTADOR_LINK = "rtl/adapters/link_sapho.v"
 
 

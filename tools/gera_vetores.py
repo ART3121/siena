@@ -6,18 +6,18 @@ Para o MAC (tb/mac_tb.v), com entradas sorteadas (semente fixa):
   mac_w.hex, mac_x.hex   SOMAS * TERMOS termos, um por linha
   mac_acc.hex            o acumulador esperado ao fim de cada soma
 
-Para a camada densa (tb/densa_tb.v), com a rede em ponto fixo de
+Para a camada densa (tb/dense_tb.v), com a rede em ponto fixo de
 networks/jet_tagger/rede_fixa.json (escrita por quantiza_rede.py). CAMADA é o
 índice da camada, e sem ele vale a última. Os jatos de teste passam pelas
 camadas anteriores no modelo, então a entrada da camada é a que ela vê na
 rede. APERTA tira esse número de bits da saída da camada, só para o teste
 exercitar a saturação, que com as larguras da rede quase não acontece. NM é
 o número de MACs da camada e NP os produtos por ciclo de cada um (sem eles, 1):
-  densa_pesos.hex        a memória de pesos, no formato de rtl/core/densa.v
-  densa_vies.hex         um viés por saída, na escala do acumulador
-  densa_x.hex            VETORES * ENTRADAS entradas
-  densa_y.hex            VETORES * SAIDAS saídas esperadas
-  densa_param.vh         os parâmetros da camada, para o testbench
+  dense_weights.hex      a memória de pesos, no formato de rtl/core/dense.v
+  dense_bias.hex         um viés por saída, na escala do acumulador
+  dense_x.hex            VETORES * ENTRADAS entradas
+  dense_y.hex            VETORES * SAIDAS saídas esperadas
+  dense_param.vh         os parâmetros da camada, para o testbench
 
 Cada linha dos .hex é um número em hexadecimal, complemento de dois, na
 largura do sinal.
@@ -85,17 +85,17 @@ def vetores_densa(indice, aperta, nm, npc):
         entradas += x
         saidas += passa(c, x)
     pesos, vies = memorias(c, nm, npc)
-    (DESTINO / "densa_pesos.hex").write_text(pesos)
-    (DESTINO / "densa_vies.hex").write_text(vies)
-    grava("densa_x.hex", entradas, c["bits_entrada"])
-    grava("densa_y.hex", saidas, c["bits_saida"])
-    (DESTINO / "densa_param.vh").write_text(
-        "// escrito por tools/gera_vetores.py: a camada %s\n" % c["nome"]
+    (DESTINO / "dense_weights.hex").write_text(pesos)
+    (DESTINO / "dense_bias.hex").write_text(vies)
+    grava("dense_x.hex", entradas, c["bits_entrada"])
+    grava("dense_y.hex", saidas, c["bits_saida"])
+    (DESTINO / "dense_param.vh").write_text(
+        "// written by tools/gera_vetores.py: layer %s\n" % c["nome"]
         + "".join("localparam %-8s = %d;\n" % (nome, valor) for nome, valor in (
-            ("NE", c["entradas"]), ("NS", c["saidas"]), ("NM", nm), ("NP", npc),
+            ("NI", c["entradas"]), ("NO", c["saidas"]), ("NM", nm), ("NP", npc),
             ("XB", c["bits_entrada"]), ("WB", c["bits_peso"]),
             ("AB", c["bits_acc"]), ("YB", c["bits_saida"]),
-            ("DESLOCA", c["desloca"]), ("RELU", int(c["relu"])),
+            ("SHIFT", c["desloca"]), ("RELU", int(c["relu"])),
             ("NV", len(rede["jatos"])))))
 
     limite = (1 << (c["bits_saida"] - 1)) - 1

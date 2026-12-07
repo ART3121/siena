@@ -1,202 +1,239 @@
 `timescale 1ns / 1ps
-
-// Confere rtl/adapters/link_sapho.v sozinho, sem processador e sem rede: os
-// dois lados são modelos que seguem o protocolo e atrapalham de propósito.
+// ======================================================================== //
+// Module Name: link_sapho_tb
+// Author:      Arthur Araújo Martins
+// Date:        2026-12-05
 //
-//   quem escreve  faz o papel do toma do processador: inverte toma com a
-//                 palavra em toma_dado, espera valeu ficar igual e, depois
-//                 disso, estraga toma_dado. Oferece a primeira palavra do
-//                 vetor seguinte sem esperar as saídas do anterior.
-//   a rede        baixa x_pronto ao acaso, confere cada entrada (os XB bits
-//                 de baixo da palavra, na ordem) e confere que a primeira de
-//                 um vetor só chega depois de todas as saídas do anterior
-//                 terem sido pegas. Depois da última entrada espera um tempo
-//                 ao acaso e solta os grupos de saídas, colados ou com
-//                 intervalo, com lixo nas posições que sobram do último grupo.
-//   quem lê       faz o papel do cade: espera taqui diferente de cade, confere
-//                 cade_dado (a saída com o sinal estendido, na ordem) e
-//                 inverte cade, às vezes com atraso.
-//
-// Cada banco é uma combinação de palavra, ativação, MACs e saídas, e entre
-// elas estão as dos conjuntos de demo_sapho_npu.py.
-
-module link_sapho_banco #(
-	parameter NB = 16, XB = 10, NM = 4, NS = 10, NE = 6, NV = 200, SEMENTE = 1
-) (
-	input             clk, rst,
-	output reg        fim,
-	output reg [31:0] erros
+// Description: Checks rtl/adapters/link_sapho.v alone, with no processor and
+//              no network: both sides are models that follow the protocol
+//              and get in the way on purpose.
+//                writer   plays the processor's toma: flips toma with the
+//                         word on toma_dado, waits for valeu to match and
+//                         then corrupts toma_dado. It offers the first word
+//                         of the next vector without waiting for the previous
+//                         one's outputs.
+//                network  drops x_ready at random, checks every input (the
+//                         word's XB low bits, in order) and checks that the
+//                         first input of a vector only arrives after all the
+//                         previous vector's outputs were taken. After the
+//                         last input it waits a random time and releases the
+//                         output groups, back to back or spaced, with garbage
+//                         in the unused positions of the last group.
+//                reader   plays cade: waits for taqui to differ from cade,
+//                         checks cade_dado (the output, sign-extended, in
+//                         order) and flips cade, sometimes late.
+//              Each bench is a combination of word, activation, MACs and
+//              outputs, and among them are those of the systems in
+//              experiments/demo_sapho_npu.py.
+// ======================================================================== //
+module link_sapho_bench #(
+    parameter NB   = 16,
+    parameter XB   = 10,
+    parameter NM   = 4,
+    parameter NO   = 10,
+    parameter NI   = 6,
+    parameter NV   = 200,
+    parameter SEED = 1
+)(
+    input             clk,
+    input             rst,
+    output reg        done,
+    output reg [31:0] errors
 );
 
-localparam NG = (NS + NM - 1) / NM;
-localparam RECEBE = 0, PENSA = 1, SOLTA = 2;
+    localparam NG = (NO + NM - 1) / NM;
+    localparam RECV = 0, THINK = 1, RELEASE = 2;
 
-// a palavra k do vetor n, e a saída j: bits espalhados, com e sem o de sinal
-function [31:0] mistura (input integer a, input integer b);
-	reg [31:0] m;
-	begin
-		m = a * 32'd1103515245 + b * 32'd40503 + SEMENTE * 32'd2654435761 + 32'd12345;
-		m = m ^ (m >> 15);
-		m = m * 32'd2246822519;
-		mistura = m ^ (m >> 13);
-	end
-endfunction
+    // word k of vector n, and output j: scattered bits, with and without the sign bit
+    function [31:0] mix(input integer a, input integer b);
+        reg [31:0] m;
+        begin
+            m   = a * 32'd1103515245 + b * 32'd40503 + SEED * 32'd2654435761 + 32'd12345;
+            m   = m ^ (m >> 15);
+            m   = m * 32'd2246822519;
+            mix = m ^ (m >> 13);
+        end
+    endfunction
 
-function [31:0] acaso (input integer mascara);
-	acaso = $random & mascara;
-endfunction
+    function [31:0] rnd(input integer mask);
+        rnd = $random & mask;
+    endfunction
 
-reg           toma, cade, x_pronto, y_valido;
-reg  [NB-1:0] toma_dado;
-reg  [NM*XB-1:0] y_dado;
-wire          valeu, taqui, x_valido;
-wire [NB-1:0] cade_dado;
-wire [XB-1:0] x_dado;
+    reg              toma;
+    reg              cade;
+    reg              x_ready;
+    reg              y_valid;
+    reg     [NB-1:0] toma_dado;
+    reg  [NM*XB-1:0] y_data;
+    wire             valeu;
+    wire             taqui;
+    wire             x_valid;
+    wire    [NB-1:0] cade_dado;
+    wire    [XB-1:0] x_data;
 
-link_sapho #(.NB(NB), .XB(XB), .NM(NM), .NS(NS)) dut (
-	.clk(clk), .rst(rst),
-	.toma(toma), .valeu(valeu), .toma_dado(toma_dado),
-	.cade(cade), .taqui(taqui), .cade_dado(cade_dado),
-	.x_valido(x_valido), .x_dado(x_dado), .x_pronto(x_pronto),
-	.y_valido(y_valido), .y_dado(y_dado)
-);
+// Instances
+    link_sapho #(
+        .NB(NB),
+        .XB(XB),
+        .NM(NM),
+        .NO(NO)
+    ) dut (
+        .clk(clk),
+        .rst(rst),
+        .toma(toma),
+        .valeu(valeu),
+        .toma_dado(toma_dado),
+        .cade(cade),
+        .taqui(taqui),
+        .cade_dado(cade_dado),
+        .x_valid(x_valid),
+        .x_data(x_data),
+        .x_ready(x_ready),
+        .y_valid(y_valid),
+        .y_data(y_data)
+    );
 
-// ---- quem escreve -----------------------------------------------------------
-integer en, ek, espera_e;
-reg     esperando;
-always @ (posedge clk) begin
-	if (rst) begin
-		toma <= 0; toma_dado <= 0; esperando <= 0; en = 0; ek = 0; espera_e = 0;
-	end else if (!esperando) begin
-		if (en < NV) begin
-			if (espera_e == 0) begin
-				toma      <= ~toma;
-				toma_dado <= mistura(en, ek);
-				esperando <= 1;
-			end else
-				espera_e = espera_e - 1;
-		end
-	end else if (valeu == toma) begin
-		esperando <= 0;
-		toma_dado <= ~toma_dado;
-		espera_e = acaso(3);
-		ek = ek + 1;
-		if (ek == NE) begin ek = 0; en = en + 1; end
-	end
-end
+// Writer
+    integer wn, wk, wait_w;
+    reg     waiting;
 
-// ---- a rede -----------------------------------------------------------------
-integer estado, rn, rk, pausa, g, m, lidas_total;
-reg [31:0] v;
-always @ (posedge clk) begin
-	y_valido <= 0;
-	if (rst) begin
-		estado = RECEBE; rn = 0; rk = 0; pausa = 0; g = 0; x_pronto <= 0;
-	end else begin
-		x_pronto <= (estado == RECEBE) && acaso(3) != 0;
-		case (estado)
-		RECEBE: if (x_valido && x_pronto) begin
-			v = mistura(rn, rk);
-			if (x_dado !== v[XB-1:0]) begin
-				erros = erros + 1;
-				if (erros <= 10) $display("ERRO (banco %0d): entrada %0d do vetor %0d: %h, esperado %h", SEMENTE, rk, rn, x_dado, v[XB-1:0]);
-			end
-			if (rk == 0 && lidas_total != rn * NS) begin
-				erros = erros + 1;
-				if (erros <= 10) $display("ERRO (banco %0d): o vetor %0d entrou com %0d saídas pegas, de %0d", SEMENTE, rn, lidas_total, rn * NS);
-			end
-			rk = rk + 1;
-			if (rk == NE) begin
-				rk = 0; estado = PENSA; pausa = acaso(7); x_pronto <= 0;
-			end
-		end
-		PENSA: if (pausa == 0) begin estado = SOLTA; g = 0; end else pausa = pausa - 1;
-		SOLTA: if (pausa != 0) pausa = pausa - 1;
-		else if (g == NG) begin
-			estado = RECEBE; rn = rn + 1;
-		end else begin
-			for (m = 0; m < NM; m = m + 1) begin
-				v = (g * NM + m < NS) ? mistura(rn + 1000, g * NM + m) : $random;
-				y_dado[m*XB +: XB] <= v[XB-1:0];
-			end
-			y_valido <= 1;
-			g = g + 1;
-			pausa = (acaso(3) == 0) ? acaso(7) : 0;     // quase sempre colados
-		end
-		endcase
-	end
-end
+    always @(posedge clk) begin
+        if (rst) begin
+            toma <= 0; toma_dado <= 0; waiting <= 0; wn = 0; wk = 0; wait_w = 0;
+        end else if (!waiting) begin
+            if (wn < NV) begin
+                if (wait_w == 0) begin
+                    toma      <= ~toma;
+                    toma_dado <= mix(wn, wk);
+                    waiting   <= 1;
+                end else
+                    wait_w = wait_w - 1;
+            end
+        end else if (valeu == toma) begin
+            waiting   <= 0;
+            toma_dado <= ~toma_dado;
+            wait_w = rnd(3);
+            wk = wk + 1;
+            if (wk == NI) begin wk = 0; wn = wn + 1; end
+        end
+    end
 
-// ---- quem lê ----------------------------------------------------------------
-integer ln, lj, espera_l;
-reg [31:0] w;
-always @ (posedge clk) begin
-	if (rst) begin
-		cade <= 0; fim <= 0; erros = 0; ln = 0; lj = 0; espera_l = 0; lidas_total = 0;
-	end else if (taqui != cade) begin
-		if (espera_l != 0)
-			espera_l = espera_l - 1;
-		else begin
-			w = mistura(ln + 1000, lj);
-			if (cade_dado !== {{(NB-XB){w[XB-1]}}, w[XB-1:0]}) begin
-				erros = erros + 1;
-				if (erros <= 10) $display("ERRO (banco %0d): saída %0d do vetor %0d: %h, esperado %h", SEMENTE, lj, ln, cade_dado, {{(NB-XB){w[XB-1]}}, w[XB-1:0]});
-			end
-			cade <= ~cade;
-			lidas_total = lidas_total + 1;
-			espera_l = (acaso(3) == 0) ? acaso(31) : 0;
-			lj = lj + 1;
-			if (lj == NS) begin
-				lj = 0; ln = ln + 1;
-				if (ln == NV) fim <= 1;
-			end
-		end
-	end
-end
+// Network
+    integer state, rn, rk, pause, g, m, taken_total;
+    reg [31:0] v;
+
+    always @(posedge clk) begin
+        y_valid <= 0;
+        if (rst) begin
+            state = RECV; rn = 0; rk = 0; pause = 0; g = 0; x_ready <= 0;
+        end else begin
+            x_ready <= (state == RECV) && rnd(3) != 0;
+            case (state)
+                RECV: if (x_valid && x_ready) begin
+                    v = mix(rn, rk);
+                    if (x_data !== v[XB-1:0]) begin
+                        errors = errors + 1;
+                        if (errors <= 10) $display("ERROR (bench %0d): input %0d of vector %0d: %h, expected %h", SEED, rk, rn, x_data, v[XB-1:0]);
+                    end
+                    if (rk == 0 && taken_total != rn * NO) begin
+                        errors = errors + 1;
+                        if (errors <= 10) $display("ERROR (bench %0d): vector %0d entered with %0d outputs taken, of %0d", SEED, rn, taken_total, rn * NO);
+                    end
+                    rk = rk + 1;
+                    if (rk == NI) begin
+                        rk = 0; state = THINK; pause = rnd(7); x_ready <= 0;
+                    end
+                end
+                THINK: if (pause == 0) begin state = RELEASE; g = 0; end else pause = pause - 1;
+                RELEASE: if (pause != 0) pause = pause - 1;
+                else if (g == NG) begin
+                    state = RECV; rn = rn + 1;
+                end else begin
+                    for (m = 0; m < NM; m = m + 1) begin
+                        v = (g * NM + m < NO) ? mix(rn + 1000, g * NM + m) : $random;
+                        y_data[m*XB +: XB] <= v[XB-1:0];
+                    end
+                    y_valid <= 1;
+                    g = g + 1;
+                    pause = (rnd(3) == 0) ? rnd(7) : 0;     // almost always back to back
+                end
+            endcase
+        end
+    end
+
+// Reader
+    integer ln, lj, wait_r;
+    reg [31:0] w;
+
+    always @(posedge clk) begin
+        if (rst) begin
+            cade <= 0; done <= 0; errors = 0; ln = 0; lj = 0; wait_r = 0; taken_total = 0;
+        end else if (taqui != cade) begin
+            if (wait_r != 0)
+                wait_r = wait_r - 1;
+            else begin
+                w = mix(ln + 1000, lj);
+                if (cade_dado !== {{(NB-XB){w[XB-1]}}, w[XB-1:0]}) begin
+                    errors = errors + 1;
+                    if (errors <= 10) $display("ERROR (bench %0d): output %0d of vector %0d: %h, expected %h", SEED, lj, ln, cade_dado, {{(NB-XB){w[XB-1]}}, w[XB-1:0]});
+                end
+                cade <= ~cade;
+                taken_total = taken_total + 1;
+                wait_r = (rnd(3) == 0) ? rnd(31) : 0;
+                lj = lj + 1;
+                if (lj == NO) begin
+                    lj = 0; ln = ln + 1;
+                    if (ln == NV) done <= 1;
+                end
+            end
+        end
+    end
 
 endmodule
 
 
 module link_sapho_tb;
 
-localparam NBANCOS = 7, LIMITE = 200000;
+    localparam NBENCH = 7, LIMIT = 200000;
 
-reg clk = 0, rst = 1;
-wire [NBANCOS-1:0] fim;
-wire [31:0] erros [0:NBANCOS-1];
+    reg                clk = 0;
+    reg                rst = 1;
+    wire  [NBENCH-1:0] done;
+    wire        [31:0] errors [0:NBENCH-1];
 
-always #5 clk = ~clk;
+    always #5 clk = ~clk;
 
-// as dos conjuntos: jet tagger com 1, 16 e 64 MACs, e a CNN com 1 e 16
-link_sapho_banco #(.NB(13), .XB(13), .NM(1),  .NS(5),  .NE(16), .SEMENTE(1)) b0 (clk, rst, fim[0], erros[0]);
-link_sapho_banco #(.NB(13), .XB(13), .NM(16), .NS(5),  .NE(16), .SEMENTE(2)) b1 (clk, rst, fim[1], erros[1]);
-link_sapho_banco #(.NB(32), .XB(13), .NM(64), .NS(5),  .NE(16), .SEMENTE(3)) b2 (clk, rst, fim[2], erros[2]);
-link_sapho_banco #(.NB(18), .XB(18), .NM(1),  .NS(1),  .NE(7),  .SEMENTE(4)) b3 (clk, rst, fim[3], erros[3]);
-link_sapho_banco #(.NB(32), .XB(18), .NM(16), .NS(1),  .NE(7),  .SEMENTE(5)) b4 (clk, rst, fim[4], erros[4]);
-// vários grupos, com o último pela metade
-link_sapho_banco #(.NB(16), .XB(10), .NM(4),  .NS(10), .NE(6),  .SEMENTE(6)) b5 (clk, rst, fim[5], erros[5]);
-link_sapho_banco #(.NB(20), .XB(9),  .NM(2),  .NS(7),  .NE(3),  .SEMENTE(7)) b6 (clk, rst, fim[6], erros[6]);
+// Instances
+    // those of the systems: jet tagger with 1, 16 and 64 MACs, and the CNN with 1 and 16
+    link_sapho_bench #(.NB(13), .XB(13), .NM(1),  .NO(5),  .NI(16), .SEED(1)) b0 (clk, rst, done[0], errors[0]);
+    link_sapho_bench #(.NB(13), .XB(13), .NM(16), .NO(5),  .NI(16), .SEED(2)) b1 (clk, rst, done[1], errors[1]);
+    link_sapho_bench #(.NB(32), .XB(13), .NM(64), .NO(5),  .NI(16), .SEED(3)) b2 (clk, rst, done[2], errors[2]);
+    link_sapho_bench #(.NB(18), .XB(18), .NM(1),  .NO(1),  .NI(7),  .SEED(4)) b3 (clk, rst, done[3], errors[3]);
+    link_sapho_bench #(.NB(32), .XB(18), .NM(16), .NO(1),  .NI(7),  .SEED(5)) b4 (clk, rst, done[4], errors[4]);
+    // several groups, the last one half full
+    link_sapho_bench #(.NB(16), .XB(10), .NM(4),  .NO(10), .NI(6),  .SEED(6)) b5 (clk, rst, done[5], errors[5]);
+    link_sapho_bench #(.NB(20), .XB(9),  .NM(2),  .NO(7),  .NI(3),  .SEED(7)) b6 (clk, rst, done[6], errors[6]);
 
-integer ciclo = 0, i, total;
+    integer cycle = 0, i, total;
 
-initial begin
-	repeat (3) @(negedge clk);
-	rst = 0;
-end
+    initial begin
+        repeat (3) @(negedge clk);
+        rst = 0;
+    end
 
-always @ (posedge clk) begin
-	ciclo = ciclo + 1;
-	if (&fim || ciclo > LIMITE) begin
-		total = 0;
-		for (i = 0; i < NBANCOS; i = i + 1) total = total + erros[i];
-		if (&fim && total == 0) begin
-			$display("link_sapho_tb: PASSOU, %0d bancos de 200 vetores, %0d ciclos", NBANCOS, ciclo);
-			$finish;
-		end else begin
-			$display("link_sapho_tb: FALHOU, %0d erros, bancos que terminaram: %b, %0d ciclos", total, fim, ciclo);
-			$fatal(1);
-		end
-	end
-end
+    always @(posedge clk) begin
+        cycle = cycle + 1;
+        if (&done || cycle > LIMIT) begin
+            total = 0;
+            for (i = 0; i < NBENCH; i = i + 1) total = total + errors[i];
+            if (&done && total == 0) begin
+                $display("link_sapho_tb: PASSED, %0d benches of 200 vectors, %0d cycles", NBENCH, cycle);
+                $finish;
+            end else begin
+                $display("link_sapho_tb: FAILED, %0d errors, benches that finished: %b, %0d cycles", total, done, cycle);
+                $fatal(1);
+            end
+        end
+    end
 
 endmodule

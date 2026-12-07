@@ -2,7 +2,7 @@
   "metadata": {
     "projectName": "siena",
     "createdAt": "2026-12-03T21:53:45.858Z",
-    "lastModified": "2026-12-07T20:24:15.487Z",
+    "lastModified": "2026-12-07T20:58:59.305Z",
     "computerName": "",
     "appVersion": "aurora 1.1.0",
     "projectPath": "/home/aaraujo/Projetos/siena/hardware"
@@ -38,7 +38,7 @@
     ],
     "folders": [],
     "topLevelFile": "rtl/core/npu.v",
-    "testbenchFile": "",
+    "testbenchFile": "tb/npu_tb.v",
     "synthesizableFiles": [
       {
         "name": "mac.v",
@@ -51,8 +51,8 @@
         "isTopLevel": false
       },
       {
-        "name": "densa.v",
-        "path": "rtl/core/densa.v",
+        "name": "dense.v",
+        "path": "rtl/core/dense.v",
         "isTopLevel": false
       },
       {
@@ -66,8 +66,8 @@
         "isTopLevel": true
       },
       {
-        "name": "macp.v",
-        "path": "rtl/core/macp.v",
+        "name": "mac_par.v",
+        "path": "rtl/core/mac_par.v",
         "isTopLevel": false
       },
       {
@@ -118,14 +118,14 @@
         "isTopLevel": false
       },
       {
-        "name": "densa_tb.v",
-        "path": "tb/densa_tb.v",
+        "name": "dense_tb.v",
+        "path": "tb/dense_tb.v",
         "isTopLevel": false
       },
       {
         "name": "npu_tb.v",
         "path": "tb/npu_tb.v",
-        "isTopLevel": false
+        "isTopLevel": true
       },
       {
         "name": "jet_tagger_laco_tb.v",

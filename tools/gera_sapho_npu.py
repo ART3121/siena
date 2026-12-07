@@ -29,7 +29,7 @@ processadores:
                                YANC fazer o papel da NPU (aurora sim -p)
   build/NOME_serie_mM/        a rede, de gera_dedicado.py; se já existe, é
                                usada como está
-  build/sapho_NOME_link_mM/   conjunto.v, o processador, o adaptador e a rede
+  build/sapho_NOME_link_mM/   system.v, o processador, o adaptador e a rede
                                ligados, com as portas de um processador (in,
                                out, req_in, out_en); sapho_npu_tb.v, x.hex e
                                y.hex, o testbench que confere as saídas e
@@ -86,40 +86,82 @@ def conjunto(nome, proc, rede, pasta_rede, npu, ns, bits):
     """o Verilog que liga o processador, o adaptador e a rede"""
     xb, nm = npu["XB"], npu["NM"]
     return "\n".join([
-        "`timescale 1ns / 1ps", "",
-        "// Escrito por tools/gera_sapho_npu.py: não editar.",
-        "// O processador SAPHO %s com a NPU da rede %s (%d MAC%s) no link 0."
+        "`timescale 1ns / 1ps",
+        "// " + "=" * 72 + " //",
+        "// Module Name: %s" % nome,
+        "// Description: Written by tools/gera_sapho_npu.py: do not edit.",
+        "//              The SAPHO processor %s with the NPU of network %s (%d MAC%s)"
         % (proc, rede, nm, "" if nm == 1 else "s"),
-        "// Por fora, as portas de um processador: in, out, req_in e out_en.",
-        '`include "%s/rede.v"' % pasta_rede, "",
+        "//              on link 0. Outside, the ports of a processor: in, out, req_in",
+        "//              and out_en.",
+        "// " + "=" * 72 + " //",
+        '`include "%s/net.v"' % pasta_rede, "",
         "module %s (" % nome,
-        "\tinput  clk, rst,",
-        "\tinput  signed [%d:0] in," % (bits - 1),
-        "\toutput signed [%d:0] out," % (bits - 1),
-        "\toutput req_in, out_en",
+        "    input                  clk,",
+        "    input                  rst,",
+        "    input  signed %-8s in," % ("[%d:0]" % (bits - 1)),
+        "    output signed %-8s out," % ("[%d:0]" % (bits - 1)),
+        "    output                 req_in,",
+        "    output                 out_en",
         ");", "",
-        "wire toma, valeu, cade, taqui;",
-        "wire [%d:0] toma_dado, cade_dado;" % (bits - 1),
-        "wire x_valido, x_pronto, y_valido, fim;",
-        "wire [%d:0] x_dado;" % (xb - 1),
-        "wire [%d:0] y_dado;" % (nm * xb - 1), "",
-        "%s sapho (" % proc,
-        "\t.clk(clk), .rst(rst), .in(in), .out(out), .req_in(req_in), .out_en(out_en),",
-        "\t.toma_0(toma), .valeu_0(valeu), .toma_dado(toma_dado),",
-        "\t.cade_0(cade), .taqui_0(taqui), .cade_dado_0(cade_dado)",
-        ");", "",
-        "link_sapho #(.NB(%d), .XB(%d), .NM(%d), .NS(%d)) elo (" % (bits, xb, nm, ns),
-        "\t.clk(clk), .rst(rst),",
-        "\t.toma(toma), .valeu(valeu), .toma_dado(toma_dado),",
-        "\t.cade(cade), .taqui(taqui), .cade_dado(cade_dado),",
-        "\t.x_valido(x_valido), .x_dado(x_dado), .x_pronto(x_pronto),",
-        "\t.y_valido(y_valido), .y_dado(y_dado)",
-        ");", "",
-        "rede_%s rede (" % rede,
-        "\t.clk(clk), .rst(rst),",
-        "\t.x_valido(x_valido), .x_dado(x_dado), .x_pronto(x_pronto),",
-        "\t.y_valido(y_valido), .y_dado(y_dado), .fim(fim)",
-        ");", "", "endmodule", ""])
+        "// Auxiliar Wires",
+        "    wire toma;",
+        "    wire valeu;",
+        "    wire cade;",
+        "    wire taqui;",
+        "    wire [%d:0] toma_dado;" % (bits - 1),
+        "    wire [%d:0] cade_dado;" % (bits - 1),
+        "    wire x_valid;",
+        "    wire x_ready;",
+        "    wire y_valid;",
+        "    wire done;",
+        "    wire [%d:0] x_data;" % (xb - 1),
+        "    wire [%d:0] y_data;" % (nm * xb - 1), "",
+        "// Instances",
+        "    %s u_sapho (" % proc,
+        "        .clk(clk),",
+        "        .rst(rst),",
+        "        .in(in),",
+        "        .out(out),",
+        "        .req_in(req_in),",
+        "        .out_en(out_en),",
+        "        .toma_0(toma),",
+        "        .valeu_0(valeu),",
+        "        .toma_dado(toma_dado),",
+        "        .cade_0(cade),",
+        "        .taqui_0(taqui),",
+        "        .cade_dado_0(cade_dado)",
+        "    );", "",
+        "    link_sapho #(",
+        "        .NB(%d)," % bits,
+        "        .XB(%d)," % xb,
+        "        .NM(%d)," % nm,
+        "        .NO(%d)" % ns,
+        "    ) u_link (",
+        "        .clk(clk),",
+        "        .rst(rst),",
+        "        .toma(toma),",
+        "        .valeu(valeu),",
+        "        .toma_dado(toma_dado),",
+        "        .cade(cade),",
+        "        .taqui(taqui),",
+        "        .cade_dado(cade_dado),",
+        "        .x_valid(x_valid),",
+        "        .x_data(x_data),",
+        "        .x_ready(x_ready),",
+        "        .y_valid(y_valid),",
+        "        .y_data(y_data)",
+        "    );", "",
+        "    net_%s u_net (" % rede,
+        "        .clk(clk),",
+        "        .rst(rst),",
+        "        .x_valid(x_valid),",
+        "        .x_data(x_data),",
+        "        .x_ready(x_ready),",
+        "        .y_valid(y_valid),",
+        "        .y_data(y_data),",
+        "        .done(done)",
+        "    );", "", "endmodule", ""])
 
 
 def hexa(valores, bits):
@@ -133,7 +175,7 @@ def gera(pasta, mult=1, bits=None, jatos=None, sem_laco=False):
     camadas = rede["camadas"]
     nm = gera_dedicado.macs_serie(camadas, mult)
     pasta_rede = GERADO / ("%s_serie_m%d" % (pasta.name, nm))
-    if (pasta_rede / "rede.v").exists():        # a rede já gerada fica como está, com o testbench dela
+    if (pasta_rede / "net.v").exists():        # a rede já gerada fica como está, com o testbench dela
         npu = compila_npu.dimensiona([rede], nm)[0]
         previsto = gera_dedicado.latencia_serie(camadas, nm)
     else:
@@ -175,16 +217,16 @@ def gera(pasta, mult=1, bits=None, jatos=None, sem_laco=False):
     destino = GERADO / nome
     destino.mkdir(parents=True, exist_ok=True)
     onde = rel(destino)
-    (destino / "conjunto.v").write_text(
+    (destino / "system.v").write_text(
         conjunto(nome, proc, pasta.name, rel(pasta_rede), npu, ns, bits), encoding="utf-8")
     (destino / "x.hex").write_text(hexa(x, bits), encoding="utf-8")
     (destino / "y.hex").write_text(hexa(y, bits), encoding="utf-8")
     nv = len(vetores) + len(extremos)
-    troca = {"NOME": nome, "PROC": proc, "REDE": pasta.name, "PASTA": onde,
-             "NV": nv, "NJ": len(vetores), "NE": ne, "NS": ns, "NB": bits,
+    troca = {"NAME": nome, "PROC": proc, "NET": pasta.name, "DIR": onde,
+             "NV": nv, "NT": len(vetores), "NI": ne, "NO": ns, "NB": bits,
              # folga larga: o link gasta por volta de 10 ciclos por palavra
-             "LIMITE": nv * (previsto + 100 * (ne + ns) + 1000)}
-    tb = (MODELOS / "sapho_npu_tb.v.modelo").read_text(encoding="utf-8")
+             "LIMIT": nv * (previsto + 100 * (ne + ns) + 1000)}
+    tb = (MODELOS / "sapho_npu_tb.v.template").read_text(encoding="utf-8")
     for k, v in troca.items():
         tb = tb.replace("@%s@" % k, str(v))
     (destino / "sapho_npu_tb.v").write_text(tb, encoding="utf-8")

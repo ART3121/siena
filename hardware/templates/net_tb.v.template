@@ -1,0 +1,103 @@
+`timescale 1ns / 1ps
+// ======================================================================== //
+// Module Name: net_tb
+// Author:      Arthur Araújo Martins
+// Date:        2026-12-04
+//
+// Description: Written by tools/gera_dedicado.py from
+//              templates/net_tb.v.template: do not edit.
+//              Checks the dedicated circuit of network @NAME@ against the
+//              reference model. One process delivers the samples as soon as
+//              the circuit accepts them and another checks the outputs, so
+//              the layers work at the same time on different samples. On odd
+//              outputs out_ready takes two cycles, to exercise the wait.
+//              To skip dumping the waveform: vvp ... +nowave
+// ======================================================================== //
+`include "@DIR@/net.v"
+
+module net_tb;
+
+    localparam NV = @NV@, NI = @NI@, XB = @XB@, NO = @NO@, YB = @YB@;
+
+    reg              clk       = 0;
+    reg              rst       = 1;
+    reg  [NI*XB-1:0] x         = 0;
+    reg              in_valid  = 0;
+    reg              out_ready = 0;
+    wire             in_ready;
+    wire             out_valid;
+    wire [NO*YB-1:0] y;
+
+// Instances
+    net_@NAME@ dut (
+        .clk(clk),
+        .rst(rst),
+        .x(x),
+        .in_valid(in_valid),
+        .in_ready(in_ready),
+        .y(y),
+        .out_valid(out_valid),
+        .out_ready(out_ready)
+    );
+
+// Vectors
+    reg [XB-1:0] vx [0:NV*NI-1];
+    reg [YB-1:0] vy [0:NV*NO-1];
+
+    integer n, k, m, j;
+    integer errors = 0, cycles = 0, latency = 0, first = 0, last = 0;
+
+    always #5 clk = ~clk;
+    always @(posedge clk) cycles = cycles + 1;
+
+    // delivery
+    initial begin
+        if (!$test$plusargs("nowave")) begin
+            $dumpfile("net_tb.fst");
+            $dumpvars(0, net_tb);
+        end
+        $readmemh("@DIR@/net_x.hex", vx);
+        $readmemh("@DIR@/net_y.hex", vy);
+        repeat (3) @(negedge clk);
+        rst = 0;
+        for (n = 0; n < NV; n = n + 1) begin
+            for (k = 0; k < NI; k = k + 1) x[k*XB +: XB] = vx[n*NI + k];
+            in_valid = 1;
+            while (!in_ready) @(negedge clk);
+            @(negedge clk);             // the rising edge before this falling one accepted the input
+            if (n == 0) cycles = 1;
+            in_valid = 0;
+            x = {NI*XB{1'bx}};          // the circuit must have stored the input
+        end
+    end
+
+    // checking
+    initial begin
+        @(negedge rst);
+        for (m = 0; m < NV; m = m + 1) begin
+            while (!out_valid) @(negedge clk);
+            if (m == 0) latency = cycles;
+            if (m == 0) first = cycles;
+            last = cycles;
+            for (j = 0; j < NO; j = j + 1)
+                if (y[j*YB +: YB] !== vy[m*NO + j]) begin
+                    errors = errors + 1;
+                    if (errors <= 10)
+                        $display("ERROR in sample %0d, output %0d: %h, expected %h", m, j, y[j*YB +: YB], vy[m*NO + j]);
+                end
+            if (m % 2) repeat (2) @(negedge clk);
+            out_ready = 1;
+            @(negedge clk);
+            out_ready = 0;
+        end
+        if (errors == 0) begin
+            $display("net_tb: PASSED, %0d samples, latency of %0d cycles, one sample every %0d cycles",
+                     NV, latency, NV > 1 ? (last - first) / (NV - 1) : 0);
+            $finish;
+        end else begin
+            $display("net_tb: FAILED, %0d errors", errors);
+            $fatal(1);
+        end
+    end
+
+endmodule

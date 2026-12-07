@@ -1,30 +1,42 @@
 `timescale 1ns / 1ps
-
-// MAC em ponto fixo: multiplica e acumula, um termo por ciclo.
+// ======================================================================== //
+// Module Name: mac
+// Author:      Arthur Araújo Martins
+// Date:        2026-12-04
 //
-//   clr com en   começa uma soma nova, já com o termo deste ciclo
-//   clr sem en   zera o acumulador
-//   en sozinho   acc <= acc + w * x
-//   nenhum       o acumulador fica como está
-//
-// Uma soma pode seguir a outra sem ciclo perdido: o primeiro termo da soma
-// nova entra com clr. AB tem que caber a soma inteira (XB + WB + log2 do
-// número de termos, mais um bit se o viés for somado depois): o acumulador
-// não satura, dá a volta.
-module mac #(parameter XB = 16, WB = 16, AB = 40) (
-	input                      clk, clr, en,
-	input  signed [XB-1:0]     x,
-	input  signed [WB-1:0]     w,
-	output reg signed [AB-1:0] acc
+// Description: Fixed-point multiply-accumulate, one term per cycle.
+//                clr and en   start a new sum with this cycle's term
+//                clr alone    clear the accumulator
+//                en alone     acc <= acc + w * x
+//                neither      hold
+//              A sum can follow the previous one with no idle cycle: its
+//              first term enters with clr. AB must hold the whole sum
+//              (XB + WB + log2 of the number of terms, plus one bit if the
+//              bias is added later): the accumulator wraps, it does not
+//              saturate.
+// ======================================================================== //
+module mac #(
+    parameter XB = 16,
+    parameter WB = 16,
+    parameter AB = 40
+)(
+    input                    clk,
+    input                    clr,
+    input                    en,
+    input      signed [XB-1:0] x,
+    input      signed [WB-1:0] w,
+    output reg signed [AB-1:0] acc
 );
 
-wire signed [XB+WB-1:0] prod = w * x;
-wire signed [AB-1:0]    p    = {{(AB-XB-WB){prod[XB+WB-1]}}, prod};   // o produto com o sinal estendido
+// Auxiliar Wires
+    wire signed [XB+WB-1:0] prod     = w * x;
+    wire signed    [AB-1:0] prod_ext = {{(AB-XB-WB){prod[XB+WB-1]}}, prod};
 
-always @ (posedge clk) begin
-	if (clr & en)  acc <= p;
-	else if (clr)  acc <= 0;
-	else if (en)   acc <= acc + p;
-end
+// Accumulator
+    always @(posedge clk) begin
+        if      (clr & en) acc <= prod_ext;
+        else if (clr)      acc <= {AB{1'b0}};
+        else if (en)       acc <= acc + prod_ext;
+    end
 
 endmodule

@@ -67,7 +67,7 @@ def acha_quartus():
 
 
 def portas(texto):
-    """as portas do topo de um rede.v: (nome, é barramento)"""
+    """as portas do topo de um net.v: (nome, é barramento)"""
     cab = re.search(r"module\s+(\w+)\s*\((.*?)\);", texto, re.S)
     achadas = []
     for decl in re.finditer(r"(input|output)\s+(?:reg\s+|wire\s+)?(?:signed\s+)?(\[[^\]]+\]\s*)?([^;()]*?)(?=\b(?:input|output)\b|$)",
@@ -111,7 +111,7 @@ def monta(item, periodo, dispositivo):
         fontes.append(principal.name)
     else:
         origem = GERADO / item
-        principal = origem / "rede.v"
+        principal = origem / "net.v"
         assert principal.exists(), "não há %s" % mostra(principal)
         fontes = FONTES["_serie_" in item] + [rel(principal)]
         for f in fontes + [rel(h) for h in origem.glob("*.hex")]:

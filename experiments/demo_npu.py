@@ -58,8 +58,8 @@ def simula():
                        cwd=PROJETO, capture_output=True, text=True, encoding="utf-8", errors="replace")
     texto = r.stdout + r.stderr
     redes = [tuple(int(v) for v in m) for m in re.findall(
-        r"rede \d+: (\d+) palavras carregadas, (\d+) jatos, (\d+) ciclos por jato, (\d+) erros", texto)]
-    return "npu_tb: PASSOU" in texto, redes, texto
+        r"network \d+: (\d+) words loaded, (\d+) samples, (\d+) cycles per sample, (\d+) errors", texto)]
+    return "npu_tb: PASSED" in texto, redes, texto
 
 
 def main():
@@ -67,7 +67,7 @@ def main():
     args.add_argument("--jatos", type=int, default=20, help="jatos de teste por rede")
     a = args.parse_args()
 
-    geradas = ["| conjunto | MACs | pula nulos | XB | WB | AB | AMAX | PMAX | VMAX | LMAX | comando | ReLU | conv1D | deslocador |",
+    geradas = ["| conjunto | MACs | pula nulos | XB | WB | AB | AMAX | WMAX | BMAX | LMAX | comando | ReLU | conv1D | deslocador |",
                "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
     rodadas = ["| conjunto | MACs | pula nulos | rede | forma | palavras carregadas | produtos | ciclos por jato | jatos | erros |",
                "|---|---|---|---|---|---|---|---|---|---|"]
@@ -80,10 +80,10 @@ def main():
             falhou = True
             print("FALHOU: %s\n%s" % (nome, texto[-2000:]))
         geradas.append("| %s | %s | %d | %d | %d | %d | %d | %d | %d | %d bits | %s | %s | %s |" % (
-            nome, pedido, npu["XB"], npu["WB"], npu["AB"], npu["AMAX"], npu["PMAX"], npu["VMAX"],
-            npu["LMAX"], npu["bits_comando"], "gerada" if npu["TEM_RELU"] else "não gerada",
-            "gerada" if npu["TEM_CONV"] else "não gerada",
-            "variável" if npu["DESLOCA_FIXO"] < 0 else "fixo em %d" % npu["DESLOCA_FIXO"]))
+            nome, pedido, npu["XB"], npu["WB"], npu["AB"], npu["AMAX"], npu["WMAX"], npu["BMAX"],
+            npu["LMAX"], npu["bits_comando"], "gerada" if npu["HAS_RELU"] else "não gerada",
+            "gerada" if npu["HAS_CONV"] else "não gerada",
+            "variável" if npu["FIXED_SHIFT"] < 0 else "fixo em %d" % npu["FIXED_SHIFT"]))
         for r, m in zip(resumo, medidas):
             rodadas.append("| %s | %s | %s | %s | %d | %d | %d | %d | %d |" % (
                 nome, pedido, r["nome"], r["forma"], m[0], r["produtos"], m[2], m[1], m[3]))
