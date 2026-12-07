@@ -1,9 +1,0 @@
-prname jet_tagger_link_semlaco
-nubits 13
-@main 1
-@__Lwh1 1
-@__Lwh1end 44
-@fim 44
-n_ins 45
-n_dat 0
-max_io 0

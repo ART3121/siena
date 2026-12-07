@@ -1,5 +1,0 @@
-main j 1
-main acc 1
-num_ins 12880
-srcdir /home/aaraujo/Projetos/siena/jet_tagger_dirac_b27
-lang C+-

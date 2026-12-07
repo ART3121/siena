@@ -1,4 +1,0 @@
-main j 1
-num_ins 21
-srcdir /home/aaraujo/Projetos/siena/jet_tagger_link
-lang C+-

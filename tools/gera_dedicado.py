@@ -1,0 +1,352 @@
+"""O gerador: escreve o circuito dedicado de uma rede, com o número de multiplicadores pedido.
+
+Uso, da raiz do projeto:
+
+    python3 tools/gera_dedicado.py PASTA [--mult M] [--forma camadas|serie] [--esparsa] [--jatos N]
+
+PASTA tem um rede_fixa.json (de quantiza_rede.py). M é o botão: quantos
+multiplicadores o circuito inteiro pode ter. O gerador tem duas formas:
+
+  camadas  uma rtl/core/densa.v por camada, cada uma com os seus multiplicadores,
+           ligadas em cadeia; as ativações ficam em registros. Só camadas
+           densas. De um multiplicador por camada ao número de produtos da
+           rede. Escreve em build/NOME_mM/.
+  serie    as camadas uma depois da outra no mesmo hardware: rtl/core/npu.v com os
+           comandos, os pesos e os vieses fixos em memória e sem porta de
+           carga; as ativações ficam em memória. M MACs, potência de 2 (um M
+           que não seja é arredondado para baixo). Faz conv1D. Com --esparsa
+           pula os pesos nulos (só com M = 1 e sem conv1D). Escreve em
+           build/NOME_serie_mM/ (ou ..._esparsa/).
+
+Sem --forma, o gerador prevê a latência das duas com M multiplicadores e
+fica com a menor (no empate, a série, que gasta menos registros); uma rede
+com conv1D, ou --esparsa, só tem a série. A escolha olha só a latência: o
+tamanho de cada forma está em results/sintese.md. Sem --mult, um
+multiplicador. Na série, mais MACs que saídas na maior camada não adiantam,
+e numa conv1D o número de MACs tem que dividir os filtros: M é limitado a
+isso. Na forma camadas:
+
+  rede.v                 o circuito: módulo rede_NOME, uma rtl/core/densa.v por
+                         camada, ligadas por dado, válido e pronto
+  camadaL_pesos.hex      as memórias de cada camada, no formato de rtl/core/densa.v
+  camadaL_vies.hex
+  rede_tb.v              o testbench: os N primeiros jatos de teste da rede
+  rede_x.hex, rede_y.hex (sem --jatos, todos) e as saídas que o modelo de
+                         referência dá para eles
+
+e confere com:  aurora sim build/NOME_mM/rede_tb.v
+
+O planejador reparte os M multiplicadores entre as camadas para a menor
+latência. Uma camada tem NM MACs (saídas em paralelo) de NP produtos por
+ciclo (entradas em paralelo): NM * NP multiplicadores e
+teto(entradas / NP) * teto(saídas / NM) ciclos, mais 3. Para cada camada só
+interessam as formas em que mais multiplicadores dão menos ciclos; a cada
+passo o planejador avança a camada onde cada multiplicador a mais tira mais
+ciclos, enquanto couber em M. O M que aproveita tudo é o número de produtos
+da rede: cada camada em um ciclo.
+
+Os caminhos dos .hex dentro de rede.v são relativos à raiz do projeto, de
+onde a simulação roda.
+"""
+import argparse
+import json
+import pathlib
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import compila_npu  # noqa: E402
+from densa import camada as passa_camada  # noqa: E402
+
+from caminhos import RAIZ, PROJETO, RTL, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, NUCLEO_NPU, NUCLEO_DENSA, ADAPTADOR_LINK, rel, mostra  # noqa: E402,F401
+
+
+def teto(a, b):
+    return -(-a // b)
+
+
+def ciclos(c, forma):
+    """ciclos de uma camada com forma = (MACs, produtos por ciclo), da entrada aceita à saída válida"""
+    nm, npc = forma
+    return teto(c["entradas"], npc) * teto(c["saidas"], nm) + 3
+
+
+def opcoes(c):
+    """as formas que valem a pena para uma camada: (multiplicadores, ciclos, (nm, npc)), com os
+    multiplicadores crescendo e os ciclos diminuindo"""
+    # só os nm e npc que são o menor valor para o seu número de grupos ou de ciclos
+    nms = sorted({teto(c["saidas"], g) for g in range(1, c["saidas"] + 1)})
+    nps = sorted({teto(c["entradas"], k) for k in range(1, c["entradas"] + 1)})
+    # com o mesmo custo e os mesmos ciclos, fica a de menos produtos por ciclo (menos soma em série)
+    todas = sorted((nm * npc, ciclos(c, (nm, npc)), npc, nm) for nm in nms for npc in nps)
+    fronteira = []
+    for mult, cic, npc, nm in todas:
+        if not fronteira or cic < fronteira[-1][1]:
+            fronteira.append((mult, cic, (nm, npc)))
+    return fronteira
+
+
+def planeja(camadas, mult):
+    """a forma (MACs, produtos por ciclo) de cada camada, com `mult` multiplicadores no total"""
+    assert mult >= len(camadas), "o mínimo é um multiplicador por camada: %d" % len(camadas)
+    fronteiras = [opcoes(c) for c in camadas]
+    onde = [0] * len(camadas)
+    while True:
+        sobra = mult - sum(f[i][0] for f, i in zip(fronteiras, onde))
+        melhor = None
+        for l, (f, i) in enumerate(zip(fronteiras, onde)):
+            for j in range(i + 1, len(f)):
+                custo = f[j][0] - f[i][0]
+                if custo > sobra:
+                    break
+                ganho = (f[i][1] - f[j][1]) / custo
+                if melhor is None or ganho > melhor[0]:
+                    melhor = (ganho, l, j)
+        if melhor is None:
+            return [f[i][2] for f, i in zip(fronteiras, onde)]
+        onde[melhor[1]] = melhor[2]
+
+
+def descreve(plano):
+    """o plano em texto: MACs x produtos por ciclo de cada camada"""
+    return " + ".join("%d" % nm if npc == 1 else "%dx%d" % (nm, npc) for nm, npc in plano)
+
+
+def hexa(valores, bits):
+    digitos = (bits + 3) // 4
+    return "\n".join(format(v & ((1 << bits) - 1), "0%dx" % digitos) for v in valores) + "\n"
+
+
+def memorias(c, nm, npc=1):
+    """as palavras da memória de pesos e de vieses de uma camada com nm MACs de npc produtos por ciclo"""
+    ng, nc, wb = teto(c["saidas"], nm), teto(c["entradas"], npc), c["bits_peso"]
+    mascara = (1 << wb) - 1
+    palavras = []
+    for g in range(ng):
+        for k in range(nc):
+            palavra = 0
+            for m in range(nm):
+                for p in range(npc):
+                    j, e = g * nm + m, k * npc + p
+                    if j < c["saidas"] and e < c["entradas"]:
+                        palavra |= (c["pesos"][j][e] & mascara) << ((m * npc + p) * wb)
+            palavras.append(palavra)
+    ab = c["bits_acc"]
+    vies = c["vies"] + [0] * (ng * nm - c["saidas"])
+    grupos_vies = [sum((vies[g * nm + m] & ((1 << ab) - 1)) << (m * ab) for m in range(nm)) for g in range(ng)]
+    return hexa(palavras, nm * npc * wb), hexa(grupos_vies, nm * ab)
+
+
+def gera(pasta, mult=None, jatos=None):
+    """escreve o circuito e o testbench; devolve a pasta escrita e o plano"""
+    pasta = pathlib.Path(pasta)
+    rede = json.load(open(pasta / "rede_fixa.json", encoding="utf-8"))
+    camadas = rede["camadas"]
+    assert all(c.get("posicoes", 1) == 1 for c in camadas), "o gerador só faz camada densa"
+    for a, b in zip(camadas, camadas[1:]):
+        assert a["saidas"] == b["entradas"] and a["bits_saida"] == b["bits_entrada"]
+    mult = mult or len(camadas)
+    plano = planeja(camadas, mult)
+    nome = pasta.name
+    destino = GERADO / ("%s_m%d" % (nome, mult))
+    destino.mkdir(parents=True, exist_ok=True)
+    onde = rel(destino)
+
+    # o circuito
+    v = ["`timescale 1ns / 1ps", "",
+         "// Escrito por tools/gera_dedicado.py: não editar.",
+         "// Rede %s, %s." % (nome, " -> ".join([str(camadas[0]["entradas"])] + [str(c["saidas"]) for c in camadas])),
+         "// Botão: %d multiplicadores pedidos, %d usados, %s por camada."
+         % (mult, sum(nm * npc for nm, npc in plano), descreve(plano)),
+         "// Latência: %d ciclos da entrada aceita à saída válida."
+         % (sum(ciclos(c, f) for c, f in zip(camadas, plano))),
+         "module rede_%s (" % nome,
+         "\tinput  clk, rst,",
+         "\tinput  [%d:0] x,          // %d entradas de %d bits"
+         % (camadas[0]["entradas"] * camadas[0]["bits_entrada"] - 1, camadas[0]["entradas"], camadas[0]["bits_entrada"]),
+         "\tinput  valido_e,",
+         "\toutput pronto_e,",
+         "\toutput [%d:0] y,          // %d saídas de %d bits"
+         % (camadas[-1]["saidas"] * camadas[-1]["bits_saida"] - 1, camadas[-1]["saidas"], camadas[-1]["bits_saida"]),
+         "\toutput valido_s,",
+         "\tinput  pronto_s",
+         ");", ""]
+    for l, c in enumerate(camadas[:-1], 1):
+        v.append("wire [%d:0] a%d;" % (c["saidas"] * c["bits_saida"] - 1, l))
+        v.append("wire v%d, p%d;" % (l, l))
+    for l, (c, (nm, npc)) in enumerate(zip(camadas, plano), 1):
+        pesos, vies = memorias(c, nm, npc)
+        (destino / ("camada%d_pesos.hex" % l)).write_text(pesos, encoding="utf-8")
+        (destino / ("camada%d_vies.hex" % l)).write_text(vies, encoding="utf-8")
+        ultima = l == len(camadas)
+        v += ["",
+              "// %s: %d -> %d, %d MACs de %d produtos por ciclo, %d ciclos"
+              % (c["nome"], c["entradas"], c["saidas"], nm, npc, ciclos(c, (nm, npc))),
+              "densa #(",
+              "\t.NE(%d), .NS(%d), .NM(%d), .NP(%d)," % (c["entradas"], c["saidas"], nm, npc),
+              "\t.XB(%d), .WB(%d), .AB(%d), .YB(%d)," % (c["bits_entrada"], c["bits_peso"], c["bits_acc"], c["bits_saida"]),
+              "\t.DESLOCA(%d), .RELU(%d)," % (c["desloca"], int(c["relu"])),
+              '\t.PESOS("%s/camada%d_pesos.hex"), .VIES("%s/camada%d_vies.hex")' % (onde, l, onde, l),
+              ") camada%d (" % l,
+              "\t.clk(clk), .rst(rst),",
+              "\t.x(%s), .valido_e(%s), .pronto_e(%s)," % (
+                  ("x", "valido_e", "pronto_e") if l == 1 else ("a%d" % (l - 1), "v%d" % (l - 1), "p%d" % (l - 1))),
+              "\t.y(%s), .valido_s(%s), .pronto_s(%s)" % (
+                  ("y", "valido_s", "pronto_s") if ultima else ("a%d" % l, "v%d" % l, "p%d" % l)),
+              ");"]
+    v += ["", "endmodule", ""]
+    (destino / "rede.v").write_text("\n".join(v), encoding="utf-8")
+
+    # os vetores e o testbench
+    usados = rede["jatos"][:jatos]
+    xs, ys = [], []
+    for jato in usados:
+        a = jato
+        for c in camadas:
+            a = passa_camada(a, c)
+        xs += jato
+        ys += a
+    (destino / "rede_x.hex").write_text(hexa(xs, camadas[0]["bits_entrada"]), encoding="utf-8")
+    (destino / "rede_y.hex").write_text(hexa(ys, camadas[-1]["bits_saida"]), encoding="utf-8")
+    modelo_tb = (MODELOS / "rede_tb.v.modelo").read_text(encoding="utf-8")
+    for chave, valor in (("@PASTA@", onde), ("@NOME@", nome), ("@NV@", len(usados)),
+                         ("@NE@", camadas[0]["entradas"]), ("@XB@", camadas[0]["bits_entrada"]),
+                         ("@NS@", camadas[-1]["saidas"]), ("@YB@", camadas[-1]["bits_saida"])):
+        modelo_tb = modelo_tb.replace(chave, str(valor))
+    (destino / "rede_tb.v").write_text(modelo_tb, encoding="utf-8")
+    return destino, plano, camadas
+
+
+def macs_serie(camadas, mult):
+    """os MACs da série para um botão `mult`: potência de 2, no máximo a que cobre a maior camada,
+    e que divida os filtros de toda conv1D"""
+    nm = 1 << (max(1, mult).bit_length() - 1)
+    nm = min(nm, compila_npu.pot2(max(c["saidas"] for c in camadas)))
+    for c in camadas:
+        if compila_npu.posicoes(c) > 1:
+            while c["saidas"] % nm:
+                nm //= 2
+    return nm
+
+
+def latencia_serie(camadas, nm):
+    """ciclos da série com nm MACs, da primeira entrada ao fim (sem pular pesos nulos)"""
+    return compila_npu.ativacoes_entrada(camadas[0]) + sum(
+        compila_npu.posicoes(c) * c["entradas"] * teto(c["saidas"], nm) + 4 for c in camadas)
+
+
+def escolhe_forma(camadas, mult):
+    """a forma de menor latência prevista com `mult` multiplicadores, e as duas latências"""
+    serie = latencia_serie(camadas, macs_serie(camadas, mult))
+    if any(compila_npu.posicoes(c) > 1 for c in camadas) or mult < len(camadas):
+        return "serie", serie, None
+    em_camadas = sum(ciclos(c, f) for c, f in zip(camadas, planeja(camadas, mult)))
+    return ("serie" if serie <= em_camadas else "camadas"), serie, em_camadas
+
+
+def gera_serie(pasta, mult=1, jatos=None, esparsa=False):
+    """escreve o circuito em série e o testbench; devolve a pasta, os parâmetros e os ciclos previstos"""
+    pasta = pathlib.Path(pasta)
+    rede = json.load(open(pasta / "rede_fixa.json", encoding="utf-8"))
+    camadas = rede["camadas"]
+    nm = macs_serie(camadas, mult)
+    npu, [(pesos, vies)] = compila_npu.dimensiona([rede], nm, esparsa)
+    nome = pasta.name
+    destino = GERADO / ("%s_serie_m%d%s" % (nome, nm, "_esparsa" if esparsa else ""))
+    destino.mkdir(parents=True, exist_ok=True)
+    onde = rel(destino)
+    kb = npu["AMAX"].bit_length() - 1
+    pw = npu["WB"] + kb + 1 if esparsa else npu["WB"]
+
+    def palavras(faixas, bits, total):
+        """as faixas juntas em palavras de nm faixas, completadas com zeros até o tamanho da memória"""
+        m = (1 << bits) - 1
+        p = [sum((faixas[i + f] & m) << (f * bits) for f in range(nm)) for i in range(0, len(faixas), nm)]
+        return hexa(p + [0] * (total - len(p)), nm * bits)
+
+    cmds = compila_npu.comandos(camadas, npu)
+    (destino / "comandos.hex").write_text(hexa(cmds + [0] * (npu["LMAX"] - len(cmds)), npu["bits_comando"]), encoding="utf-8")
+    (destino / "pesos.hex").write_text(palavras(pesos, pw, npu["PMAX"]), encoding="utf-8")
+    (destino / "vies.hex").write_text(palavras(vies, npu["AB"], npu["VMAX"]), encoding="utf-8")
+
+    entradas = compila_npu.ativacoes_entrada(camadas[0])
+    previsto = entradas + len(pesos) + 5 * len(camadas) if esparsa else latencia_serie(camadas, nm)
+    saidas = compila_npu.posicoes(camadas[-1]) * camadas[-1]["saidas"]
+    v = ["`timescale 1ns / 1ps", "",
+         "// Escrito por tools/gera_dedicado.py: não editar.",
+         "// Rede %s em série: as camadas uma depois da outra no mesmo hardware, com a rede fixa em memória." % nome,
+         "// %d MACs%s. Latência: %d ciclos da primeira entrada ao fim."
+         % (nm, ", pulando os pesos nulos" if esparsa else "", previsto),
+         "// As entradas chegam uma por ciclo; as %d saídas saem em grupos de %d (ver rtl/core/npu.v)." % (saidas, nm),
+         "module rede_%s (" % nome,
+         "\tinput  clk, rst,",
+         "\tinput  x_valido,",
+         "\tinput  signed [%d:0] x_dado," % (npu["XB"] - 1),
+         "\toutput x_pronto,",
+         "\toutput y_valido,",
+         "\toutput [%d:0] y_dado," % (nm * npu["XB"] - 1),
+         "\toutput fim",
+         ");", "",
+         "npu #(",
+         "\t%s," % ", ".join(".%s(%d)" % (n, npu[n]) for n in compila_npu.NOMES),
+         "\t.N_ENTRADAS(%d)," % entradas,
+         '\t.CMD_ARQ("%s/comandos.hex"), .PESOS_ARQ("%s/pesos.hex"), .VIES_ARQ("%s/vies.hex")' % (onde, onde, onde),
+         ") rede (",
+         "\t.clk(clk), .rst(rst),",
+         "\t.cfg_escreve(1'b0), .cfg_qual(2'd0), .cfg_ender(24'd0), .cfg_dado(%d'd0)," % npu["AB"],
+         "\t.x_valido(x_valido), .x_dado(x_dado), .x_pronto(x_pronto),",
+         "\t.y_valido(y_valido), .y_dado(y_dado), .fim(fim)",
+         ");", "", "endmodule", ""]
+    (destino / "rede.v").write_text("\n".join(v), encoding="utf-8")
+
+    usados = rede["jatos"][:jatos]
+    xs, ys = [], []
+    for jato in usados:
+        a = jato
+        for c in camadas:
+            a = passa_camada(a, c, npu["AB"], npu["XB"])      # na série toda camada satura em XB
+        xs += jato
+        ys += a
+    (destino / "rede_x.hex").write_text(hexa(xs, npu["XB"]), encoding="utf-8")
+    (destino / "rede_y.hex").write_text(hexa(ys, npu["XB"]), encoding="utf-8")
+    modelo_tb = (MODELOS / "rede_serie_tb.v.modelo").read_text(encoding="utf-8")
+    for chave, valor in (("@PASTA@", onde), ("@NOME@", nome), ("@NV@", len(usados)), ("@NE@", entradas),
+                         ("@NS@", saidas), ("@XB@", npu["XB"]), ("@NM@", nm)):
+        modelo_tb = modelo_tb.replace(chave, str(valor))
+    (destino / "rede_tb.v").write_text(modelo_tb, encoding="utf-8")
+    return destino, npu, previsto
+
+
+def main():
+    args = argparse.ArgumentParser(description="gera o circuito dedicado de uma rede")
+    args.add_argument("pasta")
+    args.add_argument("--mult", type=int, default=1, help="multiplicadores do circuito inteiro (padrão: 1)")
+    args.add_argument("--forma", choices=["camadas", "serie"], help="padrão: serie se M for menor que o número de camadas")
+    args.add_argument("--esparsa", action="store_true", help="na forma serie, pula os pesos nulos")
+    args.add_argument("--jatos", type=int, help="jatos de teste (padrão: todos)")
+    a = args.parse_args()
+    camadas = json.load(open(pathlib.Path(a.pasta) / "rede_fixa.json", encoding="utf-8"))["camadas"]
+    forma, serie, em_camadas = escolhe_forma(camadas, a.mult)
+    if a.forma or a.esparsa:
+        forma = a.forma or "serie"
+    else:
+        print("latência prevista com %d multiplicadores: %d ciclos em série, %s em camadas; fica a %s"
+              % (a.mult, serie, "%d" % em_camadas if em_camadas else "não há", "série" if forma == "serie" else "em camadas"))
+    if forma == "serie":
+        destino, npu, previsto = gera_serie(a.pasta, a.mult, a.jatos, a.esparsa)
+        print("escrito %s" % mostra(destino))
+        print("  em série, %d MACs%s, latência prevista de %d ciclos"
+              % (npu["NM"], ", pulando os pesos nulos" if a.esparsa else "", previsto))
+        print("  para conferir, em hardware/: aurora sim %s/rede_tb.v" % rel(destino))
+        return
+    destino, plano, camadas = gera(a.pasta, a.mult, a.jatos)
+    print("escrito %s" % mostra(destino))
+    for c, (nm, npc) in zip(camadas, plano):
+        print("  %-12s %4d -> %-4d %3d MACs de %3d produtos por ciclo, %5d multiplicadores, %5d ciclos"
+              % (c["nome"], c["entradas"], c["saidas"], nm, npc, nm * npc, ciclos(c, (nm, npc))))
+    print("  %d multiplicadores, latência prevista de %d ciclos"
+          % (sum(nm * npc for nm, npc in plano), sum(ciclos(c, f) for c, f in zip(camadas, plano))))
+    print("  para conferir, em hardware/: aurora sim %s/rede_tb.v" % rel(destino))
+
+
+if __name__ == "__main__":
+    main()

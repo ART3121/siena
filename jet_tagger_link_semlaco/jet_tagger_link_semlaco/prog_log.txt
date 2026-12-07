@@ -1,3 +1,0 @@
-num_ins 45
-srcdir /home/aaraujo/Projetos/siena/jet_tagger_link_semlaco
-lang C+-

@@ -1,4 +1,0 @@
-main j 1
-num_ins 14
-srcdir /home/aaraujo/Projetos/siena/tile_cnn_link
-lang C+-
