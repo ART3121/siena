@@ -20,10 +20,13 @@ o ABC numa pasta do bundle onde ele não está; aqui o roteiro de
 synth_intel_alm para antes do mapeamento em LUTs e os passos finais são
 repetidos com o caminho do ABC (abc9 -exe).
 
-O circuito do alkaid só entra se build/alkaid_NOME/ existir (compara_alkaid.py).
+Cada circuito é sintetizado na pasta dele em build/, que é um projeto da
+AURORA só dele, com os arquivos que o .spf lista (os módulos que ele usa,
+copiados em modules/, e o que foi gerado). O circuito do alkaid só entra se
+build/alkaid_NOME/ existir (compara_alkaid.py).
 
 Os SAPHOs são os processadores de demo_sapho.py que já foram compilados
-(NOME/NOME/NOME.v). O processor.v do SAPHO pula o $readmemb das duas memórias
+(build/sapho_NOME/NOME/NOME.v). O processor.v do SAPHO pula o $readmemb das duas memórias
 quando a macro YOSYS existe, e o Yosys sempre a define: com as memórias sem
 conteúdo ele apaga o processador inteiro e a contagem dá zero. Por isso a
 síntese do SAPHO usa uma cópia temporária de processor.v sem essas duas
@@ -34,9 +37,9 @@ do processador, onde estão os .mif.
 Os SAPHOs com NPU são os conjuntos de demo_sapho_npu.py que já foram gerados
 e compilados: o processador, hardware/modules/sys/link_sapho.v e a rede em série,
 sintetizados juntos, e o processador sozinho, para ver quanto dele sobrou.
-O conjunto é sintetizado de build/, por causa dos caminhos dos
-.hex da rede, e os .mif do processador são copiados para lá (a AURORA faz o
-mesmo quando simula; o git não os guarda).
+O conjunto é sintetizado da pasta dele, por causa dos caminhos dos .hex da
+rede, e os .mif do processador são copiados para lá (a AURORA faz o mesmo
+quando simula).
 """
 import concurrent.futures
 import json
@@ -57,7 +60,7 @@ from demo_sapho import SAPHOS  # noqa: E402
 from demo_sapho_npu import CONJUNTOS  # noqa: E402
 from gera_dedicado import ciclos, descreve, gera, gera_serie  # noqa: E402
 
-from caminhos import RAIZ, HARDWARE, PROJETO, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, prepara_build, pasta_gerada  # noqa: E402,F401
+from caminhos import RAIZ, HARDWARE, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, aurora, pasta_gerada, fecha_projeto, arquivos_do_projeto  # noqa: E402,F401
 
 def bundle():
     """a pasta do bundle da AURORA: a que `aurora tools` informa, ou a do Linux"""
@@ -92,11 +95,11 @@ FIM = ("techmap -map +/intel_alm/common/abc9_map.v; abc9 -exe {abc} -maxlut 6 -W
        "opt -fast; clean; hierarchy -check; tee -q -o {json} stat -json")
 
 
-def sintetiza(arquivos, topo, parametros=None):
-    """devolve a contagem de células por tipo, ou o erro"""
+def sintetiza(onde, arquivos, topo, parametros=None):
+    """devolve a contagem de células por tipo, ou o erro; `arquivos` são relativos à pasta `onde`"""
     with tempfile.TemporaryDirectory() as tmp:
         saida = pathlib.Path(tmp) / "stat.json"
-        onde, ler = PROJETO, "read_verilog"
+        ler = "read_verilog"
         if parametros in ("sapho", "conjunto"):
             # um processador com as memórias inicializadas (ver o cabeçalho)
             fonte = (SAPHO / "processor.v").read_text(encoding="utf-8")
@@ -106,7 +109,7 @@ def sintetiza(arquivos, topo, parametros=None):
             copia.write_text(fonte.replace(GUARDA, "\tinitial $readmemb(FNAME, mem);\n"), encoding="utf-8")
             nucleo = [copia] + [SAPHO / f for f in ("core.v", "ula.v", "addr_dec.v", "instr_dec.v")]
             if parametros == "sapho":       # o processador `topo`, sozinho, na pasta dele
-                arquivos, onde = nucleo + [topo + ".v"], PROJETO / topo / topo
+                arquivos, onde = nucleo + [topo + ".v"], onde / topo / topo
             else:                           # o processador vem em `arquivos`, com o adaptador e a rede
                 arquivos = nucleo + list(arquivos)
             ler, parametros = "read_verilog -defer", None
@@ -141,7 +144,7 @@ def tarefas_npu():
                                    ("deslocador variável", npu["FIXED_SHIFT"] < 0),
                                    ("%d MACs" % mult, mult > 1), ("pula nulos", esparsa)) if tem]
         tarefas.append(("npu", nome, [", ".join(blocos) or "nenhum", "%d" % npu["WMAX"]],
-                        MODULOS + [rel(destino / "npu.v")], "npu", None))
+                        destino, arquivos_do_projeto(destino), "npu", None))
     return tarefas
 
 
@@ -152,8 +155,7 @@ def tarefas_dedicado():
             destino, plano, camadas = gera(REDES / nome, mult, 30)
             lat = sum(ciclos(c, f) for c, f in zip(camadas, plano))
             tarefas.append(("dedicado", "%s, botão %d" % (nome, mult), [descreve(plano), "%d" % lat],
-                            MODULOS + [rel(destino / "net.v")],
-                            "net_" + nome, None))
+                            destino, arquivos_do_projeto(destino), "net_" + nome, None))
     return tarefas
 
 
@@ -163,8 +165,7 @@ def tarefas_serie():
         destino, npu, lat = gera_serie(REDES / nome, nm, 30, esparsa)
         tarefas.append(("serie", "%s, %d MACs%s" % (nome, nm, ", pula nulos" if esparsa else ""),
                         ["%d" % nm, "%d" % lat],
-                        MODULOS + [rel(destino / "net.v")],
-                        "net_" + nome, None))
+                        destino, arquivos_do_projeto(destino), "net_" + nome, None))
     return tarefas
 
 
@@ -175,7 +176,7 @@ def tarefas_alkaid():
         if pasta.exists():
             meta = json.load(open(pasta / "metadata.json", encoding="utf-8"))
             fontes = [rel(f) for f in sorted(pasta.glob("src/**/*.v")) if "wrapper" not in f.name]
-            tarefas.append(("alkaid", nome, ["0", "%d" % meta["latency"]], fontes, meta["top_module"], None))
+            tarefas.append(("alkaid", nome, ["0", "%d" % meta["latency"]], pasta, fontes, meta["top_module"], None))
     return tarefas
 
 
@@ -185,9 +186,10 @@ def tarefas_sapho():
     tarefas = []
     for rede, forma, bits in SAPHOS:
         nome = "%s_%s%s" % (rede, forma, "" if bits == 32 else "_b%d" % bits)
-        if (PROJETO / nome / nome / (nome + ".v")).exists():
+        destino = GERADO / ("sapho_" + nome)
+        if (destino / nome / nome / (nome + ".v")).exists():
             lat = "%d" % medido[nome]["latencia"] if nome in medido else "?"
-            tarefas.append(("sapho", nome, ["%d" % bits, lat], [], nome, "sapho"))
+            tarefas.append(("sapho", nome, ["%d" % bits, lat], destino, [], nome, "sapho"))
     return tarefas
 
 
@@ -197,17 +199,19 @@ def tarefas_sapho_npu():
     tarefas, vistos = [], set()
     for nome, m in medido.items():
         proc = m["processador"]
-        fonte = PROJETO / proc / proc / (proc + ".v")
-        if (m["rede"], m["mult"], m["sem_laco"]) not in CONJUNTOS or not fonte.exists() or not (GERADO / nome / "system.v").exists():
+        destino = GERADO / nome
+        fonte = destino / proc / proc / (proc + ".v")
+        if (m["rede"], m["mult"], m["sem_laco"]) not in CONJUNTOS or not fonte.exists() or not (destino / "system.v").exists():
             continue
+        for mif in fonte.parent.glob("*.mif"):
+            shutil.copyfile(mif, destino / mif.name)
         if proc not in vistos:
             vistos.add(proc)
-            for mif in fonte.parent.glob("*.mif"):
-                shutil.copyfile(mif, PROJETO / mif.name)
-            tarefas.append(("sapho_npu", "%s, só o processador" % proc, ["%d" % m["bits"], ""], [], proc, "sapho"))
+            tarefas.append(("sapho_npu", "%s, só o processador" % proc, ["%d" % m["bits"], ""], destino, [], proc, "sapho"))
         tarefas.append(("sapho_npu", "%s com a NPU de %s, %d MAC%s" % (proc, m["rede"], m["mult"], "" if m["mult"] == 1 else "s"),
                         ["%d" % m["bits"], "%d" % m["latencia"]],
-                        [rel(fonte)] + MODULOS + [rel(GERADO / nome / "system.v")], nome, "conjunto"))
+                        destino, [rel(fonte)] + [f for f in arquivos_do_projeto(destino) if f != rel(fonte)],
+                        nome, "conjunto"))
     return tarefas
 
 
@@ -222,7 +226,7 @@ def main():
     tarefas = [t for secao in pedidas for t in SECOES[secao]()]
 
     with concurrent.futures.ThreadPoolExecutor(3) as ex:
-        futuros = [ex.submit(sintetiza, t[3], t[4], t[5]) for t in tarefas]
+        futuros = [ex.submit(sintetiza, t[3], t[4], t[5], t[6]) for t in tarefas]
         resultados = []
         for t, f in zip(tarefas, futuros):
             resultados.append(resume(f.result()))

@@ -37,7 +37,7 @@ from alkaid.codegen import RTLModel  # noqa: E402
 from alkaid.trace import FVArrayInput, trace  # noqa: E402
 from alkaid.trace.ops import quantize, relu  # noqa: E402
 
-from caminhos import RAIZ, HARDWARE, PROJETO, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, prepara_build, pasta_gerada  # noqa: E402,F401
+from caminhos import RAIZ, HARDWARE, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, aurora, pasta_gerada, fecha_projeto, arquivos_do_projeto  # noqa: E402,F401
 BUNDLE = pathlib.Path.home() / ".local/share/aurora/toolchain/oss-cad-suite/bin"
 
 
@@ -96,6 +96,8 @@ def main():
     modelo.write()
     print("  Verilog em %s, com registro a cada %g somadores em série" % (mostra(destino), corte))
     meta = json.load(open(destino / "metadata.json"))
+    fecha_projeto(destino, [rel(f) for f in sorted(destino.glob("src/**/*.v")) if "wrapper" not in f.name],
+                  meta["top_module"])
     print("  em pipeline: latência de %d ciclos, um resultado por ciclo; custo %.0f, %d bits de registro"
           % (meta["latency"], meta["cost"], meta["reg_bits"]))
     if (BUNDLE / "verilator").exists():

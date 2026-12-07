@@ -7,8 +7,9 @@ instantiates only those, from hardware/modules/. Every number is fixed here;
 the top has no parameters.
 
 npu_v(npu, fixa) returns the Verilog. npu is the dict of compila_npu.dimensiona.
-fixa, for the serial dedicated circuit, is {"dir": path as the simulation
-sees it, "n_inputs": inputs}: the memories start with the .hex files in dir
+fixa, for the serial dedicated circuit, is {"dir": the folder of npu.v
+relative to its circuit's project ("." for the project's own folder),
+"n_inputs": inputs}: the memories start with the .hex files next to npu.v
 (comandos.hex, pesos.hex, vies.hex) and the number of inputs is a constant.
 """
 import math
@@ -60,7 +61,8 @@ def npu_v(npu, fixa=None):
     conv, pad = npu["HAS_CONV"], npu["HAS_CONV"] and npu["HAS_PAD"]
     posb, esparsa = npu["HAS_CONV"] and npu["HAS_POS_BIAS"], npu["SPARSE"]
     var = npu["FIXED_SHIFT"] < 0
-    arq = (lambda nome: '"%s/%s"' % (fixa["dir"], nome)) if fixa else (lambda nome: '""')
+    junto = "" if not fixa or fixa["dir"] in ("", ".") else fixa["dir"] + "/"
+    arq = (lambda nome: '"%s%s"' % (junto, nome)) if fixa else (lambda nome: '""')
 
     blocos = [b for b, tem in (("conv1D window", conv), ("padding", pad), ("per-position bias", posb),
                                ("variable shift", var), ("ReLU", npu["HAS_RELU"]),
@@ -74,7 +76,7 @@ def npu_v(npu, fixa=None):
          % (npu["AMAX"], npu["WMAX"]),
          "//              %d bias words, %d layers. Blocks: %s."
          % (npu["BMAX"], npu["LMAX"], ", ".join(blocos) or "none"),
-         "//              %s" % ("Network fixed in memory (%s); the load port is unused." % fixa["dir"]
+         "//              %s" % ("Network fixed in memory (the .hex files next to this file); the load port is unused."
                                  if fixa else "The network is loaded through the cfg port."),
          "//              Modules and memory formats: hardware/modules/core/npu_*.v and",
          "//              tools/compila_npu.py.",

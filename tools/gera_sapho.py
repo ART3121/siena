@@ -16,22 +16,22 @@ int do SAPHO: soma dos produtos, viés, deslocamento aritmético (>>>), ReLU
          cresce com o número de pesos.
 
 O processador se chama NOME_FORMA (NOME é o da pasta da rede), com _bB no
-fim se a palavra não for de 32 bits, e fica na raiz do projeto, onde a
-AURORA põe os processadores:
+fim se a palavra não for de 32 bits. Tudo fica em build/sapho_NOME_FORMA/,
+um projeto da AURORA só dele (sapho_NOME_FORMA.spf):
 
-  NOME_FORMA/NOME_FORMA.cmm   o programa
+  NOME_FORMA/NOME_FORMA.cmm   o processador: o programa
   NOME_FORMA/wL.txt, bL.txt   os pesos e os vieses da camada L, um por linha
   NOME_FORMA/input_0.txt      as entradas dos jatos de teste, para o
                               testbench do próprio YANC (aurora sim -p)
-  build/sapho_NOME_FORMA/    sapho_tb.v, x.hex e y.hex: o testbench que
-                              confere as saídas e conta os ciclos
+  sapho_tb.v, x.hex, y.hex    o testbench que confere as saídas e conta os
+                              ciclos
 
 Depois dos jatos de teste o testbench passa vetores de canto: todas as
 entradas no maior valor, todas no menor, e as entradas com o sinal dos pesos
 dos dois primeiros neurônios. Servem para a saturação, que é um desvio no
 programa e que os jatos de teste podem nunca tomar.
 
-e confere com:  aurora sim build/sapho_NOME_FORMA/sapho_tb.v
+e confere com, em build/sapho_NOME_FORMA/:  aurora sim
 
 O int do SAPHO tem até 32 bits e a soma dá a volta em silêncio, como em
 qualquer complemento de dois. Por isso o gerador calcula, para cada neurônio,
@@ -46,13 +46,12 @@ só por arquivo, sem += e sem lista entre chaves.
 import argparse
 import json
 import pathlib
-import subprocess
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from densa import camada as passa_camada  # noqa: E402
 
-from caminhos import RAIZ, HARDWARE, PROJETO, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, prepara_build, pasta_gerada  # noqa: E402,F401
+from caminhos import RAIZ, HARDWARE, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, aurora, pasta_gerada, fecha_projeto, arquivos_do_projeto  # noqa: E402,F401
 FORMAS = ("laco", "dirac")
 
 
@@ -164,12 +163,10 @@ def gera(pasta, forma="laco", bits=32, jatos=None):
         sys.exit("gera_sapho.py: o SAPHO tem palavra de 2 a 32 bits")
 
     nome = "%s_%s%s" % (pasta.name, forma, "" if bits == 32 else "_b%d" % bits)
-    prepara_build()
-    proc = PROJETO / nome
+    destino = pasta_gerada("sapho_" + nome)
+    proc = destino / nome
     if not (proc / (nome + ".cmm")).exists():
-        r = subprocess.run(["aurora", "proc", "add", nome], cwd=PROJETO, capture_output=True, text=True)
-        if r.returncode:
-            sys.exit("gera_sapho.py: a AURORA não criou o processador %s\n%s" % (nome, r.stdout + r.stderr))
+        aurora(destino, "proc", "add", nome)
     (proc / (nome + ".cmm")).write_text(fonte(rede, pasta.name, forma, bits))
     for n, c in enumerate(camadas, 1):
         (proc / ("w%d.txt" % n)).write_text("".join("%d\n" % w for linha in c["pesos"] for w in linha))
@@ -185,12 +182,10 @@ def gera(pasta, forma="laco", bits=32, jatos=None):
         y += saidas
     (proc / "input_0.txt").write_text("".join("%d\n" % v for v in x))
 
-    destino = pasta_gerada("sapho_" + nome)
-    destino.mkdir(parents=True, exist_ok=True)
     (destino / "x.hex").write_text(hexa(x, bits))
     (destino / "y.hex").write_text(hexa(y, bits))
     produtos = sum(c["entradas"] * c["saidas"] for c in camadas)
-    troca = {"NAME": nome, "NET": pasta.name, "DIR": rel(destino),
+    troca = {"NAME": nome, "NET": pasta.name,
              "NV": len(vetores) + len(extremos), "NT": len(vetores),
              "NI": camadas[0]["entradas"], "NO": camadas[-1]["saidas"], "NB": bits,
              # folga larga: o laço, a forma mais lenta, gasta 16 ciclos por produto
@@ -199,6 +194,7 @@ def gera(pasta, forma="laco", bits=32, jatos=None):
     for k, v in troca.items():
         tb = tb.replace("@%s@" % k, str(v))
     (destino / "sapho_tb.v").write_text(tb)
+    fecha_projeto(destino, tb="sapho_tb.v")
     return {"nome": nome, "destino": destino, "bits": precisa, "produtos": produtos,
             "jatos": len(vetores), "cantos": len(extremos), "saturou": saturou}
 
@@ -214,7 +210,7 @@ def main():
     print("processador %s, palavra de %d bits (as somas pedem %d)" % (g["nome"], a.bits, g["bits"]))
     print("%d jatos de teste, com %d ativações saturadas; %d vetores de canto, com %d"
           % (g["jatos"], g["saturou"][0], g["cantos"], g["saturou"][1]))
-    print("confere com, em build/:  aurora sim %s/sapho_tb.v" % rel(g["destino"]))
+    print("confere com, em %s/:  aurora sim" % mostra(g["destino"]))
 
 
 if __name__ == "__main__":

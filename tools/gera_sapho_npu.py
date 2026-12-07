@@ -20,21 +20,23 @@ ciclos, e o programa cresce com o número de entradas e de saídas.
 
 O processador se chama NOME_link (NOME é o da pasta da rede), ou
 NOME_link_semlaco, com _bB no fim se --bits pedir uma palavra diferente da
-menor possível, e fica na raiz do projeto, onde a AURORA põe os
-processadores:
+menor possível. O conjunto se chama sapho_PROCESSADOR_mM, e tudo fica em
+build/sapho_PROCESSADOR_mM/, um projeto da AURORA só dele, com uma cópia em
+modules/ dos módulos de hardware/modules/ que ele usa:
 
-  NOME_link/NOME_link.cmm      o programa
-  NOME_link/input_0.txt        as entradas dos vetores de teste e
-  NOME_link/cade_0.txt         as saídas certas, para o testbench do próprio
+  PROCESSADOR/PROCESSADOR.cmm  o programa
+  PROCESSADOR/input_0.txt      as entradas dos vetores de teste e
+  PROCESSADOR/cade_0.txt       as saídas certas, para o testbench do próprio
                                YANC fazer o papel da NPU (aurora sim -p)
-  build/NOME_serie_mM/        a rede, de gera_dedicado.py, escrita de novo
-  build/sapho_NOME_link_mM/   system.v, o processador, o adaptador e a rede
-                               ligados, com as portas de um processador (in,
-                               out, req_in, out_en); sapho_npu_tb.v, x.hex e
-                               y.hex, o testbench que confere as saídas e
-                               conta os ciclos
+  net/                         a rede em série, de gera_dedicado.py, escrita
+                               de novo a cada vez (net.v, npu.v, memórias)
+  system.v                     o processador, o adaptador e a rede ligados,
+                               com as portas de um processador (in, out,
+                               req_in, out_en)
+  sapho_npu_tb.v, x.hex, y.hex o testbench que confere as saídas e conta os
+                               ciclos
 
-e confere com:  aurora sim build/sapho_NOME_link_mM/sapho_npu_tb.v
+e confere com, em build/sapho_PROCESSADOR_mM/:  aurora sim
 
 A palavra cruza o link como está: o processador entrega as ativações em
 inteiro de ponto fixo, na escala da entrada da rede, e recebe as saídas na
@@ -52,7 +54,6 @@ faixa: no do menor, toda palavra entregue à NPU tem o bit de sinal.
 import argparse
 import json
 import pathlib
-import subprocess
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -60,7 +61,7 @@ import compila_npu  # noqa: E402
 import gera_dedicado  # noqa: E402
 from densa import camada as passa_camada  # noqa: E402
 
-from caminhos import RAIZ, HARDWARE, PROJETO, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, prepara_build, pasta_gerada  # noqa: E402,F401
+from caminhos import RAIZ, HARDWARE, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, aurora, pasta_gerada, fecha_projeto, arquivos_do_projeto  # noqa: E402,F401
 
 
 def fonte(rede, ne, ns, bits, sem_laco):
@@ -81,7 +82,7 @@ def fonte(rede, ne, ns, bits, sem_laco):
         + corpo + ["    }", "}", ""])
 
 
-def conjunto(nome, proc, rede, pasta_rede, npu, ns, bits):
+def conjunto(nome, proc, rede, npu, ns, bits):
     """o Verilog que liga o processador, o adaptador e a rede"""
     xb, nm = npu["XB"], npu["NM"]
     return "\n".join([
@@ -94,7 +95,6 @@ def conjunto(nome, proc, rede, pasta_rede, npu, ns, bits):
         "//              on link 0. Outside, the ports of a processor: in, out, req_in",
         "//              and out_en.",
         "// " + "=" * 72 + " //",
-        '`include "%s/net.v"' % pasta_rede, "",
         "module %s (" % nome,
         "    input                  clk,",
         "    input                  rst,",
@@ -173,8 +173,7 @@ def gera(pasta, mult=1, bits=None, jatos=None, sem_laco=False):
     rede = json.load(open(pasta / "rede_fixa.json", encoding="utf-8"))
     camadas = rede["camadas"]
     nm = gera_dedicado.macs_serie(camadas, mult)
-    # a rede é gerada de novo a cada vez: uma pasta antiga pode ser de outra versão do gerador
-    pasta_rede, npu, previsto = gera_dedicado.gera_serie(pasta, mult, jatos)
+    npu, _ = compila_npu.dimensiona([rede], nm, False)
     xb = npu["XB"]
     ne = compila_npu.ativacoes_entrada(camadas[0])
     ns = compila_npu.posicoes(camadas[-1]) * camadas[-1]["saidas"]
@@ -187,12 +186,13 @@ def gera(pasta, mult=1, bits=None, jatos=None, sem_laco=False):
         sys.exit("gera_sapho_npu.py: o contador do programa não cabe em %d bits" % bits)
 
     proc = "%s_link%s%s" % (pasta.name, "_semlaco" if sem_laco else "", "" if bits == xb else "_b%d" % bits)
-    prepara_build()
-    pproc = PROJETO / proc
+    nome = "sapho_%s_m%d" % (proc, nm)
+    destino = pasta_gerada(nome)
+    # a rede é gerada de novo a cada vez: uma pasta antiga pode ser de outra versão do gerador
+    _, npu, previsto = gera_dedicado.gera_serie(pasta, mult, jatos, dentro=destino / "net")
+    pproc = destino / proc
     if not (pproc / (proc + ".cmm")).exists():
-        r = subprocess.run(["aurora", "proc", "add", proc], cwd=PROJETO, capture_output=True, text=True)
-        if r.returncode:
-            sys.exit("gera_sapho_npu.py: a AURORA não criou o processador %s\n%s" % (proc, r.stdout + r.stderr))
+        aurora(destino, "proc", "add", proc)
     (pproc / (proc + ".cmm")).write_text(fonte(pasta.name, ne, ns, bits, sem_laco), encoding="utf-8")
 
     c0 = camadas[0]
@@ -209,15 +209,11 @@ def gera(pasta, mult=1, bits=None, jatos=None, sem_laco=False):
     (pproc / "input_0.txt").write_text("".join("%d\n" % v for v in x), encoding="utf-8")
     (pproc / "cade_0.txt").write_text("".join("%d\n" % v for v in y), encoding="utf-8")
 
-    nome = "sapho_%s_m%d" % (proc, nm)
-    destino = pasta_gerada(nome)
-    onde = rel(destino)
-    (destino / "system.v").write_text(
-        conjunto(nome, proc, pasta.name, rel(pasta_rede), npu, ns, bits), encoding="utf-8")
+    (destino / "system.v").write_text(conjunto(nome, proc, pasta.name, npu, ns, bits), encoding="utf-8")
     (destino / "x.hex").write_text(hexa(x, bits), encoding="utf-8")
     (destino / "y.hex").write_text(hexa(y, bits), encoding="utf-8")
     nv = len(vetores) + len(extremos)
-    troca = {"NAME": nome, "PROC": proc, "NET": pasta.name, "DIR": onde,
+    troca = {"NAME": nome, "PROC": proc, "NET": pasta.name,
              "NV": nv, "NT": len(vetores), "NI": ne, "NO": ns, "NB": bits,
              # folga larga: o link gasta por volta de 10 ciclos por palavra
              "LIMIT": nv * (previsto + 100 * (ne + ns) + 1000)}
@@ -225,6 +221,7 @@ def gera(pasta, mult=1, bits=None, jatos=None, sem_laco=False):
     for k, v in troca.items():
         tb = tb.replace("@%s@" % k, str(v))
     (destino / "sapho_npu_tb.v").write_text(tb, encoding="utf-8")
+    fecha_projeto(destino, ["net/npu.v", "net/net.v", "system.v"], nome, "sapho_npu_tb.v")
     return {"nome": nome, "proc": proc, "destino": destino, "bits": bits, "npu": npu, "previsto": previsto,
             "entradas": ne, "saidas": ns, "vetores": len(vetores), "cantos": len(extremos)}
 
@@ -241,7 +238,7 @@ def main():
     print("processador %s, palavra de %d bits; NPU com %d MAC%s, %d ciclos previstos por inferência"
           % (g["proc"], g["bits"], g["npu"]["NM"], "" if g["npu"]["NM"] == 1 else "s", g["previsto"]))
     print("%d vetores de teste e %d de canto" % (g["vetores"], g["cantos"]))
-    print("confere com, em build/:  aurora sim %s/sapho_npu_tb.v" % rel(g["destino"]))
+    print("confere com, em %s/:  aurora sim" % mostra(g["destino"]))
 
 
 if __name__ == "__main__":

@@ -44,8 +44,8 @@ module sapho_tb;
     always #5 clk = ~clk;
 
     initial begin
-        $readmemh("@DIR@/x.hex", vx);
-        $readmemh("@DIR@/y.hex", vy);
+        $readmemh("x.hex", vx);
+        $readmemh("y.hex", vy);
         repeat (3) @(negedge clk);
         rst = 0;
     end

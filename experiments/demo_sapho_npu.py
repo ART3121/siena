@@ -25,7 +25,7 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "tools"))
 from gera_sapho_npu import gera  # noqa: E402
 
-from caminhos import RAIZ, HARDWARE, PROJETO, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, prepara_build, pasta_gerada  # noqa: E402,F401
+from caminhos import RAIZ, HARDWARE, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, aurora, pasta_gerada, fecha_projeto, arquivos_do_projeto  # noqa: E402,F401
 SAIDA = MEDIDAS / "sapho_npu.md"
 GUARDADO = MEDIDAS / "sapho_npu.json"
 
@@ -43,24 +43,18 @@ CONJUNTOS = [
 DE_FORA = {"tile_cnn": (432677, "artigo do ENMC, em ponto flutuante")}
 
 
-def aurora(*args):
-    r = subprocess.run(["aurora"] + list(args), cwd=PROJETO, capture_output=True, text=True)
-    return r.stdout + r.stderr
-
-
 def simula(destino):
-    tb = rel(destino / "sapho_npu_tb.v")
-    texto = aurora("sim", tb, "--fast", "--timeout", "1800")
-    # a AURORA põe no projeto todo testbench que simula: este sai de novo
-    aurora("remove", tb)
+    r = subprocess.run(["aurora", "sim", "sapho_npu_tb.v", "--fast", "--timeout", "1800"], cwd=destino,
+                       capture_output=True, text=True, encoding="utf-8", errors="replace")
+    texto = r.stdout + r.stderr
     m = re.search(r"sapho_npu_tb: PASSED, (\d+) vectors and (\d+) corner, latency of (\d+) to (\d+) cycles "
                   r"\(delivery (\d+), network (\d+), return (\d+)\), one vector every (\d+) to (\d+) cycles", texto)
     return m, texto[-1500:]
 
 
-def tamanho(nome):
+def tamanho(destino, nome):
     """instruções e palavras de dados do programa, de app_log.txt"""
-    log = (PROJETO / nome / nome / "app_log.txt").read_text()
+    log = (destino / nome / nome / "app_log.txt").read_text()
     return [int(re.search(r"^%s (\d+)" % k, log, re.M).group(1)) for k in ("n_ins", "n_dat")]
 
 
@@ -95,7 +89,7 @@ def main():
                           % (rede, g["npu"]["NM"], g["proc"], g["bits"], g["previsto"]))
             continue
         vetores, cantos, lmin, lmax, entrega, na_rede, devolve, pmin, pmax = [int(x) for x in m.groups()]
-        ins, dat = tamanho(g["proc"])
+        ins, dat = tamanho(g["destino"], g["proc"])
         guardado[g["nome"]] = {"rede": rede, "mult": g["npu"]["NM"], "sem_laco": sem_laco,
                                "processador": g["proc"], "bits": g["bits"],
                                "instrucoes": ins, "dados": dat, "latencia": lmax, "entrega": entrega,

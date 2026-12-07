@@ -5,8 +5,9 @@ Uso, da raiz do projeto:
     python3 experiments/demo_dedicado.py [--jatos N]
 
 Para cada rede e cada número de multiplicadores abaixo: gera_dedicado escreve
-o circuito em build/, `aurora sim` roda o testbench gerado, e o resultado
-vai para results/dedicado.md, ao lado dos ciclos da mesma rede na NPU.
+o circuito em build/, uma pasta e um projeto da AURORA por circuito;
+`aurora sim` roda ali o testbench gerado, e o resultado vai para
+results/dedicado.md, ao lado dos ciclos da mesma rede na NPU.
 """
 import argparse
 import pathlib
@@ -17,7 +18,7 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "tools"))
 from gera_dedicado import ciclos, descreve, gera, gera_serie
 
-from caminhos import RAIZ, HARDWARE, PROJETO, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, prepara_build, pasta_gerada  # noqa: E402,F401
+from caminhos import RAIZ, HARDWARE, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, aurora, pasta_gerada, fecha_projeto, arquivos_do_projeto  # noqa: E402,F401
 SAIDA = MEDIDAS / "dedicado.md"
 
 # rede e os valores do botão; o maior que adianta é o número de produtos da rede
@@ -45,11 +46,8 @@ SERIE = [
 
 
 def simula(destino):
-    r = subprocess.run(["aurora", "sim", rel(destino / "net_tb.v"), "--timeout", "900"],
-                       cwd=PROJETO, capture_output=True, text=True, encoding="utf-8", errors="replace")
-    # a AURORA põe no projeto todo testbench que simula: este sai de novo
-    subprocess.run(["aurora", "remove", rel(destino / "net_tb.v")],
-                   cwd=PROJETO, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    r = subprocess.run(["aurora", "sim", "net_tb.v", "--timeout", "900"],
+                       cwd=destino, capture_output=True, text=True, encoding="utf-8", errors="replace")
     m = re.search(r"net_tb: PASSED, (\d+) samples, latency of (\d+) cycles, one sample every (\d+) cycles",
                   r.stdout + r.stderr)
     return m, (r.stdout + r.stderr)[-1500:]

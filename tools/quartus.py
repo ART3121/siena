@@ -15,9 +15,10 @@ do processador vem do bundle da AURORA. `--latencia N` anota os ciclos por
 inferência dele, que este script não mede.
 
 O Quartus é o de QUARTUS_ROOTDIR. O projeto de cada circuito é montado em
-quartus/PASTA/ (fora do git), com cópias de hardware/modules/ e de build/PASTA/ nos mesmos
-caminhos relativos, porque o $readmemh das memórias usa caminhos a partir da
-raiz do projeto.
+build/quartus/PASTA/, com cópias dos arquivos do projeto da AURORA de
+build/PASTA/ (os módulos que ele usa e o que foi gerado) nos mesmos caminhos
+relativos, porque o $readmemh das memórias usa caminhos a partir da pasta do
+circuito.
 
 O que é medido, e como:
 
@@ -44,7 +45,7 @@ import sys
 import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from caminhos import RAIZ, HARDWARE, PROJETO, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, prepara_build, pasta_gerada  # noqa: E402,F401
+from caminhos import RAIZ, HARDWARE, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, aurora, pasta_gerada, fecha_projeto, arquivos_do_projeto  # noqa: E402,F401
 TRABALHO = QUARTUS
 SAIDA = MEDIDAS / "quartus.md"
 GUARDADO = MEDIDAS / "quartus.json"
@@ -111,18 +112,12 @@ def monta(item, periodo, dispositivo):
         origem = GERADO / item
         principal = origem / "net.v"
         assert principal.exists(), "não há %s" % mostra(principal)
-        # os módulos de hardware/modules/ em modules/, e o que foi gerado no mesmo caminho que tem em build/
-        # (net.v inclui npu.v e lê os .hex por esse caminho)
-        fontes = []
-        for m in MODULOS:
-            f = "modules/" + pathlib.Path(m).name
-            (pasta / "modules").mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(m, pasta / f)
-            fontes.append(f)
-        for g in [principal] + sorted(origem.glob("npu.v")) + sorted(origem.glob("*.hex")):
-            (pasta / rel(g)).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(g, pasta / rel(g))
-        fontes.append(rel(principal))
+        # os arquivos do projeto do circuito (os módulos que ele usa, em modules/, e o que foi gerado)
+        # e as memórias, nos mesmos caminhos relativos: net.v e npu.v leem os .hex por esses caminhos
+        fontes = arquivos_do_projeto(origem)
+        for f in fontes + [rel(h) for h in sorted(origem.glob("**/*.hex"))]:
+            (pasta / f).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(origem / f, pasta / f)
     topo, lista = portas(principal.read_text(encoding="utf-8"))
     assert ("clk", False) in lista, "o topo não tem a porta clk"
     qsf = ['set_global_assignment -name FAMILY "Cyclone V"',

@@ -11,7 +11,6 @@
 //              cycle and checks the outputs, which leave in groups of NM.
 //              To skip dumping the waveform: vvp ... +nowave
 // ======================================================================== //
-`include "@DIR@/net.v"
 
 module net_tb;
 
@@ -53,8 +52,8 @@ module net_tb;
             $dumpfile("net_tb.fst");
             $dumpvars(0, net_tb);
         end
-        $readmemh("@DIR@/net_x.hex", vx);
-        $readmemh("@DIR@/net_y.hex", vy);
+        $readmemh("net_x.hex", vx);
+        $readmemh("net_y.hex", vy);
         repeat (3) @(negedge clk);
         rst = 0;
         repeat (2) @(negedge clk);

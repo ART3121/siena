@@ -23,7 +23,7 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "tools"))
 from gera_sapho import gera  # noqa: E402
 
-from caminhos import RAIZ, HARDWARE, PROJETO, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, prepara_build, pasta_gerada  # noqa: E402,F401
+from caminhos import RAIZ, HARDWARE, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, aurora, pasta_gerada, fecha_projeto, arquivos_do_projeto  # noqa: E402,F401
 SAIDA = MEDIDAS / "sapho.md"
 GUARDADO = MEDIDAS / "sapho.json"
 
@@ -36,24 +36,18 @@ SAPHOS = [
 ]
 
 
-def aurora(*args):
-    r = subprocess.run(["aurora"] + list(args), cwd=PROJETO, capture_output=True, text=True)
-    return r.stdout + r.stderr
-
-
 def simula(destino):
-    tb = rel(destino / "sapho_tb.v")
-    texto = aurora("sim", tb, "--fast", "--timeout", "1800")
-    # a AURORA põe no projeto todo testbench que simula: este sai de novo
-    aurora("remove", tb)
+    r = subprocess.run(["aurora", "sim", "sapho_tb.v", "--fast", "--timeout", "1800"], cwd=destino,
+                       capture_output=True, text=True, encoding="utf-8", errors="replace")
+    texto = r.stdout + r.stderr
     m = re.search(r"sapho_tb: PASSED, (\d+) samples, latency of (\d+) to (\d+) cycles, one sample every (\d+) to (\d+) cycles; "
                   r"(\d+) corner vectors, latency of (\d+) to (\d+) cycles", texto)
     return m, texto[-1500:]
 
 
-def tamanho(nome):
+def tamanho(destino, nome):
     """instruções e palavras de dados do programa, de app_log.txt"""
-    log = (PROJETO / nome / nome / "app_log.txt").read_text()
+    log = (destino / nome / nome / "app_log.txt").read_text()
     return [int(re.search(r"^%s (\d+)" % k, log, re.M).group(1)) for k in ("n_ins", "n_dat")]
 
 
@@ -77,7 +71,7 @@ def main():
             linhas.append("| %s | %s | %d | ? | ? | ? | ? | ? | ? | FALHOU |" % (g["nome"], forma, bits))
             continue
         jatos, lmin, lmax, pmin, pmax, cantos, cmin, cmax = m.groups()
-        ins, dat = tamanho(g["nome"])
+        ins, dat = tamanho(g["destino"], g["nome"])
         guardado[g["nome"]] = {"rede": rede, "forma": forma, "bits": bits, "instrucoes": ins, "dados": dat,
                                "latencia": int(lmax), "intervalo": int(pmax), "jatos": int(jatos)}
         linhas.append("| %s | %s | %d | %d | %d | %s | %s | %.1f | %s | 0 |" % (
@@ -85,7 +79,7 @@ def main():
             int(lmax) / g["produtos"], faixa(cmin, cmax)))
         print("%-22s %5d instruções, latência %s, um jato a cada %s, cantos %s: passou (%s jatos e %s cantos)"
               % (g["nome"], ins, faixa(lmin, lmax), faixa(pmin, pmax), faixa(cmin, cmax), jatos, cantos), flush=True)
-        aurora("proc", "set", g["nome"], "--clocks", str(2 * int(pmax) + 100))
+        aurora(g["destino"], "proc", "set", g["nome"], "--clocks", str(2 * int(pmax) + 100))
     SAIDA.parent.mkdir(exist_ok=True)
     texto = ["# A rede em C± no SAPHO", "",
              "Escrito por experiments/demo_sapho.py. Cada processador roda a rede inteira em C±, compilado pelo",

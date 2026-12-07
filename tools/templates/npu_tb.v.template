@@ -18,11 +18,10 @@
 //              format is documented there), which also writes the NPU
 //              (npu.v) and its widths (npu_param.vh).
 // ======================================================================== //
-`include "@DIR@/npu.v"
 
 module npu_tb;
 
-`include "@DIR@/npu_param.vh"
+`include "npu_param.vh"
 
     reg                  clk      = 0;
     reg                  rst      = 1;
@@ -80,7 +79,7 @@ module npu_tb;
             $dumpfile("npu_tb.fst");
             $dumpvars(0, npu_tb);
         end
-        $readmemh("@DIR@/npu_script.hex", script);
+        $readmemh("npu_script.hex", script);
 
         for (n = 0; n < NREG; n = n + 1) begin
             {op, addr, data} = script[n];

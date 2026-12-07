@@ -5,7 +5,9 @@ Uso, da raiz do projeto:
     python3 tools/compila_npu.py [--jatos N] [--mult NM] [--esparsa] [PASTA ...]
 
 Sem pastas, as duas primeiras redes da demonstração. Cada PASTA tem um
-rede_fixa.json (de quantiza_rede.py). Escreve em build/npu_REDES_mNM/:
+rede_fixa.json (de quantiza_rede.py). Escreve em build/npu_REDES_mNM/, um
+projeto da AURORA só desta NPU (npu_REDES_mNM.spf), com uma cópia em modules/
+dos módulos de hardware/modules/ que ela usa:
 
   npu.v            o topo da NPU, só com os blocos que as redes usam
                    (escreve_npu.py), feito dos módulos de hardware/modules/
@@ -17,7 +19,7 @@ rede_fixa.json (de quantiza_rede.py). Escreve em build/npu_REDES_mNM/:
                    as entradas e as saídas esperadas
   npu_tb.v         o testbench (tools/templates/npu_tb.v.template)
 
-e confere com, em build/:  aurora sim npu_REDES_mNM/npu_tb.v
+e confere com, em build/npu_REDES_mNM/:  aurora sim
 
 O que o compilador decide olhando as redes:
   XB, WB, AB       a maior largura de ativação e de peso, e o acumulador que
@@ -82,6 +84,7 @@ Um registro do roteiro tem 72 bits: operação [71:68], endereço [67:44],
 dado [43:0] (complemento de dois).
 """
 import argparse
+import hashlib
 import json
 import math
 import pathlib
@@ -90,7 +93,7 @@ import sys
 from densa import ativacoes_lidas, camada
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from caminhos import RAIZ, HARDWARE, PROJETO, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, prepara_build, pasta_gerada  # noqa: E402,F401
+from caminhos import RAIZ, HARDWARE, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, aurora, pasta_gerada, fecha_projeto, arquivos_do_projeto  # noqa: E402,F401
 import escreve_npu  # noqa: E402
 PADRAO = [REDES / "jet_tagger", REDES / "jet_mlp_b"]
 
@@ -219,8 +222,15 @@ def comandos(camadas, npu):
 
 
 def nome_npu(pastas, mult, esparsa):
-    """a pasta de uma NPU em build/: as redes, os MACs e se pula pesos nulos"""
-    return "npu_%s_m%d%s" % ("_".join(pathlib.Path(p).name for p in pastas), mult, "_esparsa" if esparsa else "")
+    """a pasta de uma NPU em build/: as redes, os MACs e se pula pesos nulos. A AURORA aceita nomes
+    de até 64 caracteres; passando disso, as redes viram a contagem e seis dígitos do hash dos nomes
+    (a lista inteira fica no cabeçalho de npu_param.vh)"""
+    redes = [pathlib.Path(p).name for p in pastas]
+    fim = "_m%d%s" % (mult, "_esparsa" if esparsa else "")
+    nome = "npu_%s%s" % ("_".join(redes), fim)
+    if len(nome) > 64:
+        nome = "npu_%dredes_%s%s" % (len(redes), hashlib.sha1(" ".join(redes).encode()).hexdigest()[:6], fim)
+    return nome
 
 
 def compila(pastas, jatos=None, mult=1, esparsa=False):
@@ -276,8 +286,9 @@ def compila(pastas, jatos=None, mult=1, esparsa=False):
         "// written by tools/compila_npu.py for: %s\n" % ", ".join(p.name for p in pastas)
         + "".join("localparam %-12s = %d;\n" % (n, npu[n]) for n in NOMES)
         + "localparam %-12s = %d;\n" % ("NREG", len(roteiro)), encoding="utf-8")
-    tb = (MODELOS / "npu_tb.v.template").read_text(encoding="utf-8").replace("@DIR@", rel(destino))
+    tb = (MODELOS / "npu_tb.v.template").read_text(encoding="utf-8").replace("@DIR@", destino.name)
     (destino / "npu_tb.v").write_text(tb, encoding="utf-8")
+    fecha_projeto(destino, ["npu.v"], "npu", "npu_tb.v")
     return npu, resumo, destino
 
 
@@ -303,7 +314,7 @@ def main():
               "%d diferentes da rede de larguras próprias"
               % (r["nome"], r["forma"], r["pesos"], r["produtos"], r["nao_nulos"], r["vieses"], r["jatos"],
                  r["diferentes_da_rede_propria"]))
-    print("confere com, em build/:  aurora sim %s/npu_tb.v" % rel(destino))
+    print("confere com, em %s/:  aurora sim" % mostra(destino))
 
 
 if __name__ == "__main__":

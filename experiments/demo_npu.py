@@ -5,11 +5,12 @@ Uso, da raiz do projeto:
     python3 experiments/demo_npu.py [--jatos N]
 
 Para cada conjunto abaixo: compila_npu dimensiona a NPU e escreve o topo dela,
-o roteiro e o testbench em build/, `aurora sim` roda o testbench, e o resultado
-(parâmetros gerados, blocos presentes, ciclos por jato, erros) vai para
-results/npu_conjuntos.md. Os módulos são os mesmos em todos; o topo de cada NPU
-só tem os blocos que as redes dela usam. Depois dos conjuntos
-com um MAC vêm alguns com mais MACs e com o bloco que pula os pesos nulos.
+o roteiro e o testbench em build/npu_.../, um projeto da AURORA só dela;
+`aurora sim` roda o testbench ali, e o resultado (parâmetros gerados, blocos
+presentes, ciclos por jato, erros) vai para results/npu_conjuntos.md. Os
+módulos são os mesmos em todos; o topo de cada NPU só tem os blocos que as
+redes dela usam. Depois dos conjuntos com um MAC vêm alguns com mais MACs e
+com o bloco que pula os pesos nulos.
 """
 import argparse
 import pathlib
@@ -20,7 +21,7 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "tools"))
 from compila_npu import compila
 
-from caminhos import RAIZ, HARDWARE, PROJETO, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, prepara_build, pasta_gerada  # noqa: E402,F401
+from caminhos import RAIZ, HARDWARE, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, aurora, pasta_gerada, fecha_projeto, arquivos_do_projeto  # noqa: E402,F401
 SAIDA = MEDIDAS / "npu_conjuntos.md"
 
 CONJUNTOS = [
@@ -55,11 +56,8 @@ PEDIDOS = [(nome, redes, 1, False) for nome, redes in CONJUNTOS] + [
 
 
 def simula(destino):
-    tb = rel(destino / "npu_tb.v")
-    r = subprocess.run(["aurora", "sim", tb, "--timeout", "900"],
-                       cwd=PROJETO, capture_output=True, text=True, encoding="utf-8", errors="replace")
-    # a AURORA põe no projeto todo testbench que simula: este sai de novo
-    subprocess.run(["aurora", "remove", tb], cwd=PROJETO, capture_output=True, text=True)
+    r = subprocess.run(["aurora", "sim", "npu_tb.v", "--timeout", "900"],
+                       cwd=destino, capture_output=True, text=True, encoding="utf-8", errors="replace")
     texto = r.stdout + r.stderr
     redes = [tuple(int(v) for v in m) for m in re.findall(
         r"network \d+: (\d+) words loaded, (\d+) samples, (\d+) cycles per sample, (\d+) errors", texto)]

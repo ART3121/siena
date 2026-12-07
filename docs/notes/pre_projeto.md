@@ -8,7 +8,7 @@
 > Relatório do pré-projeto, como estava no README até 2026-12-07. Os números
 > continuam valendo; os caminhos são os de antes da reorganização:
 > `modelo/` virou `tools/` e `experiments/`, `gerado/` virou `build/` (um
-> projeto AURORA à parte), `redes/` virou `networks/`, `medidas/` virou
+> projeto AURORA por circuito), `redes/` virou `networks/`, `medidas/` virou
 > `results/`, `rtl/` virou `hardware/modules/` (por nível: `core`, `mem`,
 > `sys`) e `tb/` virou `hardware/tb/`, os moldes `*.modelo` viraram
 > `tools/templates/*.template`, e no Verilog os nomes passaram para o inglês

@@ -34,7 +34,7 @@ SIENA's own hardware and what SIENA generates never share a folder.
 | `hardware/modules/mem/` | `rom`, `ram`, and the NPU activation memory |
 | `hardware/modules/sys/` | blocks that only connect units: `dense` (one layer) and `link_sapho` (the SAPHO link to a network) |
 | `hardware/tb/` | testbenches of the modules; `vectors/` is written by `tools/gera_vetores.py` |
-| `build/` | **what SIENA generates** (not in git): one folder per circuit, the SAPHO processors, Quartus projects. It is an AURORA project of its own (`build.spf`), created by the tools, that takes the modules from `hardware/modules/` |
+| `build/` | **what SIENA generates** (not in git): one folder per circuit, and each folder is an AURORA project of its own (`build/<circuit>/<circuit>.spf`) with a copy, in `modules/`, of the modules of `hardware/modules/` it uses. A folder can be sent alone: it simulates and synthesizes without the repository |
 | `tools/` | the generator: reference model, quantization, NPU compiler and NPU writer, circuit generators, synthesis; `templates/` holds the testbenches it fills |
 | `experiments/` | demos that sweep the generator and write `results/`, training and analysis scripts |
 | `networks/` | one folder per network: `rede.json` (float) and `rede_fixa.json` (fixed point, with test samples) |
@@ -45,7 +45,8 @@ There is no fixed NPU in `hardware/`. The NPU is assembled by the compiler:
 `tools/compila_npu.py` picks the blocks the networks use (conv1D window,
 padding, per-position bias, variable shift, ReLU, sparse form) and
 `tools/escreve_npu.py` writes a top, `build/<npu>/npu.v`, that instantiates
-only those, from `hardware/modules/`.
+only those, from `hardware/modules/`. The folder of each NPU copies only the
+modules that top uses.
 
 ## Requirements
 
@@ -66,18 +67,18 @@ aurora sim tb/dense_tb.v                 # also tb/mac_tb.v, tb/link_sapho_tb.v
 aurora check --lint
 ```
 
-The generator, from the repository root. Each generator prints the
-`aurora sim` line that checks its output; run that line from `build/`.
+The generator, from the repository root. Each generator prints the folder
+it wrote; `aurora sim` inside that folder checks it.
 
 ```sh
 python3 tools/compila_npu.py                                    # an NPU for jet_tagger and jet_mlp_b
-(cd build && aurora sim npu_jet_tagger_jet_mlp_b_m1/npu_tb.v)   # both networks on the same NPU
+(cd build/npu_jet_tagger_jet_mlp_b_m1 && aurora sim)            # both networks on the same NPU
 
 python3 tools/gera_dedicado.py networks/jet_tagger --mult 133   # dedicated, 133 multipliers
-(cd build && aurora sim jet_tagger_m133/net_tb.v)
+(cd build/jet_tagger_m133 && aurora sim)
 
 python3 tools/gera_sapho_npu.py networks/jet_tagger --mult 16   # SAPHO with a 16-MAC NPU on the link
-(cd build && aurora sim sapho_jet_tagger_link_m16/sapho_npu_tb.v --fast)
+(cd build/sapho_jet_tagger_link_m16 && aurora sim --fast)
 
 python3 experiments/demo_npu.py          # sweeps; each writes its table to results/
 python3 experiments/demo_dedicado.py
