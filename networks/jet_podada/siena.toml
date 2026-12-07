@@ -1,0 +1,16 @@
+# SIENA configuration of network jet_podada.  Run:  siena run networks/jet_podada
+# The network in fixed point is rede_fixa.json, in this folder.
+
+# name = "jet_podada"           # the output folder and AURORA project name (this is the default)
+
+[target]
+mode = "dedicated"              # dedicated | family | sapho | sapho_npu
+multipliers = 1                 # multipliers of the whole circuit (the knob)
+form = "serial"                 # auto (the lower latency) | layers | serial
+skip_zeros = true               # serial form with 1 multiplier: skip the zero weights
+
+[test]
+# samples = 30                  # test vectors; default: all of rede_fixa.json
+
+# [output]
+# dir = "../../build/jet_podada"  # relative to this file; default: build/jet_podada in the current folder

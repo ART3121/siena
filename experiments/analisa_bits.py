@@ -11,7 +11,7 @@ A. Grade: FW bits de fração em todos os pesos, FA em todas as ativações.
 B. Busca camada por camada: a partir de 12 bits em tudo, sai um bit por vez
    de onde o custo mais cai, enquanto a acurácia ficar dentro da tolerância.
    A saída da última camada não entra no custo, então fica onde começou.
-C. A configuração achada conferida contra tools/densa.py, bit a bit.
+C. A configuração achada conferida contra siena/reference.py, bit a bit.
 
 A aritmética de uma camada, com FE bits de fração na entrada, FW nos pesos e
 FS na saída: o acumulador tem FE + FW bits de fração, o viés está nessa
@@ -22,10 +22,10 @@ import sys
 
 import numpy as np
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "tools"))
-from caminhos import RAIZ, HARDWARE, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, aurora, pasta_gerada, fecha_projeto, arquivos_do_projeto  # noqa: E402,F401
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))      # the siena package
+from siena.paths import RAIZ, HARDWARE, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, aurora, pasta_gerada, fecha_projeto, arquivos_do_projeto  # noqa: E402,F401
 from analisa_dados import bits_inteiros, carrega, janelas, passa_float, satura  # noqa: E402
-from densa import densa  # noqa: E402
+from siena.reference import densa  # noqa: E402
 
 BUSCA = 20_000        # jatos usados na busca
 VALIDA = 100_000      # jatos usados para conferir o resultado (outros, se houver)
@@ -155,7 +155,7 @@ def main():
             a = densa(a, [[int(v) for v in linha] for linha in Wq[l]], [int(v) for v in bq[l]],
                       fa[l] + fw[l] - fa[l + 1], c["ativacao"] == "relu", 56, ia[l + 1] + fa[l + 1])
         diferentes += a != [int(v) for v in y[k]]
-    print("\nC. numpy contra tools/densa.py na última configuração: %d de %d jatos diferentes"
+    print("\nC. numpy contra siena/reference.py na última configuração: %d de %d jatos diferentes"
           % (diferentes, CONFERE))
 
 

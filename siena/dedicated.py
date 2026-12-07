@@ -2,7 +2,7 @@
 
 Uso, da raiz do projeto:
 
-    python3 tools/gera_dedicado.py PASTA [--mult M] [--forma camadas|serie] [--esparsa] [--jatos N]
+    python3 siena/dedicated.py PASTA [--mult M] [--forma camadas|serie] [--esparsa] [--jatos N]
 
 PASTA tem um rede_fixa.json (de quantiza_rede.py). M é o botão: quantos
 multiplicadores o circuito inteiro pode ter. O gerador tem duas formas:
@@ -52,17 +52,14 @@ da rede: cada camada em um ciclo.
 Os caminhos dos .hex dentro de net.v são relativos à pasta do circuito, de
 onde a simulação e a síntese rodam.
 """
-import argparse
 import json
 import pathlib
-import sys
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-import compila_npu  # noqa: E402
-import escreve_npu  # noqa: E402
-from densa import camada as passa_camada  # noqa: E402
+from . import npu_compiler as compila_npu
+from . import npu_writer as escreve_npu
+from .reference import camada as passa_camada
 
-from caminhos import RAIZ, HARDWARE, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, aurora, pasta_gerada, fecha_projeto, arquivos_do_projeto  # noqa: E402,F401
+from .paths import RAIZ, HARDWARE, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, aurora, pasta_gerada, pasta_saida, fecha_projeto, SienaError, arquivos_do_projeto  # noqa: E402,F401
 
 
 def teto(a, b):
@@ -92,7 +89,8 @@ def opcoes(c):
 
 def planeja(camadas, mult):
     """a forma (MACs, produtos por ciclo) de cada camada, com `mult` multiplicadores no total"""
-    assert mult >= len(camadas), "o mínimo é um multiplicador por camada: %d" % len(camadas)
+    if mult < len(camadas):
+        raise SienaError("the layers form needs at least one multiplier per layer: %d" % len(camadas))
     fronteiras = [opcoes(c) for c in camadas]
     onde = [0] * len(camadas)
     while True:
@@ -141,18 +139,20 @@ def memorias(c, nm, npc=1):
     return hexa(palavras, nm * npc * wb), hexa(grupos_vies, nm * ab)
 
 
-def gera(pasta, mult=None, jatos=None):
+def gera(pasta, mult=None, jatos=None, saida=None):
     """escreve o circuito e o testbench; devolve a pasta escrita e o plano"""
     pasta = pathlib.Path(pasta)
     rede = json.load(open(pasta / "rede_fixa.json", encoding="utf-8"))
     camadas = rede["camadas"]
-    assert all(c.get("posicoes", 1) == 1 for c in camadas), "o gerador só faz camada densa"
+    if any(c.get("posicoes", 1) > 1 for c in camadas):
+        raise SienaError("%s has conv1D layers: the layers form takes dense layers only; use the serial form"
+                         % pasta.name)
     for a, b in zip(camadas, camadas[1:]):
         assert a["saidas"] == b["entradas"] and a["bits_saida"] == b["bits_entrada"]
     mult = mult or len(camadas)
     plano = planeja(camadas, mult)
     nome = pasta.name
-    destino = pasta_gerada("%s_m%d" % (nome, mult))
+    destino = pasta_saida(saida, "%s_m%d" % (nome, mult))
 
     # o circuito
     entradas_v = camadas[0]["entradas"] * camadas[0]["bits_entrada"]
@@ -160,7 +160,7 @@ def gera(pasta, mult=None, jatos=None):
     v = ["`timescale 1ns / 1ps",
          "// " + "=" * 72 + " //",
          "// Module Name: net_%s" % nome,
-         "// Description: Written by tools/gera_dedicado.py: do not edit.",
+         "// Description: Written by siena/dedicated.py: do not edit.",
          "//              Network %s, %s." % (nome, " -> ".join([str(camadas[0]["entradas"])] + [str(c["saidas"]) for c in camadas])),
          "//              Knob: %d multipliers asked, %d used, %s per layer."
          % (mult, sum(nm * npc for nm, npc in plano), descreve(plano)),
@@ -268,7 +268,7 @@ def escolhe_forma(camadas, mult):
     return ("serie" if serie <= em_camadas else "camadas"), serie, em_camadas
 
 
-def gera_serie(pasta, mult=1, jatos=None, esparsa=False, dentro=None):
+def gera_serie(pasta, mult=1, jatos=None, esparsa=False, dentro=None, saida=None):
     """escreve o circuito em série e o testbench; devolve a pasta, os parâmetros e os ciclos previstos.
     Com `dentro`, uma pasta dentro do projeto de outro circuito, escreve só a rede (net.v, npu.v e as
     memórias) ali, sem testbench e sem projeto próprio"""
@@ -282,7 +282,7 @@ def gera_serie(pasta, mult=1, jatos=None, esparsa=False, dentro=None):
         destino = pathlib.Path(dentro)
         destino.mkdir(parents=True, exist_ok=True)
     else:
-        destino = pasta_gerada("%s_serie_m%d%s" % (nome, nm, "_esparsa" if esparsa else ""))
+        destino = pasta_saida(saida, "%s_serie_m%d%s" % (nome, nm, "_esparsa" if esparsa else ""))
     kb = npu["AMAX"].bit_length() - 1
     pw = npu["WB"] + kb + 1 if esparsa else npu["WB"]
 
@@ -304,7 +304,7 @@ def gera_serie(pasta, mult=1, jatos=None, esparsa=False, dentro=None):
     v = ["`timescale 1ns / 1ps",
          "// " + "=" * 72 + " //",
          "// Module Name: net_%s" % nome,
-         "// Description: Written by tools/gera_dedicado.py: do not edit.",
+         "// Description: Written by siena/dedicated.py: do not edit.",
          "//              Network %s in series: the layers one after the other on the same" % nome,
          "//              hardware, with the network fixed in memory. %d MACs%s." % (nm, ", skipping zero weights" if esparsa else ""),
          "//              Latency: %d cycles from the first input to done." % previsto,
@@ -359,39 +359,3 @@ def gera_serie(pasta, mult=1, jatos=None, esparsa=False, dentro=None):
     (destino / "net_tb.v").write_text(modelo_tb, encoding="utf-8")
     fecha_projeto(destino, ["npu.v", "net.v"], "net_" + nome, "net_tb.v")
     return destino, npu, previsto
-
-
-def main():
-    args = argparse.ArgumentParser(description="gera o circuito dedicado de uma rede")
-    args.add_argument("pasta")
-    args.add_argument("--mult", type=int, default=1, help="multiplicadores do circuito inteiro (padrão: 1)")
-    args.add_argument("--forma", choices=["camadas", "serie"], help="padrão: serie se M for menor que o número de camadas")
-    args.add_argument("--esparsa", action="store_true", help="na forma serie, pula os pesos nulos")
-    args.add_argument("--jatos", type=int, help="jatos de teste (padrão: todos)")
-    a = args.parse_args()
-    camadas = json.load(open(pathlib.Path(a.pasta) / "rede_fixa.json", encoding="utf-8"))["camadas"]
-    forma, serie, em_camadas = escolhe_forma(camadas, a.mult)
-    if a.forma or a.esparsa:
-        forma = a.forma or "serie"
-    else:
-        print("latência prevista com %d multiplicadores: %d ciclos em série, %s em camadas; fica a %s"
-              % (a.mult, serie, "%d" % em_camadas if em_camadas else "não há", "série" if forma == "serie" else "em camadas"))
-    if forma == "serie":
-        destino, npu, previsto = gera_serie(a.pasta, a.mult, a.jatos, a.esparsa)
-        print("escrito %s" % mostra(destino))
-        print("  em série, %d MACs%s, latência prevista de %d ciclos"
-              % (npu["NM"], ", pulando os pesos nulos" if a.esparsa else "", previsto))
-        print("  para conferir, em %s/: aurora sim" % mostra(destino))
-        return
-    destino, plano, camadas = gera(a.pasta, a.mult, a.jatos)
-    print("escrito %s" % mostra(destino))
-    for c, (nm, npc) in zip(camadas, plano):
-        print("  %-12s %4d -> %-4d %3d MACs de %3d produtos por ciclo, %5d multiplicadores, %5d ciclos"
-              % (c["nome"], c["entradas"], c["saidas"], nm, npc, nm * npc, ciclos(c, (nm, npc))))
-    print("  %d multiplicadores, latência prevista de %d ciclos"
-          % (sum(nm * npc for nm, npc in plano), sum(ciclos(c, f) for c, f in zip(camadas, plano))))
-    print("  para conferir, em %s/: aurora sim" % mostra(destino))
-
-
-if __name__ == "__main__":
-    main()

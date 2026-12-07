@@ -2,10 +2,10 @@
 
 Uso, da raiz do projeto:
 
-    python3 tools/gera_sapho.py PASTA [--forma laco|dirac] [--bits B] [--jatos N]
+    python3 siena/sapho.py PASTA [--forma laco|dirac] [--bits B] [--jatos N]
 
 PASTA tem um rede_fixa.json (de quantiza_rede.py), só com camadas densas. O
-programa faz a mesma conta do modelo de referência (tools/densa.py) com o
+programa faz a mesma conta do modelo de referência (siena/reference.py) com o
 int do SAPHO: soma dos produtos, viés, deslocamento aritmético (>>>), ReLU
 (pset) e saturação. Há duas formas de escrever a soma dos produtos:
 
@@ -43,15 +43,12 @@ palavra: cabendo o resultado final, as voltas no meio da soma não mudam nada.
 A sintaxe é a do YANC 9.1, o do bundle da AURORA 1.1.0: vetor inicializado
 só por arquivo, sem += e sem lista entre chaves.
 """
-import argparse
 import json
 import pathlib
-import sys
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from densa import camada as passa_camada  # noqa: E402
+from .reference import camada as passa_camada
 
-from caminhos import RAIZ, HARDWARE, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, aurora, pasta_gerada, fecha_projeto, arquivos_do_projeto  # noqa: E402,F401
+from .paths import RAIZ, HARDWARE, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, aurora, pasta_gerada, pasta_saida, fecha_projeto, SienaError, arquivos_do_projeto  # noqa: E402,F401
 FORMAS = ("laco", "dirac")
 
 
@@ -84,7 +81,7 @@ def fonte(rede, nome, forma, bits):
     """o programa em C±"""
     camadas = rede["camadas"]
     ultima = len(camadas)
-    f = ["// Escrito por tools/gera_sapho.py: não editar.",
+    f = ["// Escrito por siena/sapho.py: não editar.",
          "// A rede %s, de %s, em C±, na forma %s." % (nome, rede.get("origem", "rede_fixa.json"), forma),
          "// Lê as %d entradas de um jato na porta 0 e escreve as %d saídas na porta 0."
          % (camadas[0]["entradas"], camadas[-1]["saidas"]),
@@ -149,21 +146,21 @@ def hexa(valores, bits):
     return "".join("%0*x\n" % ((bits + 3) // 4, v & ((1 << bits) - 1)) for v in valores)
 
 
-def gera(pasta, forma="laco", bits=32, jatos=None):
+def gera(pasta, forma="laco", bits=32, jatos=None, saida=None):
     """escreve o processador e o testbench; devolve o que foi escrito e o que os vetores exercitam"""
     pasta = pathlib.Path(pasta)
     rede = json.load(open(pasta / "rede_fixa.json"))
     camadas = rede["camadas"]
     if any("posicoes" in c for c in camadas):
-        sys.exit("gera_sapho.py: %s tem conv1D, e este gerador só faz camadas densas" % pasta.name)
+        raise SienaError("%s has conv1D layers: the sapho mode takes dense layers only" % pasta.name)
     precisa = bits_necessarios(camadas)
     if precisa > bits:
-        sys.exit("gera_sapho.py: as somas de %s pedem %d bits e a palavra tem %d" % (pasta.name, precisa, bits))
+        raise SienaError("the sums of %s need %d bits and the processor word has %d" % (pasta.name, precisa, bits))
     if not 2 <= bits <= 32:
-        sys.exit("gera_sapho.py: o SAPHO tem palavra de 2 a 32 bits")
+        raise SienaError("the SAPHO word goes from 2 to 32 bits, not %d" % bits)
 
     nome = "%s_%s%s" % (pasta.name, forma, "" if bits == 32 else "_b%d" % bits)
-    destino = pasta_gerada("sapho_" + nome)
+    destino = pasta_saida(saida, "sapho_" + nome)
     proc = destino / nome
     if not (proc / (nome + ".cmm")).exists():
         aurora(destino, "proc", "add", nome)
@@ -197,21 +194,3 @@ def gera(pasta, forma="laco", bits=32, jatos=None):
     fecha_projeto(destino, tb="sapho_tb.v")
     return {"nome": nome, "destino": destino, "bits": precisa, "produtos": produtos,
             "jatos": len(vetores), "cantos": len(extremos), "saturou": saturou}
-
-
-def main():
-    args = argparse.ArgumentParser(description="a rede em C±, para um processador SAPHO")
-    args.add_argument("pasta", nargs="?", default=str(REDES / "jet_tagger"))
-    args.add_argument("--forma", choices=FORMAS, default="laco")
-    args.add_argument("--bits", type=int, default=32, help="a palavra do processador (#NUBITS)")
-    args.add_argument("--jatos", type=int, help="jatos de teste (sem isto, todos)")
-    a = args.parse_args()
-    g = gera(a.pasta, a.forma, a.bits, a.jatos)
-    print("processador %s, palavra de %d bits (as somas pedem %d)" % (g["nome"], a.bits, g["bits"]))
-    print("%d jatos de teste, com %d ativações saturadas; %d vetores de canto, com %d"
-          % (g["jatos"], g["saturou"][0], g["cantos"], g["saturou"][1]))
-    print("confere com, em %s/:  aurora sim" % mostra(g["destino"]))
-
-
-if __name__ == "__main__":
-    main()

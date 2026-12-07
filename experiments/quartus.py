@@ -2,7 +2,7 @@
 
 Uso, da raiz do projeto:
 
-    python3 tools/quartus.py [--periodo NS] [--dispositivo PEÇA] [PASTA ...]
+    python3 experiments/quartus.py [--periodo NS] [--dispositivo PEÇA] [PASTA ...]
 
 PASTA é o nome de uma pasta de build/ (padrão: as cinco da CNN de referência
 em série). Cada circuito passa por quartus_map, quartus_fit e quartus_sta, e o
@@ -44,8 +44,8 @@ import subprocess
 import sys
 import time
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from caminhos import RAIZ, HARDWARE, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, aurora, pasta_gerada, fecha_projeto, arquivos_do_projeto  # noqa: E402,F401
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))      # the siena package
+from siena.paths import RAIZ, HARDWARE, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, aurora, pasta_gerada, fecha_projeto, arquivos_do_projeto  # noqa: E402,F401
 TRABALHO = QUARTUS
 SAIDA = MEDIDAS / "quartus.md"
 GUARDADO = MEDIDAS / "quartus.json"
@@ -194,7 +194,7 @@ def latencia(nome):
 
 def escreve(guardado):
     texto = ["# Área e frequência no Quartus", "",
-             "Escrito por tools/quartus.py: quartus_map, quartus_fit e quartus_sta, com o topo sozinho e as",
+             "Escrito por experiments/quartus.py: quartus_map, quartus_fit e quartus_sta, com o topo sozinho e as",
              "portas em pinos virtuais. Fmax é a menor entre os modelos lentos, com uma semente e o relógio",
              "restrito ao período da coluna; o tempo por inferência é a latência dividida por essa Fmax.", "",
              "| circuito | dispositivo | período pedido (ns) | latência (ciclos) | ALMs | registros | DSPs | M10K | bits de memória | Fmax (MHz) | tempo por inferência (µs) |",

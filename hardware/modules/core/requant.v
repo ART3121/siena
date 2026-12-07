@@ -5,7 +5,7 @@
 // Date:        2026-12-07
 //
 // Description: Post-processing of one accumulator, the arithmetic of
-//              tools/densa.py:
+//              siena/reference.py:
 //                y = sat(relu((acc + bias) >>> shift))
 //              relu_en = 1 turns negative values into zero; sat clamps to
 //              the YB-bit signed range. A constant shift or relu_en (a layer

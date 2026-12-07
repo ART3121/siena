@@ -2,7 +2,7 @@
 
 Uso, da raiz do projeto:
 
-    python3 tools/compila_npu.py [--jatos N] [--mult NM] [--esparsa] [PASTA ...]
+    python3 siena/npu_compiler.py [--jatos N] [--mult NM] [--esparsa] [PASTA ...]
 
 Sem pastas, as duas primeiras redes da demonstração. Cada PASTA tem um
 rede_fixa.json (de quantiza_rede.py). Escreve em build/npu_REDES_mNM/, um
@@ -17,7 +17,7 @@ dos módulos de hardware/modules/ que ela usa:
                    rede, a carga (comandos, pesos, vieses) e, para cada jato
                    de teste (os N primeiros de cada rede; sem --jatos, todos),
                    as entradas e as saídas esperadas
-  npu_tb.v         o testbench (tools/templates/npu_tb.v.template)
+  npu_tb.v         o testbench (siena/templates/npu_tb.v.template)
 
 e confere com, em build/npu_REDES_mNM/:  aurora sim
 
@@ -83,18 +83,15 @@ deixa de ser o da primeira camada.
 Um registro do roteiro tem 72 bits: operação [71:68], endereço [67:44],
 dado [43:0] (complemento de dois).
 """
-import argparse
 import hashlib
 import json
 import math
 import pathlib
-import sys
 
-from densa import ativacoes_lidas, camada
+from .reference import ativacoes_lidas, camada
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from caminhos import RAIZ, HARDWARE, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, aurora, pasta_gerada, fecha_projeto, arquivos_do_projeto  # noqa: E402,F401
-import escreve_npu  # noqa: E402
+from .paths import RAIZ, HARDWARE, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, aurora, pasta_gerada, pasta_saida, fecha_projeto, SienaError, arquivos_do_projeto  # noqa: E402,F401
+from . import npu_writer as escreve_npu
 PADRAO = [REDES / "jet_tagger", REDES / "jet_mlp_b"]
 
 SB = 6     # bits do campo de deslocamento
@@ -171,14 +168,16 @@ def dimensiona(redes, mult=1, esparsa=False):
     npu["HAS_POS_BIAS"] = int(any(c.get("vies_por_posicao") for c in todas))
     npu["NM"] = nm = mult
     npu["SPARSE"] = int(esparsa)
-    assert nm == pot2(nm) or nm == 1, "o número de MACs da NPU tem que ser potência de 2"
-    assert not esparsa or (nm == 1 and not npu["HAS_CONV"]), "--esparsa só com um MAC e sem conv1D"
-    assert all(c["saidas"] % nm == 0 for c in todas if posicoes(c) > 1), \
-        "o número de MACs tem que dividir os filtros de toda conv1D"
+    if nm != 1 and nm != pot2(nm):
+        raise SienaError("the number of NPU MACs must be a power of 2, not %d" % nm)
+    if esparsa and (nm != 1 or npu["HAS_CONV"]):
+        raise SienaError("skip_zeros needs a single MAC and no conv1D layer")
+    if any(c["saidas"] % nm for c in todas if posicoes(c) > 1):
+        raise SienaError("the number of MACs (%d) must divide the filters of every conv1D layer" % nm)
     npu["AMAX"] = max(pot2(max(max(ativacoes_entrada(c), posicoes(c) * c["saidas"]) for c in todas)), 2 * nm)
     kb = int(math.log2(npu["AMAX"]))
-    assert all(ativacoes_entrada(c) + 2 * c.get("preenche", 0) <= 2 * npu["AMAX"] for c in todas), (
-        "preenchimento grande demais para o índice da janela")
+    if any(ativacoes_entrada(c) + 2 * c.get("preenche", 0) > 2 * npu["AMAX"] for c in todas):
+        raise SienaError("the conv1D padding is too large for the window index")
     npu["AB"] = npu["XB"] + npu["WB"] + kb + 1
     programas = [programa(r["camadas"], nm, esparsa, kb, npu["WB"]) for r in redes]
     npu["WMAX"] = pot2(max(len(p) // nm for p, _ in programas))
@@ -233,16 +232,17 @@ def nome_npu(pastas, mult, esparsa):
     return nome
 
 
-def compila(pastas, jatos=None, mult=1, esparsa=False):
+def compila(pastas, jatos=None, mult=1, esparsa=False, saida=None):
     """escreve a NPU, o roteiro e o testbench; devolve os parâmetros da NPU, um resumo por rede e a pasta"""
     pastas = [pathlib.Path(p) for p in pastas]
     redes = [json.load(open(p / "rede_fixa.json", encoding="utf-8")) for p in pastas]
     npu, programas = dimensiona(redes, mult, esparsa)
     XB, AB = npu["XB"], npu["AB"]
-    assert AB <= 44, "o acumulador não cabe no campo de dado do roteiro"
-    assert npu["bits_comando"] <= AB, (
-        "o comando (%d bits) não cabe na porta de carga (%d): esta rede só entra fixa, pelo gera_dedicado.py"
-        % (npu["bits_comando"], AB))
+    if AB > 44:
+        raise SienaError("the %d-bit accumulator does not fit the data field of the testbench script" % AB)
+    if npu["bits_comando"] > AB:
+        raise SienaError("the layer command (%d bits) does not fit the %d-bit load port: these networks only "
+                         "fit the dedicated mode" % (npu["bits_comando"], AB))
 
     roteiro, resumo = [], []
     for pasta, rede, (pesos, vies) in zip(pastas, redes, programas):
@@ -279,43 +279,14 @@ def compila(pastas, jatos=None, mult=1, esparsa=False):
         })
     roteiro.append(registro(NOVA_REDE, 1, 0))     # endereço 1: fim do roteiro
 
-    destino = pasta_gerada(nome_npu(pastas, mult, esparsa))
+    destino = pasta_saida(saida, nome_npu(pastas, mult, esparsa))
     (destino / "npu.v").write_text(escreve_npu.npu_v(npu), encoding="utf-8")
     (destino / "npu_script.hex").write_text("\n".join(roteiro) + "\n", encoding="utf-8")
     (destino / "npu_param.vh").write_text(
-        "// written by tools/compila_npu.py for: %s\n" % ", ".join(p.name for p in pastas)
+        "// written by siena/npu_compiler.py for: %s\n" % ", ".join(p.name for p in pastas)
         + "".join("localparam %-12s = %d;\n" % (n, npu[n]) for n in NOMES)
         + "localparam %-12s = %d;\n" % ("NREG", len(roteiro)), encoding="utf-8")
     tb = (MODELOS / "npu_tb.v.template").read_text(encoding="utf-8").replace("@DIR@", destino.name)
     (destino / "npu_tb.v").write_text(tb, encoding="utf-8")
     fecha_projeto(destino, ["npu.v"], "npu", "npu_tb.v")
     return npu, resumo, destino
-
-
-def main():
-    args = argparse.ArgumentParser(description="compila redes para a NPU")
-    args.add_argument("--jatos", type=int, help="jatos de teste por rede (padrão: todos)")
-    args.add_argument("--mult", type=int, default=1, help="MACs em paralelo, potência de 2 (padrão: 1)")
-    args.add_argument("--esparsa", action="store_true", help="pula os pesos nulos")
-    args.add_argument("pastas", nargs="*", default=PADRAO)
-    a = args.parse_args()
-    npu, resumo, destino = compila(a.pastas, a.jatos, a.mult, a.esparsa)
-
-    print("NPU: ativações de %d bits, pesos de %d, acumulador de %d; até %d ativações entre camadas; "
-          "memórias de %d palavras de pesos, %d de vieses, %d comandos de %d bits"
-          % (npu["XB"], npu["WB"], npu["AB"], npu["AMAX"], npu["WMAX"], npu["BMAX"],
-             npu["LMAX"], npu["bits_comando"]))
-    print("     %d MACs; bloco de ReLU: %s; bloco de conv1D: %s; pula pesos nulos: %s; deslocador: %s"
-          % (npu["NM"], "gerado" if npu["HAS_RELU"] else "não gerado",
-             "gerado" if npu["HAS_CONV"] else "não gerado", "sim" if npu["SPARSE"] else "não",
-             "variável" if npu["FIXED_SHIFT"] < 0 else "fixo em %d, sem campo no comando" % npu["FIXED_SHIFT"]))
-    for r in resumo:
-        print("  %-14s %-34s %5d pesos na memória (%d produtos, %d não nulos), %3d vieses; %d jatos, "
-              "%d diferentes da rede de larguras próprias"
-              % (r["nome"], r["forma"], r["pesos"], r["produtos"], r["nao_nulos"], r["vieses"], r["jatos"],
-                 r["diferentes_da_rede_propria"]))
-    print("confere com, em %s/:  aurora sim" % mostra(destino))
-
-
-if __name__ == "__main__":
-    main()

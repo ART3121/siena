@@ -1,4 +1,4 @@
-"""Where everything lives. Every script takes its paths from here.
+"""Where everything lives. Every module takes its paths from here.
 
 There are two kinds of hardware, and they never share a folder:
 
@@ -12,7 +12,7 @@ GERADO      what SIENA generates (build/, not in git): one folder per
             folder can be sent alone and still simulates and synthesizes
 
 MODULOS     every module of hardware/modules/, absolute paths
-MODELOS     the testbench templates the generators fill (tools/templates/)
+MODELOS     the testbench templates the generators fill (siena/templates/)
 VETORES     test vectors of the hand-written testbenches
 REDES       one folder per network
 MEDIDAS     measured numbers and figures (results/)
@@ -27,11 +27,14 @@ import re
 import shutil
 import subprocess
 
-RAIZ = pathlib.Path(__file__).resolve().parent.parent
-HARDWARE = RAIZ / "hardware"
+PACOTE = pathlib.Path(__file__).resolve().parent
+RAIZ = PACOTE.parent
+# an installed copy of the package carries the modules in siena/hardware/; in the repository they
+# are the ones of hardware/
+HARDWARE = PACOTE / "hardware" if (PACOTE / "hardware" / "modules").is_dir() else RAIZ / "hardware"
 TB = HARDWARE / "tb"
 VETORES = TB / "vectors"
-MODELOS = RAIZ / "tools" / "templates"
+MODELOS = PACOTE / "templates"
 GERADO = RAIZ / "build"
 QUARTUS = GERADO / "quartus"
 REDES = RAIZ / "networks"
@@ -43,10 +46,17 @@ MODULOS = [str(p) for p in sorted((HARDWARE / "modules").glob("*/*.v"))]
 INSTANCIA = re.compile(r"^\s*(\w+)\s*(?:#\s*\(|\w+\s*\()", re.M)
 
 
+class SienaError(Exception):
+    """an error the user can fix: the command line shows its message, without a traceback"""
+
+
 def projeto_de(caminho):
-    """the folder of build/ that holds a path: the circuit's AURORA project"""
+    """the circuit's AURORA project that holds a path: the nearest folder NAME with a NAME.spf"""
     p = pathlib.Path(caminho).resolve()
-    return GERADO / p.relative_to(GERADO).parts[0]
+    for d in [p] + list(p.parents):
+        if (d / (d.name + ".spf")).exists():
+            return d
+    raise ValueError("%s is not inside a generated circuit's folder" % p)
 
 
 def rel(caminho):
@@ -56,8 +66,12 @@ def rel(caminho):
 
 
 def mostra(caminho):
-    """a path as the user sees it: relative to the repository"""
-    return pathlib.Path(caminho).resolve().relative_to(RAIZ).as_posix()
+    """a path as the user sees it: relative to the current folder when it is inside it"""
+    p = pathlib.Path(caminho).resolve()
+    try:
+        return p.relative_to(pathlib.Path.cwd()).as_posix()
+    except ValueError:
+        return p.as_posix()
 
 
 def aurora(destino, *args):
@@ -65,17 +79,28 @@ def aurora(destino, *args):
     r = subprocess.run(["aurora"] + list(args), cwd=destino, capture_output=True, text=True,
                        encoding="utf-8", errors="replace")
     if r.returncode:
-        raise SystemExit("aurora %s, in %s:\n%s" % (" ".join(args), mostra(destino), r.stdout + r.stderr))
+        raise SienaError("aurora %s, in %s:\n%s" % (" ".join(args), mostra(destino), r.stdout + r.stderr))
     return r.stdout + r.stderr
 
 
-def pasta_gerada(nome):
-    """the folder of one generated circuit, as an AURORA project (build/NAME/NAME.spf)"""
-    pasta = GERADO / nome
+def pasta_gerada(nome, base=None):
+    """the folder of one generated circuit, as an AURORA project (BASE/NAME/NAME.spf; BASE is build/
+    unless given)"""
+    base = pathlib.Path(base or GERADO).resolve()
+    pasta = base / nome
     pasta.mkdir(parents=True, exist_ok=True)
     if not (pasta / (nome + ".spf")).exists():
-        aurora(GERADO, "new", nome, "--dir", str(GERADO))
+        aurora(base, "new", nome, "--dir", str(base))
     return pasta
+
+
+def pasta_saida(saida, nome):
+    """the folder a generator writes: `saida` when given (its last name is the project's name),
+    otherwise build/NAME"""
+    if saida:
+        saida = pathlib.Path(saida).resolve()
+        return pasta_gerada(saida.name, saida.parent)
+    return pasta_gerada(nome)
 
 
 def modulos_usados(fontes):
@@ -104,6 +129,7 @@ def arquivos_do_projeto(destino):
 def fecha_projeto(destino, fontes=(), topo=None, tb=None):
     """puts in the circuit's project its sources (paths relative to the folder), a copy in modules/
     of the modules of hardware/modules/ they use, the top module and the testbench"""
+    destino = pathlib.Path(destino)
     base = HARDWARE / "modules"
     copias = []
     for m in modulos_usados([destino / f for f in fontes]):

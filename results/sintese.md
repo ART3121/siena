@@ -1,6 +1,6 @@
 # Síntese para Cyclone V com o Yosys
 
-Escrito por tools/sintetiza.py. Contagem de células depois de synth_intel_alm (família
+Escrito por experiments/sintetiza.py. Contagem de células depois de synth_intel_alm (família
 cyclonev), sem pinos. É estimativa de síntese: não há posicionamento, roteamento nem
 frequência máxima, e o Quartus pode contar diferente. LUTs inclui as células de soma.
 MLAB é contado em células de 32 palavras de 1 bit (a regra do Yosys para memória em LUT).

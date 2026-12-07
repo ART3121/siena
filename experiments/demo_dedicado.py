@@ -15,10 +15,10 @@ import re
 import subprocess
 import sys
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "tools"))
-from gera_dedicado import ciclos, descreve, gera, gera_serie
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))      # the siena package
+from siena.dedicated import ciclos, descreve, gera, gera_serie
 
-from caminhos import RAIZ, HARDWARE, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, aurora, pasta_gerada, fecha_projeto, arquivos_do_projeto  # noqa: E402,F401
+from siena.paths import RAIZ, HARDWARE, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, aurora, pasta_gerada, fecha_projeto, arquivos_do_projeto  # noqa: E402,F401
 SAIDA = MEDIDAS / "dedicado.md"
 
 # rede e os valores do botão; o maior que adianta é o número de produtos da rede
@@ -91,7 +91,7 @@ def main():
     SAIDA.write_text(encoding="utf-8", data=
         "# O circuito dedicado e o botão de multiplicadores\n\n"
         "Escrito por experiments/demo_dedicado.py. Cada linha é um circuito escrito por\n"
-        "tools/gera_dedicado.py e conferido bit a bit no Icarus com %d jatos. Tempos em ciclos.\n"
+        "siena/dedicated.py e conferido bit a bit no Icarus com %d jatos. Tempos em ciclos.\n"
         "A coluna NPU é a mesma rede na NPU de um MAC (as entradas, uma por ciclo, mais a conta).\n\n"
         "## Em camadas\n\n%s\n\n## Em série\n\nA latência conta da primeira entrada ao fim, com as entradas uma por ciclo.\n\n%s\n"
         % (a.jatos, "\n".join(linhas), "\n".join(serie)))

@@ -11,7 +11,7 @@
 > projeto AURORA por circuito), `redes/` virou `networks/`, `medidas/` virou
 > `results/`, `rtl/` virou `hardware/modules/` (por nível: `core`, `mem`,
 > `sys`) e `tb/` virou `hardware/tb/`, os moldes `*.modelo` viraram
-> `tools/templates/*.template`, e no Verilog os nomes passaram para o inglês
+> `siena/templates/*.template`, e no Verilog os nomes passaram para o inglês
 > (`densa` virou `dense`, `macp` virou `mac_par`, `rede.v` virou `net.v`,
 > `conjunto.v` virou `system.v`). A `npu.v` única, com os blocos opcionais em
 > `generate`, foi dividida em módulos, e o topo de cada NPU passou a ser

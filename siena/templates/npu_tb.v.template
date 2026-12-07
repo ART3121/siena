@@ -4,8 +4,8 @@
 // Author:      Arthur Araújo Martins
 // Date:        2026-12-04
 //
-// Description: Written by tools/compila_npu.py from
-//              tools/templates/npu_tb.v.template: do not edit.
+// Description: Written by siena/npu_compiler.py from
+//              siena/templates/npu_tb.v.template: do not edit.
 //              Checks the NPU in @DIR@ against the reference model, with more
 //              than one network on the same hardware: for each network it
 //              loads commands, weights and biases through the load port,
@@ -14,7 +14,7 @@
 //              are rewritten, the circuit is the same. To see only the
 //              result, without dumping the waveform: vvp ... +nowave
 //
-//              It follows the script written by tools/compila_npu.py (the
+//              It follows the script written by siena/npu_compiler.py (the
 //              format is documented there), which also writes the NPU
 //              (npu.v) and its widths (npu_param.vh).
 // ======================================================================== //

@@ -54,9 +54,9 @@ import sys
 
 import numpy as np
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from caminhos import RAIZ, HARDWARE, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, aurora, pasta_gerada, fecha_projeto, arquivos_do_projeto  # noqa: E402,F401
-from densa import ativacoes_lidas, camada as passa_camada  # noqa: E402
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))      # the siena package
+from siena.paths import RAIZ, HARDWARE, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, aurora, pasta_gerada, fecha_projeto, arquivos_do_projeto  # noqa: E402,F401
+from siena.reference import ativacoes_lidas, camada as passa_camada  # noqa: E402
 
 ENTRADA_BITS = 12
 AMPLITUDE = 1023.0

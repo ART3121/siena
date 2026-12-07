@@ -1,0 +1,16 @@
+# SIENA configuration of network jet_mlp_b.  Run:  siena run networks/jet_mlp_b
+# The network in fixed point is rede_fixa.json, in this folder.
+
+# name = "jet_mlp_b"            # the output folder and AURORA project name (this is the default)
+
+[target]
+mode = "dedicated"              # dedicated | family | sapho | sapho_npu
+multipliers = 16                # multipliers of the whole circuit (the knob)
+form = "auto"                   # auto (the lower latency) | layers | serial
+skip_zeros = false              # serial form with 1 multiplier: skip the zero weights
+
+[test]
+# samples = 30                  # test vectors; default: all of rede_fixa.json
+
+# [output]
+# dir = "../../build/jet_mlp_b"  # relative to this file; default: build/jet_mlp_b in the current folder

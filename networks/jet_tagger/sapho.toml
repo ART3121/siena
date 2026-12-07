@@ -1,0 +1,15 @@
+# SIENA configuration of network jet_tagger.  Run:  siena run networks/jet_tagger/sapho.toml
+# The network in fixed point is rede_fixa.json, in this folder.
+
+# name = "jet_tagger_sapho"     # the output folder and AURORA project name (this is the default)
+
+[target]
+mode = "sapho"                  # dedicated | family | sapho | sapho_npu
+program = "dirac"               # loop | dirac (the C± Dirac notation, unrolled by YANC)
+word_bits = 32                  # the processor word, 2 to 32
+
+[test]
+# samples = 30                  # test vectors; default: all of rede_fixa.json
+
+# [output]
+# dir = "../../build/jet_tagger_sapho"  # relative to this file; default: build/jet_tagger_sapho in the current folder

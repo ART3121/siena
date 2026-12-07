@@ -1,7 +1,7 @@
 # O circuito dedicado e o botão de multiplicadores
 
 Escrito por experiments/demo_dedicado.py. Cada linha é um circuito escrito por
-tools/gera_dedicado.py e conferido bit a bit no Icarus com 30 jatos. Tempos em ciclos.
+siena/dedicated.py e conferido bit a bit no Icarus com 30 jatos. Tempos em ciclos.
 A coluna NPU é a mesma rede na NPU de um MAC (as entradas, uma por ciclo, mais a conta).
 
 ## Em camadas

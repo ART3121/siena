@@ -4,7 +4,7 @@
 // Author:      Arthur Araújo Martins
 // Date:        2026-12-05
 //
-// Description: Written by tools/gera_sapho_npu.py from
+// Description: Written by siena/sapho_npu.py from
 //              templates/sapho_npu_tb.v.template: do not edit.
 //              Checks the system @NAME@ against the reference model and
 //              counts the cycles. The SAPHO processor @PROC@ asks for each

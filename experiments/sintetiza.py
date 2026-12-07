@@ -2,7 +2,7 @@
 
 Uso, da raiz do projeto:
 
-    python3 tools/sintetiza.py [SEÇÃO ...]
+    python3 experiments/sintetiza.py [SEÇÃO ...]
 
 As seções são npu, serie, dedicado, alkaid, sapho e sapho_npu; sem argumentos, todas. Só as
 pedidas são sintetizadas de novo: as outras ficam como estavam em
@@ -43,44 +43,24 @@ quando simula).
 """
 import concurrent.futures
 import json
-import os
 import pathlib
 import shutil
-import subprocess
 import sys
-import tempfile
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-sys.path.insert(1, str(pathlib.Path(__file__).resolve().parent.parent / "experiments"))     # the circuit lists live in the demos
-from compila_npu import compila  # noqa: E402
-import compila_npu  # noqa: E402
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))      # the siena package
+from siena.npu_compiler import compila  # noqa: E402
+from siena import npu_compiler as compila_npu  # noqa: E402
 from demo_dedicado import SERIE  # noqa: E402
 from demo_npu import PEDIDOS  # noqa: E402
 from demo_sapho import SAPHOS  # noqa: E402
 from demo_sapho_npu import CONJUNTOS  # noqa: E402
-from gera_dedicado import ciclos, descreve, gera, gera_serie  # noqa: E402
+from siena.dedicated import ciclos, descreve, gera, gera_serie  # noqa: E402
 
-from caminhos import RAIZ, HARDWARE, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, aurora, pasta_gerada, fecha_projeto, arquivos_do_projeto  # noqa: E402,F401
+from siena.synthesis import sintetiza, resume  # noqa: E402
+from siena.paths import RAIZ, HARDWARE, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, aurora, pasta_gerada, fecha_projeto, arquivos_do_projeto  # noqa: E402,F401
 
-def bundle():
-    """a pasta do bundle da AURORA: a que `aurora tools` informa, ou a do Linux"""
-    try:
-        r = subprocess.run(["aurora", "tools", "--json"], capture_output=True, encoding="utf-8", timeout=60)
-        return pathlib.Path(json.loads(r.stdout)["root"])
-    except (OSError, ValueError, KeyError, subprocess.TimeoutExpired):
-        return pathlib.Path.home() / ".local/share/aurora/toolchain"
-
-
-BUNDLE = bundle()
-BIN = BUNDLE / "oss-cad-suite/bin"
-SAPHO = BUNDLE / "yanc/SAPHO"
-EXE = ".exe" if os.name == "nt" else ""
-# no Windows o yosys.exe do bundle precisa das bibliotecas de oss-cad-suite/lib
-AMBIENTE = dict(os.environ, PATH=os.pathsep.join([str(BIN), str(BIN.parent / "lib"), os.environ.get("PATH", "")]))
-GUARDA = "`ifdef YOSYS\n\t// Yosys ignores this\n`else\n\tinitial $readmemb(FNAME, mem);\n`endif\n"
 SAIDA = MEDIDAS / "sintese.md"
 GUARDADO = MEDIDAS / "sintese.json"
-LIMITE = 1800       # segundos por circuito
 
 DEDICADOS = [
     ("jet_linear", [1, 5]),
@@ -89,51 +69,6 @@ DEDICADOS = [
     ("jet_podada", [4, 133]),
 ]
 ALKAID = ["jet_mlp_b", "jet_tagger"]
-
-FIM = ("techmap -map +/intel_alm/common/abc9_map.v; abc9 -exe {abc} -maxlut 6 -W 600; "
-       "techmap -map +/intel_alm/common/abc9_unmap.v; techmap -map +/intel_alm/common/alm_map.v; "
-       "opt -fast; clean; hierarchy -check; tee -q -o {json} stat -json")
-
-
-def sintetiza(onde, arquivos, topo, parametros=None):
-    """devolve a contagem de células por tipo, ou o erro; `arquivos` são relativos à pasta `onde`"""
-    with tempfile.TemporaryDirectory() as tmp:
-        saida = pathlib.Path(tmp) / "stat.json"
-        ler = "read_verilog"
-        if parametros in ("sapho", "conjunto"):
-            # um processador com as memórias inicializadas (ver o cabeçalho)
-            fonte = (SAPHO / "processor.v").read_text(encoding="utf-8")
-            if fonte.count(GUARDA) != 2:
-                return "o processor.v do bundle mudou: as guardas do $readmemb não estão onde estavam"
-            copia = pathlib.Path(tmp) / "processor.v"
-            copia.write_text(fonte.replace(GUARDA, "\tinitial $readmemb(FNAME, mem);\n"), encoding="utf-8")
-            nucleo = [copia] + [SAPHO / f for f in ("core.v", "ula.v", "addr_dec.v", "instr_dec.v")]
-            if parametros == "sapho":       # o processador `topo`, sozinho, na pasta dele
-                arquivos, onde = nucleo + [topo + ".v"], onde / topo / topo
-            else:                           # o processador vem em `arquivos`, com o adaptador e a rede
-                arquivos = nucleo + list(arquivos)
-            ler, parametros = "read_verilog -defer", None
-        # os caminhos com barra para a frente, que o roteiro do Yosys aceita em qualquer sistema
-        roteiro = "%s %s; " % (ler, " ".join(pathlib.Path(a).as_posix() for a in arquivos))
-        roteiro += "synth_intel_alm -family cyclonev -top %s -noiopad -noclkbuf -run :map_luts; " % topo
-        roteiro += FIM.format(abc=(BIN / ("yosys-abc" + EXE)).as_posix(), json=saida.as_posix())
-        try:
-            r = subprocess.run([str(BIN / ("yosys" + EXE)), "-q", "-p", roteiro], cwd=onde, capture_output=True,
-                               encoding="utf-8", errors="replace", env=AMBIENTE, timeout=LIMITE)
-        except subprocess.TimeoutExpired:
-            return "passou de %d s" % LIMITE
-        if r.returncode or not saida.exists():
-            linhas = (r.stdout + r.stderr).strip().splitlines()
-            return linhas[-1][:200] if linhas else "o Yosys parou com código %d, sem mensagem" % r.returncode
-        d = json.load(open(saida, encoding="utf-8"))
-        return d["design"]["num_cells_by_type"]
-
-
-def resume(celulas):
-    if isinstance(celulas, str):
-        return ["erro: " + celulas] + [""] * 4
-    soma = lambda prefixo: sum(n for t, n in celulas.items() if t.startswith(prefixo))  # noqa: E731
-    return [soma("MISTRAL_ALUT"), soma("MISTRAL_FF"), soma("MISTRAL_MUL"), soma("MISTRAL_M10K"), soma("MISTRAL_MLAB")]
 
 
 def tarefas_npu():
@@ -250,7 +185,7 @@ def main():
               "sapho": "A rede em C± em um processador SAPHO (programa e pesos em memória)",
               "sapho_npu": "Um processador SAPHO com a NPU da rede no link (o processador, o adaptador e a rede em série)"}
     texto = ["# Síntese para Cyclone V com o Yosys", "",
-             "Escrito por tools/sintetiza.py. Contagem de células depois de synth_intel_alm (família",
+             "Escrito por experiments/sintetiza.py. Contagem de células depois de synth_intel_alm (família",
              "cyclonev), sem pinos. É estimativa de síntese: não há posicionamento, roteamento nem",
              "frequência máxima, e o Quartus pode contar diferente. LUTs inclui as células de soma.",
              "MLAB é contado em células de 32 palavras de 1 bit (a regra do Yosys para memória em LUT).", ""]

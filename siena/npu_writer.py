@@ -69,7 +69,7 @@ def npu_v(npu, fixa=None):
                                ("sparse form", esparsa)) if tem]
     v = ["`timescale 1ns / 1ps", LINHA,
          "// Module Name: npu",
-         "// Description: Written by tools/escreve_npu.py: do not edit.",
+         "// Description: Written by siena/npu_writer.py: do not edit.",
          "//              NPU with %d MAC%s, %d-bit activations, %d-bit weights, %d-bit"
          % (nm, "" if nm == 1 else "s", xb, wb, ab),
          "//              accumulator; up to %d activations between layers, %d weight words,"
@@ -79,7 +79,7 @@ def npu_v(npu, fixa=None):
          "//              %s" % ("Network fixed in memory (the .hex files next to this file); the load port is unused."
                                  if fixa else "The network is loaded through the cfg port."),
          "//              Modules and memory formats: hardware/modules/core/npu_*.v and",
-         "//              tools/compila_npu.py.",
+         "//              siena/npu_compiler.py.",
          LINHA,
          "module npu (",
          "    input                  clk,",

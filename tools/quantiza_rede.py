@@ -33,8 +33,9 @@ import sys
 
 import numpy as np
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from caminhos import RAIZ, HARDWARE, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, aurora, pasta_gerada, fecha_projeto, arquivos_do_projeto  # noqa: E402,F401
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))      # the siena package
+sys.path.insert(1, str(pathlib.Path(__file__).resolve().parent.parent / "experiments"))   # analisa_*, until siena prepare
+from siena.paths import RAIZ, HARDWARE, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, aurora, pasta_gerada, fecha_projeto, arquivos_do_projeto  # noqa: E402,F401
 from analisa_bits import dobra, passa_fixo, quantiza  # noqa: E402
 from analisa_dados import bits_inteiros, carrega, carrega_rede, passa_float  # noqa: E402
 

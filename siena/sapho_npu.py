@@ -2,7 +2,7 @@
 
 Uso, da raiz do projeto:
 
-    python3 tools/gera_sapho_npu.py PASTA [--mult M] [--sem-laco] [--bits B] [--jatos N]
+    python3 siena/sapho_npu.py PASTA [--mult M] [--sem-laco] [--bits B] [--jatos N]
 
 PASTA tem um rede_fixa.json (de quantiza_rede.py), com camadas densas ou
 conv1D. A rede vira o circuito dedicado em série de gera_dedicado.py, com M
@@ -51,17 +51,14 @@ XB bits, que é a conta da NPU em série (a NPU de escreve_npu.py). Depois dos v
 teste vão dois de canto, com todas as entradas no maior e no menor valor da
 faixa: no do menor, toda palavra entregue à NPU tem o bit de sinal.
 """
-import argparse
 import json
 import pathlib
-import sys
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-import compila_npu  # noqa: E402
-import gera_dedicado  # noqa: E402
-from densa import camada as passa_camada  # noqa: E402
+from . import npu_compiler as compila_npu
+from . import dedicated as gera_dedicado
+from .reference import camada as passa_camada
 
-from caminhos import RAIZ, HARDWARE, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, aurora, pasta_gerada, fecha_projeto, arquivos_do_projeto  # noqa: E402,F401
+from .paths import RAIZ, HARDWARE, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, aurora, pasta_gerada, pasta_saida, fecha_projeto, SienaError, arquivos_do_projeto  # noqa: E402,F401
 
 
 def fonte(rede, ne, ns, bits, sem_laco):
@@ -73,7 +70,7 @@ def fonte(rede, ne, ns, bits, sem_laco):
         corpo = ["        for (j = 0; j < %d; j++) %s" % (ne, entrega),
                  "        " + devolve if ns == 1 else "        for (j = 0; j < %d; j++) %s" % (ns, devolve)]
     return "\n".join([
-        "// Escrito por tools/gera_sapho_npu.py: não editar.",
+        "// Escrito por siena/sapho_npu.py: não editar.",
         "// A rede %s roda na NPU que está no link 0 (hardware/modules/sys/link_sapho.v)." % rede,
         "// Lê as %d entradas de uma janela na porta 0, entrega à NPU, pega as %d" % (ne, ns),
         "// saídas e escreve na porta 0.",
@@ -89,7 +86,7 @@ def conjunto(nome, proc, rede, npu, ns, bits):
         "`timescale 1ns / 1ps",
         "// " + "=" * 72 + " //",
         "// Module Name: %s" % nome,
-        "// Description: Written by tools/gera_sapho_npu.py: do not edit.",
+        "// Description: Written by siena/sapho_npu.py: do not edit.",
         "//              The SAPHO processor %s with the NPU of network %s (%d MAC%s)"
         % (proc, rede, nm, "" if nm == 1 else "s"),
         "//              on link 0. Outside, the ports of a processor: in, out, req_in",
@@ -167,7 +164,7 @@ def hexa(valores, bits):
     return "".join("%0*x\n" % ((bits + 3) // 4, v & ((1 << bits) - 1)) for v in valores)
 
 
-def gera(pasta, mult=1, bits=None, jatos=None, sem_laco=False):
+def gera(pasta, mult=1, bits=None, jatos=None, sem_laco=False, saida=None):
     """escreve a rede, o processador, o conjunto e o testbench; devolve o que foi escrito"""
     pasta = pathlib.Path(pasta)
     rede = json.load(open(pasta / "rede_fixa.json", encoding="utf-8"))
@@ -180,14 +177,14 @@ def gera(pasta, mult=1, bits=None, jatos=None, sem_laco=False):
     if bits is None:
         bits = xb
     if not xb <= bits <= 32:
-        sys.exit("gera_sapho_npu.py: a palavra do processador vai de %d (os bits de uma ativação de %s) a 32"
-                 % (xb, pasta.name))
+        raise SienaError("the processor word goes from %d (the bits of one activation of %s) to 32, not %d"
+                         % (xb, pasta.name, bits))
     if not sem_laco and max(ne, ns) >= 1 << (bits - 1):
-        sys.exit("gera_sapho_npu.py: o contador do programa não cabe em %d bits" % bits)
+        raise SienaError("the program's loop counter does not fit %d bits: use program = \"unrolled\"" % bits)
 
     proc = "%s_link%s%s" % (pasta.name, "_semlaco" if sem_laco else "", "" if bits == xb else "_b%d" % bits)
     nome = "sapho_%s_m%d" % (proc, nm)
-    destino = pasta_gerada(nome)
+    destino = pasta_saida(saida, nome)
     # a rede é gerada de novo a cada vez: uma pasta antiga pode ser de outra versão do gerador
     _, npu, previsto = gera_dedicado.gera_serie(pasta, mult, jatos, dentro=destino / "net")
     pproc = destino / proc
@@ -224,22 +221,3 @@ def gera(pasta, mult=1, bits=None, jatos=None, sem_laco=False):
     fecha_projeto(destino, ["net/npu.v", "net/net.v", "system.v"], nome, "sapho_npu_tb.v")
     return {"nome": nome, "proc": proc, "destino": destino, "bits": bits, "npu": npu, "previsto": previsto,
             "entradas": ne, "saidas": ns, "vetores": len(vetores), "cantos": len(extremos)}
-
-
-def main():
-    args = argparse.ArgumentParser(description="um processador SAPHO com a NPU de uma rede no link")
-    args.add_argument("pasta", nargs="?", default=str(REDES / "jet_tagger"))
-    args.add_argument("--mult", type=int, default=1, help="MACs da NPU (padrão: 1)")
-    args.add_argument("--sem-laco", action="store_true", help="o programa sem laço: uma linha por palavra")
-    args.add_argument("--bits", type=int, help="a palavra do processador (#NUBITS); sem isto, a de uma ativação da NPU")
-    args.add_argument("--jatos", type=int, help="vetores de teste (sem isto, todos)")
-    a = args.parse_args()
-    g = gera(a.pasta, a.mult, a.bits, a.jatos, a.sem_laco)
-    print("processador %s, palavra de %d bits; NPU com %d MAC%s, %d ciclos previstos por inferência"
-          % (g["proc"], g["bits"], g["npu"]["NM"], "" if g["npu"]["NM"] == 1 else "s", g["previsto"]))
-    print("%d vetores de teste e %d de canto" % (g["vetores"], g["cantos"]))
-    print("confere com, em %s/:  aurora sim" % mostra(g["destino"]))
-
-
-if __name__ == "__main__":
-    main()

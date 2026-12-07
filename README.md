@@ -35,30 +35,74 @@ SIENA's own hardware and what SIENA generates never share a folder.
 | `hardware/modules/sys/` | blocks that only connect units: `dense` (one layer) and `link_sapho` (the SAPHO link to a network) |
 | `hardware/tb/` | testbenches of the modules; `vectors/` is written by `tools/gera_vetores.py` |
 | `build/` | **what SIENA generates** (not in git): one folder per circuit, and each folder is an AURORA project of its own (`build/<circuit>/<circuit>.spf`) with a copy, in `modules/`, of the modules of `hardware/modules/` it uses. A folder can be sent alone: it simulates and synthesizes without the repository |
-| `tools/` | the generator: reference model, quantization, NPU compiler and NPU writer, circuit generators, synthesis; `templates/` holds the testbenches it fills |
-| `experiments/` | demos that sweep the generator and write `results/`, training and analysis scripts |
-| `networks/` | one folder per network: `rede.json` (float) and `rede_fixa.json` (fixed point, with test samples) |
+| `siena/` | **the `siena` package and command**: reference model, NPU compiler and NPU writer, circuit generators, synthesis, the configuration and the command line; `templates/` holds the testbenches it fills |
+| `tools/` | steps not yet in the command: Keras export and quantization (`siena prepare` will take them), and the vectors of the hand-written testbenches |
+| `experiments/` | research: demos that sweep the generator and write `results/`, training, analysis, the synthesis and Quartus tables |
+| `networks/` | one folder per network: `rede.json` (float), `rede_fixa.json` (fixed point, with test samples) and `siena.toml`, the target to generate |
 | `results/` | measured tables and figures |
 | `docs/` | visual identity, literature review, notes, and the study document (LaTeX) |
 
 There is no fixed NPU in `hardware/`. The NPU is assembled by the compiler:
-`tools/compila_npu.py` picks the blocks the networks use (conv1D window,
+`siena/npu_compiler.py` picks the blocks the networks use (conv1D window,
 padding, per-position bias, variable shift, ReLU, sparse form) and
-`tools/escreve_npu.py` writes a top, `build/<npu>/npu.v`, that instantiates
-only those, from `hardware/modules/`. The folder of each NPU copies only the
-modules that top uses.
+`siena/npu_writer.py` writes a top, `npu.v`, that instantiates only those,
+from `hardware/modules/`. The folder of each NPU copies only the modules that
+top uses.
 
-## Requirements
+## Install
 
-- AURORA 1.1 with its bundle (Icarus Verilog, Yosys,
-  YANC). The scripts call `aurora` and find the bundle through
-  `aurora tools`.
-- Python 3. The core tools use only the standard library. Training,
-  analysis and Keras export need numpy, pyarrow or h5py; run them through
-  `uv` as the header of each script says.
-- Quartus, only for `tools/quartus.py` (`QUARTUS_ROOTDIR`).
+- AURORA 1.1 with its bundle (Icarus Verilog, Verilator, Yosys, YANC).
+  `siena` calls `aurora` and finds the bundle through `aurora tools`.
+- [uv](https://docs.astral.sh/uv/). It also fetches a Python (3.11 or
+  newer) if the machine has none. The command needs nothing else.
 
-## Running
+```sh
+uv tool install git+https://github.com/ART3121/siena    # the siena command, in ~/.local/bin
+uv tool upgrade siena                                   # later, to update
+```
+
+To work on SIENA itself, from a clone: `uv tool install --editable .`, and
+every change to the code takes effect at once.
+
+## Using
+
+A target is a `siena.toml` next to the network in fixed point:
+
+```toml
+[target]
+mode = "dedicated"              # dedicated | family | sapho | sapho_npu
+multipliers = 133               # multipliers of the whole circuit (the knob)
+form = "auto"                   # auto (the lower latency) | layers | serial
+```
+
+| Mode | What it generates | Its keys |
+|---|---|---|
+| `dedicated` | a circuit for one network, layered or serial | `multipliers`, `form`, `skip_zeros` |
+| `family` | an NPU sized for a set of networks, loaded after synthesis | `macs`, `networks`, `skip_zeros` |
+| `sapho` | the network in C± on a SAPHO processor | `program` (`loop` or `dirac`), `word_bits` |
+| `sapho_npu` | a SAPHO processor with the network's NPU on its link | `macs`, `program` (`loop` or `unrolled`), `word_bits` |
+
+`siena init NETWORK --mode MODE` writes a commented file with every key of
+the mode. A network can have more targets: `siena init NETWORK --mode family
+--file family.toml`.
+
+```sh
+siena run networks/jet_tagger                  # generate, test and measure siena.toml
+siena run networks/jet_tagger/family.toml      # another target of the same network
+siena generate networks/tile_cnn               # or one step at a time
+siena test networks/tile_cnn
+siena measure networks/tile_cnn
+```
+
+The output goes to `build/NAME/` in the current folder (or `[output] dir`,
+or `--out`), and is written over on each `generate`. It is an AURORA project
+of its own: open it in the IDE, or run `aurora sim` there. `report.md` has
+what was generated, the test and the area; `siena.json` has the same as data.
+`test` checks every output bit against the reference model and fails on any
+difference. `measure` is a Yosys estimate for Cyclone V, without placement
+or routing.
+
+## Research scripts
 
 SIENA's own modules, from `hardware/`:
 
@@ -67,28 +111,20 @@ aurora sim tb/dense_tb.v                 # also tb/mac_tb.v, tb/link_sapho_tb.v
 aurora check --lint
 ```
 
-The generator, from the repository root. Each generator prints the folder
-it wrote; `aurora sim` inside that folder checks it.
+The sweeps behind `results/`, from the repository root. They write to
+`build/` with the parameters in the folder names.
 
 ```sh
-python3 tools/compila_npu.py                                    # an NPU for jet_tagger and jet_mlp_b
-(cd build/npu_jet_tagger_jet_mlp_b_m1 && aurora sim)            # both networks on the same NPU
-
-python3 tools/gera_dedicado.py networks/jet_tagger --mult 133   # dedicated, 133 multipliers
-(cd build/jet_tagger_m133 && aurora sim)
-
-python3 tools/gera_sapho_npu.py networks/jet_tagger --mult 16   # SAPHO with a 16-MAC NPU on the link
-(cd build/sapho_jet_tagger_link_m16 && aurora sim --fast)
-
-python3 experiments/demo_npu.py          # sweeps; each writes its table to results/
+python3 experiments/demo_npu.py
 python3 experiments/demo_dedicado.py
 python3 experiments/demo_sapho.py
 python3 experiments/demo_sapho_npu.py
-python3 tools/sintetiza.py               # Yosys, Cyclone V
+python3 experiments/sintetiza.py         # Yosys, Cyclone V
+python3 experiments/quartus.py           # Quartus (QUARTUS_ROOTDIR)
 ```
 
-A single `siena` command, with one configuration file per network and an
-AURORA project per output, is the next step and will replace these scripts.
+Training, analysis, Keras export and quantization need numpy, pyarrow or
+h5py; run them through `uv` as the header of each script says.
 
 ## Networks
 

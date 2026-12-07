@@ -10,7 +10,7 @@ Uso, da raiz do projeto:
 2. A faixa de cada camada: quantos bits inteiros cada uma precisa.
 3. A rede em ponto fixo: a acurácia e a concordância com o float para cada
    número de bits de fração.
-4. A conta em numpy conferida contra tools/densa.py, bit a bit.
+4. A conta em numpy conferida contra siena/reference.py, bit a bit.
 """
 import itertools
 import json
@@ -21,9 +21,9 @@ import sys
 import numpy as np
 import pyarrow.parquet as pq
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "tools"))
-from caminhos import RAIZ, HARDWARE, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, aurora, pasta_gerada, fecha_projeto, arquivos_do_projeto  # noqa: E402,F401
-from densa import densa  # noqa: E402
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))      # the siena package
+from siena.paths import RAIZ, HARDWARE, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, aurora, pasta_gerada, fecha_projeto, arquivos_do_projeto  # noqa: E402,F401
+from siena.reference import densa  # noqa: E402
 DADOS = REDES / "jet_tagger/dados/hls4ml_lhc_jets_hlf.pq"
 REDE = REDES / "jet_tagger/rede.json"
 
@@ -168,7 +168,7 @@ def main():
             b = [int(v) for v in np.rint(c["b"] * (1 << (2 * F))).astype(np.int64)]
             a = densa(a, W, b, F, c["ativacao"] == "relu", 48, I + F)
         diferentes += a != [int(v) for v in y[n]]
-    print("\n4. numpy contra tools/densa.py, F = %d: %d de %d jatos com saída diferente"
+    print("\n4. numpy contra siena/reference.py, F = %d: %d de %d jatos com saída diferente"
           % (F, diferentes, CONFERE))
 
 

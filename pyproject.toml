@@ -1,0 +1,21 @@
+[project]
+name = "siena"
+version = "0.1.0"
+description = "SIENA: Synthesis of Inference Engines for Neural Acceleration. The hardware of a fixed-point neural network, generated, checked bit for bit in AURORA and measured."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+siena = "siena.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["siena"]
+
+# an installed siena carries its own copy of the hand-written modules, which the generated circuits instance
+[tool.hatch.build.targets.wheel.force-include]
+"hardware/modules" = "siena/hardware/modules"

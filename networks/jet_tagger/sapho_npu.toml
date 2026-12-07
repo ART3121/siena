@@ -1,0 +1,16 @@
+# SIENA configuration of network jet_tagger.  Run:  siena run networks/jet_tagger/sapho_npu.toml
+# The network in fixed point is rede_fixa.json, in this folder.
+
+# name = "jet_tagger_sapho_npu"  # the output folder and AURORA project name (this is the default)
+
+[target]
+mode = "sapho_npu"              # dedicated | family | sapho | sapho_npu
+macs = 16                       # MACs of the NPU on the link
+program = "loop"                # loop | unrolled (one toma_sync / cade_sync line per word)
+# word_bits = 13                # the processor word; default: the NPU activation width
+
+[test]
+# samples = 30                  # test vectors; default: all of rede_fixa.json
+
+# [output]
+# dir = "../../build/jet_tagger_sapho_npu"  # relative to this file; default: build/jet_tagger_sapho_npu in the current folder

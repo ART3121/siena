@@ -18,10 +18,10 @@ import re
 import subprocess
 import sys
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "tools"))
-from compila_npu import compila
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))      # the siena package
+from siena.npu_compiler import compila
 
-from caminhos import RAIZ, HARDWARE, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, aurora, pasta_gerada, fecha_projeto, arquivos_do_projeto  # noqa: E402,F401
+from siena.paths import RAIZ, HARDWARE, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, aurora, pasta_gerada, fecha_projeto, arquivos_do_projeto  # noqa: E402,F401
 SAIDA = MEDIDAS / "npu_conjuntos.md"
 
 CONJUNTOS = [
@@ -96,7 +96,7 @@ def main():
     SAIDA.write_text(encoding="utf-8", data=
         "# Uma NPU por conjunto de redes\n\n"
         "Escrito por experiments/demo_npu.py. Os módulos são os mesmos em todas as linhas; o topo de cada\n"
-        "NPU e os parâmetros são os que tools/compila_npu.py escreveu para o conjunto. Simulação no Icarus, saídas\n"
+        "NPU e os parâmetros são os que siena/npu_compiler.py escreveu para o conjunto. Simulação no Icarus, saídas\n"
         "conferidas bit a bit contra o modelo de referência, %d jatos por rede.\n\n"
         "## O que foi gerado\n\n%s\n\n## O que rodou\n\n%s\n"
         % (a.jatos, "\n".join(geradas), "\n".join(rodadas)))

@@ -9,7 +9,7 @@ circuito todo em paralelo (um resultado por ciclo): os produtos por
 constantes viram um grafo de somadores, sem multiplicador.
 
 A rede descrita ao alkaid é a de PASTA/rede_fixa.json, com os mesmos pesos
-inteiros e a mesma aritmética de tools/densa.py: a saída de cada camada é
+inteiros e a mesma aritmética de siena/reference.py: a saída de cada camada é
 quantizada com corte dos bits de baixo (TRN) e saturação (SAT), nas larguras
 da camada. O que o script faz:
 
@@ -30,14 +30,14 @@ import sys
 
 import numpy as np
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "tools"))
-from densa import camada as passa_camada  # noqa: E402
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))      # the siena package
+from siena.reference import camada as passa_camada  # noqa: E402
 
 from alkaid.codegen import RTLModel  # noqa: E402
 from alkaid.trace import FVArrayInput, trace  # noqa: E402
 from alkaid.trace.ops import quantize, relu  # noqa: E402
 
-from caminhos import RAIZ, HARDWARE, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, aurora, pasta_gerada, fecha_projeto, arquivos_do_projeto  # noqa: E402,F401
+from siena.paths import RAIZ, HARDWARE, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, aurora, pasta_gerada, fecha_projeto, arquivos_do_projeto  # noqa: E402,F401
 BUNDLE = pathlib.Path.home() / ".local/share/aurora/toolchain/oss-cad-suite/bin"
 
 

@@ -6,7 +6,7 @@
 //
 // Description: Dense layer with NM MACs of NP products per cycle:
 //                y[j] = sat(relu((bias[j] + sum of w[j][k] * x[k]) >>> SHIFT))
-//              The arithmetic is that of tools/densa.py, and the result must
+//              The arithmetic is that of siena/reference.py, and the result must
 //              match it bit for bit for any NM.
 //
 //              NM and NP are the multiplier knob: the layer has NM * NP.
@@ -32,7 +32,7 @@
 //                cycle t + 2  after a group's last term, requant_bank turns
 //                             the sums into outputs and dense_out stores them
 //
-//              Memories (written by tools/gera_dedicado.py):
+//              Memories (written by siena/dedicated.py):
 //                WEIGHTS_FILE  NG * NC words of NM * NP * WB bits; word
 //                              g * NC + k holds w[g * NM + m][k * NP + p] at
 //                              (m * NP + p) * WB
