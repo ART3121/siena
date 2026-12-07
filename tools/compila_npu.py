@@ -1,18 +1,23 @@
-"""Compila redes em ponto fixo para a NPU (rtl/core/npu.v) e dimensiona a NPU para elas.
+"""Compila redes em ponto fixo para a NPU, dimensiona a NPU para elas e escreve a NPU.
 
 Uso, da raiz do projeto:
 
     python3 tools/compila_npu.py [--jatos N] [--mult NM] [--esparsa] [PASTA ...]
 
 Sem pastas, as duas primeiras redes da demonstração. Cada PASTA tem um
-rede_fixa.json (de quantiza_rede.py). Escreve em tb/vectors/:
+rede_fixa.json (de quantiza_rede.py). Escreve em build/npu_REDES_mNM/:
 
+  npu.v            o topo da NPU, só com os blocos que as redes usam
+                   (escreve_npu.py), feito dos módulos de hardware/modules/
   npu_param.vh     os parâmetros da NPU: os menores que servem a todas as
                    redes dadas, e os blocos que elas usam
-  npu_script.hex  o que tb/npu_tb.v faz, um registro por linha: para cada
+  npu_script.hex   o roteiro do testbench, um registro por linha: para cada
                    rede, a carga (comandos, pesos, vieses) e, para cada jato
                    de teste (os N primeiros de cada rede; sem --jatos, todos),
                    as entradas e as saídas esperadas
+  npu_tb.v         o testbench (tools/templates/npu_tb.v.template)
+
+e confere com, em build/:  aurora sim npu_REDES_mNM/npu_tb.v
 
 O que o compilador decide olhando as redes:
   XB, WB, AB       a maior largura de ativação e de peso, e o acumulador que
@@ -85,13 +90,13 @@ import sys
 from densa import ativacoes_lidas, camada
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from caminhos import RAIZ, PROJETO, RTL, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, NUCLEO_NPU, NUCLEO_DENSA, ADAPTADOR_LINK, rel, mostra  # noqa: E402,F401
-DESTINO = VETORES
+from caminhos import RAIZ, HARDWARE, PROJETO, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, prepara_build, pasta_gerada  # noqa: E402,F401
+import escreve_npu  # noqa: E402
 PADRAO = [REDES / "jet_tagger", REDES / "jet_mlp_b"]
 
 SB = 6     # bits do campo de deslocamento
 NOMES = ("XB", "WB", "AB", "AMAX", "WMAX", "BMAX", "LMAX", "SB", "HAS_RELU", "HAS_CONV", "FIXED_SHIFT",
-         "NM", "SPARSE", "HAS_PAD", "HAS_POS_BIAS")     # os parâmetros de rtl/core/npu.v que o compilador escolhe
+         "NM", "SPARSE", "HAS_PAD", "HAS_POS_BIAS")     # os parâmetros da NPU que o compilador escolhe
 
 # operações do roteiro
 CARGA_CMD, CARGA_PESO, CARGA_VIES, ENTRADA, ESPERADO, FIM_JATO, NOVA_REDE, CARGA_ENTRADAS = 1, 2, 3, 4, 5, 6, 7, 8
@@ -213,8 +218,13 @@ def comandos(camadas, npu):
     return cmds
 
 
+def nome_npu(pastas, mult, esparsa):
+    """a pasta de uma NPU em build/: as redes, os MACs e se pula pesos nulos"""
+    return "npu_%s_m%d%s" % ("_".join(pathlib.Path(p).name for p in pastas), mult, "_esparsa" if esparsa else "")
+
+
 def compila(pastas, jatos=None, mult=1, esparsa=False):
-    """escreve npu_param.vh e npu_script.hex; devolve os parâmetros da NPU e um resumo por rede"""
+    """escreve a NPU, o roteiro e o testbench; devolve os parâmetros da NPU, um resumo por rede e a pasta"""
     pastas = [pathlib.Path(p) for p in pastas]
     redes = [json.load(open(p / "rede_fixa.json", encoding="utf-8")) for p in pastas]
     npu, programas = dimensiona(redes, mult, esparsa)
@@ -259,13 +269,16 @@ def compila(pastas, jatos=None, mult=1, esparsa=False):
         })
     roteiro.append(registro(NOVA_REDE, 1, 0))     # endereço 1: fim do roteiro
 
-    DESTINO.mkdir(parents=True, exist_ok=True)
-    (DESTINO / "npu_script.hex").write_text("\n".join(roteiro) + "\n", encoding="utf-8")
-    (DESTINO / "npu_param.vh").write_text(
+    destino = pasta_gerada(nome_npu(pastas, mult, esparsa))
+    (destino / "npu.v").write_text(escreve_npu.npu_v(npu), encoding="utf-8")
+    (destino / "npu_script.hex").write_text("\n".join(roteiro) + "\n", encoding="utf-8")
+    (destino / "npu_param.vh").write_text(
         "// written by tools/compila_npu.py for: %s\n" % ", ".join(p.name for p in pastas)
         + "".join("localparam %-12s = %d;\n" % (n, npu[n]) for n in NOMES)
         + "localparam %-12s = %d;\n" % ("NREG", len(roteiro)), encoding="utf-8")
-    return npu, resumo
+    tb = (MODELOS / "npu_tb.v.template").read_text(encoding="utf-8").replace("@DIR@", rel(destino))
+    (destino / "npu_tb.v").write_text(tb, encoding="utf-8")
+    return npu, resumo, destino
 
 
 def main():
@@ -275,7 +288,7 @@ def main():
     args.add_argument("--esparsa", action="store_true", help="pula os pesos nulos")
     args.add_argument("pastas", nargs="*", default=PADRAO)
     a = args.parse_args()
-    npu, resumo = compila(a.pastas, a.jatos, a.mult, a.esparsa)
+    npu, resumo, destino = compila(a.pastas, a.jatos, a.mult, a.esparsa)
 
     print("NPU: ativações de %d bits, pesos de %d, acumulador de %d; até %d ativações entre camadas; "
           "memórias de %d palavras de pesos, %d de vieses, %d comandos de %d bits"
@@ -290,6 +303,7 @@ def main():
               "%d diferentes da rede de larguras próprias"
               % (r["nome"], r["forma"], r["pesos"], r["produtos"], r["nao_nulos"], r["vieses"], r["jatos"],
                  r["diferentes_da_rede_propria"]))
+    print("confere com, em build/:  aurora sim %s/npu_tb.v" % rel(destino))
 
 
 if __name__ == "__main__":

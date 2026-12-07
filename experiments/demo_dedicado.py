@@ -7,9 +7,6 @@ Uso, da raiz do projeto:
 Para cada rede e cada número de multiplicadores abaixo: gera_dedicado escreve
 o circuito em build/, `aurora sim` roda o testbench gerado, e o resultado
 vai para results/dedicado.md, ao lado dos ciclos da mesma rede na NPU.
-
-No fim o testbench do projeto fica sem escolha: `aurora sim tb/npu_tb.v` o
-põe de volta.
 """
 import argparse
 import pathlib
@@ -20,7 +17,7 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "tools"))
 from gera_dedicado import ciclos, descreve, gera, gera_serie
 
-from caminhos import RAIZ, PROJETO, RTL, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, NUCLEO_NPU, NUCLEO_DENSA, ADAPTADOR_LINK, rel, mostra  # noqa: E402,F401
+from caminhos import RAIZ, HARDWARE, PROJETO, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, prepara_build, pasta_gerada  # noqa: E402,F401
 SAIDA = MEDIDAS / "dedicado.md"
 
 # rede e os valores do botão; o maior que adianta é o número de produtos da rede

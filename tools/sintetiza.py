@@ -32,9 +32,9 @@ $readmemb valer com o nome de arquivo de cada processador, e roda na pasta
 do processador, onde estão os .mif.
 
 Os SAPHOs com NPU são os conjuntos de demo_sapho_npu.py que já foram gerados
-e compilados: o processador, rtl/adapters/link_sapho.v e a rede em série,
+e compilados: o processador, hardware/modules/sys/link_sapho.v e a rede em série,
 sintetizados juntos, e o processador sozinho, para ver quanto dele sobrou.
-O conjunto é sintetizado da raiz do projeto, por causa dos caminhos dos
+O conjunto é sintetizado de build/, por causa dos caminhos dos
 .hex da rede, e os .mif do processador são copiados para lá (a AURORA faz o
 mesmo quando simula; o git não os guarda).
 """
@@ -57,7 +57,7 @@ from demo_sapho import SAPHOS  # noqa: E402
 from demo_sapho_npu import CONJUNTOS  # noqa: E402
 from gera_dedicado import ciclos, descreve, gera, gera_serie  # noqa: E402
 
-from caminhos import RAIZ, PROJETO, RTL, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, NUCLEO_NPU, NUCLEO_DENSA, ADAPTADOR_LINK, rel, mostra  # noqa: E402,F401
+from caminhos import RAIZ, HARDWARE, PROJETO, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, prepara_build, pasta_gerada  # noqa: E402,F401
 
 def bundle():
     """a pasta do bundle da AURORA: a que `aurora tools` informa, ou a do Linux"""
@@ -87,11 +87,6 @@ DEDICADOS = [
 ]
 ALKAID = ["jet_mlp_b", "jet_tagger"]
 
-PORTAS_NPU = [("input", "clk"), ("input", "rst"), ("input", "cfg_we"), ("input [1:0]", "cfg_sel"),
-              ("input [23:0]", "cfg_addr"), ("input [AB-1:0]", "cfg_data"), ("input", "x_valid"),
-              ("input [XB-1:0]", "x_data"), ("output", "x_ready"), ("output", "y_valid"),
-              ("output [NM*XB-1:0]", "y_data"), ("output", "done")]
-
 FIM = ("techmap -map +/intel_alm/common/abc9_map.v; abc9 -exe {abc} -maxlut 6 -W 600; "
        "techmap -map +/intel_alm/common/abc9_unmap.v; techmap -map +/intel_alm/common/alm_map.v; "
        "opt -fast; clean; hierarchy -check; tee -q -o {json} stat -json")
@@ -115,15 +110,6 @@ def sintetiza(arquivos, topo, parametros=None):
             else:                           # o processador vem em `arquivos`, com o adaptador e a rede
                 arquivos = nucleo + list(arquivos)
             ler, parametros = "read_verilog -defer", None
-        if parametros:
-            # os parâmetros entram por um módulo de cima (o chparam do Yosys não aceita valor negativo)
-            topo_v = pathlib.Path(tmp) / "topo.v"
-            topo_v.write_text("module topo (%s);\n%s\n%s #(%s) u (%s);\nendmodule\n" % (
-                ", ".join(p[1] for p in PORTAS_NPU),
-                "\n".join("%s %s;" % p for p in PORTAS_NPU).replace("AB", str(parametros["AB"])).replace("XB", str(parametros["XB"])).replace("NM", str(parametros["NM"])),
-                topo, ", ".join(".%s(%d)" % p for p in parametros.items()),
-                ", ".join(".%s(%s)" % (p[1], p[1]) for p in PORTAS_NPU)), encoding="utf-8")
-            arquivos, topo = list(arquivos) + [topo_v], "topo"
         # os caminhos com barra para a frente, que o roteiro do Yosys aceita em qualquer sistema
         roteiro = "%s %s; " % (ler, " ".join(pathlib.Path(a).as_posix() for a in arquivos))
         roteiro += "synth_intel_alm -family cyclonev -top %s -noiopad -noclkbuf -run :map_luts; " % topo
@@ -150,14 +136,12 @@ def resume(celulas):
 def tarefas_npu():
     tarefas = []
     for nome, redes, mult, esparsa in PEDIDOS:
-        npu, _ = compila([REDES / r for r in redes], 1, mult, esparsa)
-        par = {k: npu[k] for k in compila_npu.NOMES}
+        npu, _, destino = compila([REDES / r for r in redes], 1, mult, esparsa)
         blocos = [b for b, tem in (("ReLU", npu["HAS_RELU"]), ("conv1D", npu["HAS_CONV"]),
                                    ("deslocador variável", npu["FIXED_SHIFT"] < 0),
                                    ("%d MACs" % mult, mult > 1), ("pula nulos", esparsa)) if tem]
         tarefas.append(("npu", nome, [", ".join(blocos) or "nenhum", "%d" % npu["WMAX"]],
-                        NUCLEO_NPU, "npu", par))
-    compila([REDES / "jet_tagger", REDES / "jet_mlp_b"])      # o roteiro padrão de volta
+                        MODULOS + [rel(destino / "npu.v")], "npu", None))
     return tarefas
 
 
@@ -168,7 +152,7 @@ def tarefas_dedicado():
             destino, plano, camadas = gera(REDES / nome, mult, 30)
             lat = sum(ciclos(c, f) for c, f in zip(camadas, plano))
             tarefas.append(("dedicado", "%s, botão %d" % (nome, mult), [descreve(plano), "%d" % lat],
-                            NUCLEO_DENSA + [rel(destino / "net.v")],
+                            MODULOS + [rel(destino / "net.v")],
                             "net_" + nome, None))
     return tarefas
 
@@ -179,7 +163,7 @@ def tarefas_serie():
         destino, npu, lat = gera_serie(REDES / nome, nm, 30, esparsa)
         tarefas.append(("serie", "%s, %d MACs%s" % (nome, nm, ", pula nulos" if esparsa else ""),
                         ["%d" % nm, "%d" % lat],
-                        NUCLEO_NPU + [rel(destino / "net.v")],
+                        MODULOS + [rel(destino / "net.v")],
                         "net_" + nome, None))
     return tarefas
 
@@ -223,7 +207,7 @@ def tarefas_sapho_npu():
             tarefas.append(("sapho_npu", "%s, só o processador" % proc, ["%d" % m["bits"], ""], [], proc, "sapho"))
         tarefas.append(("sapho_npu", "%s com a NPU de %s, %d MAC%s" % (proc, m["rede"], m["mult"], "" if m["mult"] == 1 else "s"),
                         ["%d" % m["bits"], "%d" % m["latencia"]],
-                        [rel(fonte)] + NUCLEO_NPU + [ADAPTADOR_LINK, rel(GERADO / nome / "system.v")], nome, "conjunto"))
+                        [rel(fonte)] + MODULOS + [rel(GERADO / nome / "system.v")], nome, "conjunto"))
     return tarefas
 
 

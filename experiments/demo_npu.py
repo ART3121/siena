@@ -4,10 +4,11 @@ Uso, da raiz do projeto:
 
     python3 experiments/demo_npu.py [--jatos N]
 
-Para cada conjunto abaixo: compila_npu dimensiona a NPU e escreve o roteiro,
-`aurora sim tb/npu_tb.v` roda o Verilog, e o resultado (parâmetros gerados,
-blocos presentes, ciclos por jato, erros) vai para results/npu_conjuntos.md.
-O rtl/core/npu.v é o mesmo em todos; só mudam os parâmetros. Depois dos conjuntos
+Para cada conjunto abaixo: compila_npu dimensiona a NPU e escreve o topo dela,
+o roteiro e o testbench em build/, `aurora sim` roda o testbench, e o resultado
+(parâmetros gerados, blocos presentes, ciclos por jato, erros) vai para
+results/npu_conjuntos.md. Os módulos são os mesmos em todos; o topo de cada NPU
+só tem os blocos que as redes dela usam. Depois dos conjuntos
 com um MAC vêm alguns com mais MACs e com o bloco que pula os pesos nulos.
 """
 import argparse
@@ -19,7 +20,7 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "tools"))
 from compila_npu import compila
 
-from caminhos import RAIZ, PROJETO, RTL, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, NUCLEO_NPU, NUCLEO_DENSA, ADAPTADOR_LINK, rel, mostra  # noqa: E402,F401
+from caminhos import RAIZ, HARDWARE, PROJETO, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, prepara_build, pasta_gerada  # noqa: E402,F401
 SAIDA = MEDIDAS / "npu_conjuntos.md"
 
 CONJUNTOS = [
@@ -53,9 +54,12 @@ PEDIDOS = [(nome, redes, 1, False) for nome, redes in CONJUNTOS] + [
 ]
 
 
-def simula():
-    r = subprocess.run(["aurora", "sim", "tb/npu_tb.v", "--timeout", "900"],
+def simula(destino):
+    tb = rel(destino / "npu_tb.v")
+    r = subprocess.run(["aurora", "sim", tb, "--timeout", "900"],
                        cwd=PROJETO, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    # a AURORA põe no projeto todo testbench que simula: este sai de novo
+    subprocess.run(["aurora", "remove", tb], cwd=PROJETO, capture_output=True, text=True)
     texto = r.stdout + r.stderr
     redes = [tuple(int(v) for v in m) for m in re.findall(
         r"network \d+: (\d+) words loaded, (\d+) samples, (\d+) cycles per sample, (\d+) errors", texto)]
@@ -73,9 +77,9 @@ def main():
                "|---|---|---|---|---|---|---|---|---|---|"]
     falhou = False
     for nome, redes, mult, esparsa in PEDIDOS:
-        npu, resumo = compila([REDES / r for r in redes], a.jatos, mult, esparsa)
+        npu, resumo, destino = compila([REDES / r for r in redes], a.jatos, mult, esparsa)
         pedido = "%d | %s" % (mult, "sim" if esparsa else "não")
-        passou, medidas, texto = simula()
+        passou, medidas, texto = simula(destino)
         if not passou or len(medidas) != len(redes):
             falhou = True
             print("FALHOU: %s\n%s" % (nome, texto[-2000:]))
@@ -93,8 +97,8 @@ def main():
     SAIDA.parent.mkdir(exist_ok=True)
     SAIDA.write_text(encoding="utf-8", data=
         "# Uma NPU por conjunto de redes\n\n"
-        "Escrito por experiments/demo_npu.py. O rtl/core/npu.v é o mesmo em todas as linhas; os parâmetros\n"
-        "são os que tools/compila_npu.py escolheu para o conjunto. Simulação no Icarus, saídas\n"
+        "Escrito por experiments/demo_npu.py. Os módulos são os mesmos em todas as linhas; o topo de cada\n"
+        "NPU e os parâmetros são os que tools/compila_npu.py escreveu para o conjunto. Simulação no Icarus, saídas\n"
         "conferidas bit a bit contra o modelo de referência, %d jatos por rede.\n\n"
         "## O que foi gerado\n\n%s\n\n## O que rodou\n\n%s\n"
         % (a.jatos, "\n".join(geradas), "\n".join(rodadas)))

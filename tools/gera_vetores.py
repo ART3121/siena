@@ -13,7 +13,7 @@ camadas anteriores no modelo, então a entrada da camada é a que ela vê na
 rede. APERTA tira esse número de bits da saída da camada, só para o teste
 exercitar a saturação, que com as larguras da rede quase não acontece. NM é
 o número de MACs da camada e NP os produtos por ciclo de cada um (sem eles, 1):
-  dense_weights.hex      a memória de pesos, no formato de rtl/core/dense.v
+  dense_weights.hex      a memória de pesos, no formato de hardware/modules/sys/dense.v
   dense_bias.hex         um viés por saída, na escala do acumulador
   dense_x.hex            VETORES * ENTRADAS entradas
   dense_y.hex            VETORES * SAIDAS saídas esperadas
@@ -31,7 +31,7 @@ from densa import densa, mac
 from gera_dedicado import memorias
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from caminhos import RAIZ, PROJETO, RTL, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, NUCLEO_NPU, NUCLEO_DENSA, ADAPTADOR_LINK, rel, mostra  # noqa: E402,F401
+from caminhos import RAIZ, HARDWARE, PROJETO, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, prepara_build, pasta_gerada  # noqa: E402,F401
 DESTINO = VETORES
 REDE = REDES / "jet_tagger" / "rede_fixa.json"
 

@@ -15,7 +15,7 @@ do processador vem do bundle da AURORA. `--latencia N` anota os ciclos por
 inferência dele, que este script não mede.
 
 O Quartus é o de QUARTUS_ROOTDIR. O projeto de cada circuito é montado em
-quartus/PASTA/ (fora do git), com cópias de rtl/ e de build/PASTA/ nos mesmos
+quartus/PASTA/ (fora do git), com cópias de hardware/modules/ e de build/PASTA/ nos mesmos
 caminhos relativos, porque o $readmemh das memórias usa caminhos a partir da
 raiz do projeto.
 
@@ -44,7 +44,7 @@ import sys
 import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from caminhos import RAIZ, PROJETO, RTL, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, NUCLEO_NPU, NUCLEO_DENSA, ADAPTADOR_LINK, rel, mostra  # noqa: E402,F401
+from caminhos import RAIZ, HARDWARE, PROJETO, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, prepara_build, pasta_gerada  # noqa: E402,F401
 TRABALHO = QUARTUS
 SAIDA = MEDIDAS / "quartus.md"
 GUARDADO = MEDIDAS / "quartus.json"
@@ -52,8 +52,6 @@ PADRAO = ["tile_cnn_serie_m%d" % m for m in (1, 2, 4, 8, 16)]
 DISPOSITIVO = "5CSEBA6U23I7"        # a Cyclone V da DE10-Nano
 LIMITE = 3600                       # segundos por passo do Quartus
 
-FONTES = {True: NUCLEO_NPU,             # em série
-          False: NUCLEO_DENSA}          # em camadas
 SAPHO = ["processor.v", "core.v", "ula.v", "addr_dec.v", "instr_dec.v"]      # a biblioteca do processador, no bundle
 
 
@@ -113,10 +111,18 @@ def monta(item, periodo, dispositivo):
         origem = GERADO / item
         principal = origem / "net.v"
         assert principal.exists(), "não há %s" % mostra(principal)
-        fontes = FONTES["_serie_" in item] + [rel(principal)]
-        for f in fontes + [rel(h) for h in origem.glob("*.hex")]:
-            (pasta / f).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(PROJETO / f, pasta / f)
+        # os módulos de hardware/modules/ em modules/, e o que foi gerado no mesmo caminho que tem em build/
+        # (net.v inclui npu.v e lê os .hex por esse caminho)
+        fontes = []
+        for m in MODULOS:
+            f = "modules/" + pathlib.Path(m).name
+            (pasta / "modules").mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(m, pasta / f)
+            fontes.append(f)
+        for g in [principal] + sorted(origem.glob("npu.v")) + sorted(origem.glob("*.hex")):
+            (pasta / rel(g)).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(g, pasta / rel(g))
+        fontes.append(rel(principal))
     topo, lista = portas(principal.read_text(encoding="utf-8"))
     assert ("clk", False) in lista, "o topo não tem a porta clk"
     qsf = ['set_global_assignment -name FAMILY "Cyclone V"',

@@ -7,11 +7,11 @@ Uso, da raiz do projeto:
 PASTA tem um rede_fixa.json (de quantiza_rede.py). M é o botão: quantos
 multiplicadores o circuito inteiro pode ter. O gerador tem duas formas:
 
-  camadas  uma rtl/core/dense.v por camada, cada uma com os seus multiplicadores,
+  camadas  uma hardware/modules/sys/dense.v por camada, cada uma com os seus multiplicadores,
            ligadas em cadeia; as ativações ficam em registros. Só camadas
            densas. De um multiplicador por camada ao número de produtos da
            rede. Escreve em build/NOME_mM/.
-  serie    as camadas uma depois da outra no mesmo hardware: rtl/core/npu.v com os
+  serie    as camadas uma depois da outra no mesmo hardware: a NPU (escreve_npu.py) com os
            comandos, os pesos e os vieses fixos em memória e sem porta de
            carga; as ativações ficam em memória. M MACs, potência de 2 (um M
            que não seja é arredondado para baixo). Faz conv1D. Com --esparsa
@@ -26,9 +26,9 @@ multiplicador. Na série, mais MACs que saídas na maior camada não adiantam,
 e numa conv1D o número de MACs tem que dividir os filtros: M é limitado a
 isso. Na forma camadas:
 
-  net.v                 o circuito: módulo net_NOME, uma rtl/core/dense.v por
+  net.v                 o circuito: módulo net_NOME, uma hardware/modules/sys/dense.v por
                          camada, ligadas por dado, válido e pronto
-  camadaL_pesos.hex      as memórias de cada camada, no formato de rtl/core/dense.v
+  camadaL_pesos.hex      as memórias de cada camada, no formato de hardware/modules/sys/dense.v
   camadaL_vies.hex
   net_tb.v              o testbench: os N primeiros jatos de teste da rede
   net_x.hex, net_y.hex (sem --jatos, todos) e as saídas que o modelo de
@@ -55,9 +55,10 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import compila_npu  # noqa: E402
+import escreve_npu  # noqa: E402
 from densa import camada as passa_camada  # noqa: E402
 
-from caminhos import RAIZ, PROJETO, RTL, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, NUCLEO_NPU, NUCLEO_DENSA, ADAPTADOR_LINK, rel, mostra  # noqa: E402,F401
+from caminhos import RAIZ, HARDWARE, PROJETO, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, prepara_build, pasta_gerada  # noqa: E402,F401
 
 
 def teto(a, b):
@@ -147,8 +148,7 @@ def gera(pasta, mult=None, jatos=None):
     mult = mult or len(camadas)
     plano = planeja(camadas, mult)
     nome = pasta.name
-    destino = GERADO / ("%s_m%d" % (nome, mult))
-    destino.mkdir(parents=True, exist_ok=True)
+    destino = pasta_gerada("%s_m%d" % (nome, mult))
     onde = rel(destino)
 
     # o circuito
@@ -272,8 +272,7 @@ def gera_serie(pasta, mult=1, jatos=None, esparsa=False):
     nm = macs_serie(camadas, mult)
     npu, [(pesos, vies)] = compila_npu.dimensiona([rede], nm, esparsa)
     nome = pasta.name
-    destino = GERADO / ("%s_serie_m%d%s" % (nome, nm, "_esparsa" if esparsa else ""))
-    destino.mkdir(parents=True, exist_ok=True)
+    destino = pasta_gerada("%s_serie_m%d%s" % (nome, nm, "_esparsa" if esparsa else ""))
     onde = rel(destino)
     kb = npu["AMAX"].bit_length() - 1
     pw = npu["WB"] + kb + 1 if esparsa else npu["WB"]
@@ -301,8 +300,9 @@ def gera_serie(pasta, mult=1, jatos=None, esparsa=False):
          "//              hardware, with the network fixed in memory. %d MACs%s." % (nm, ", skipping zero weights" if esparsa else ""),
          "//              Latency: %d cycles from the first input to done." % previsto,
          "//              The inputs arrive one per cycle; the %d outputs leave in groups" % saidas,
-         "//              of %d (see rtl/core/npu.v)." % nm,
+         "//              of %d. The NPU is npu.v, next to this file." % nm,
          "// " + "=" * 72 + " //",
+         '`include "%s/npu.v"' % onde, "",
          "module net_%s (" % nome,
          "    input                  clk,",
          "    input                  rst,",
@@ -314,13 +314,8 @@ def gera_serie(pasta, mult=1, jatos=None, esparsa=False):
          "    output                 done",
          ");", "",
          "// Instances",
-         "    npu #("]
-    v += ["        .%s(%d)," % (n, npu[n]) for n in compila_npu.NOMES]
-    v += ["        .N_INPUTS(%d)," % entradas,
-          '        .CMD_FILE("%s/comandos.hex"),' % onde,
-          '        .WEIGHTS_FILE("%s/pesos.hex"),' % onde,
-          '        .BIAS_FILE("%s/vies.hex")' % onde,
-          "    ) u_npu (",
+         "    npu u_npu ("]
+    v += [
           "        .clk(clk),",
           "        .rst(rst),",
           "        .cfg_we(1'b0),",
@@ -335,6 +330,7 @@ def gera_serie(pasta, mult=1, jatos=None, esparsa=False):
           "        .done(done)",
           "    );", "", "endmodule", ""]
     (destino / "net.v").write_text("\n".join(v), encoding="utf-8")
+    (destino / "npu.v").write_text(escreve_npu.npu_v(npu, {"dir": onde, "n_inputs": entradas}), encoding="utf-8")
 
     usados = rede["jatos"][:jatos]
     xs, ys = [], []
@@ -374,7 +370,7 @@ def main():
         print("escrito %s" % mostra(destino))
         print("  em série, %d MACs%s, latência prevista de %d ciclos"
               % (npu["NM"], ", pulando os pesos nulos" if a.esparsa else "", previsto))
-        print("  para conferir, em hardware/: aurora sim %s/net_tb.v" % rel(destino))
+        print("  para conferir, em build/: aurora sim %s/net_tb.v" % rel(destino))
         return
     destino, plano, camadas = gera(a.pasta, a.mult, a.jatos)
     print("escrito %s" % mostra(destino))
@@ -383,7 +379,7 @@ def main():
               % (c["nome"], c["entradas"], c["saidas"], nm, npc, nm * npc, ciclos(c, (nm, npc))))
     print("  %d multiplicadores, latência prevista de %d ciclos"
           % (sum(nm * npc for nm, npc in plano), sum(ciclos(c, f) for c, f in zip(camadas, plano))))
-    print("  para conferir, em hardware/: aurora sim %s/net_tb.v" % rel(destino))
+    print("  para conferir, em build/: aurora sim %s/net_tb.v" % rel(destino))
 
 
 if __name__ == "__main__":

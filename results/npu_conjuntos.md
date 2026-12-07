@@ -1,7 +1,7 @@
 # Uma NPU por conjunto de redes
 
-Escrito por experiments/demo_npu.py. O rtl/core/npu.v é o mesmo em todas as linhas; os parâmetros
-são os que tools/compila_npu.py escolheu para o conjunto. Simulação no Icarus, saídas
+Escrito por experiments/demo_npu.py. Os módulos são os mesmos em todas as linhas; o topo de cada
+NPU e os parâmetros são os que tools/compila_npu.py escreveu para o conjunto. Simulação no Icarus, saídas
 conferidas bit a bit contra o modelo de referência, 20 jatos por rede.
 
 ## O que foi gerado

@@ -1,0 +1,40 @@
+`timescale 1ns / 1ps
+// ======================================================================== //
+// Module Name: requant_bank
+// Author:      Arthur Araújo Martins
+// Date:        2026-12-07
+//
+// Description: NM requant lanes side by side, one per MAC, sharing the
+//              shift and relu_en of the layer. Lane m reads acc and bias at
+//              [m*AB +: AB] and writes y at [m*YB +: YB]. Combinational.
+// ======================================================================== //
+module requant_bank #(
+    parameter NM = 1,                   // lanes
+    parameter AB = 40,                  // accumulator bits
+    parameter YB = 16,                  // output bits
+    parameter SB = 8                    // shift bits
+)(
+    input  [NM*AB-1:0] acc,
+    input  [NM*AB-1:0] bias,
+    input     [SB-1:0] shift,
+    input              relu_en,
+    output [NM*YB-1:0] y
+);
+
+// Instances
+    genvar m;
+    generate for (m = 0; m < NM; m = m + 1) begin : g_lane
+        requant #(
+            .AB(AB),
+            .YB(YB),
+            .SB(SB)
+        ) u_requant (
+            .acc(acc[m*AB +: AB]),
+            .bias(bias[m*AB +: AB]),
+            .shift(shift),
+            .relu_en(relu_en),
+            .y(y[m*YB +: YB])
+        );
+    end endgenerate
+
+endmodule

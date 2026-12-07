@@ -7,13 +7,16 @@
 
 > Relatório do pré-projeto, como estava no README até 2026-12-07. Os números
 > continuam valendo; os caminhos são os de antes da reorganização:
-> `modelo/` virou `tools/` e `experiments/`, `gerado/` virou `hardware/build/`,
-> `redes/` virou `networks/`, `medidas/` virou `results/`, `rtl/` e `tb/`
-> foram para `hardware/` (com `rtl/core`, `rtl/mem` e `rtl/adapters`), os
-> moldes `*.modelo` viraram `hardware/templates/*.template`, e no Verilog os
-> nomes passaram para o inglês (`densa` virou `dense`, `macp` virou `mac_par`,
-> `rede.v` virou `net.v`, `conjunto.v` virou `system.v`). O README da raiz
-> diz como rodar hoje.
+> `modelo/` virou `tools/` e `experiments/`, `gerado/` virou `build/` (um
+> projeto AURORA à parte), `redes/` virou `networks/`, `medidas/` virou
+> `results/`, `rtl/` virou `hardware/modules/` (por nível: `core`, `mem`,
+> `sys`) e `tb/` virou `hardware/tb/`, os moldes `*.modelo` viraram
+> `tools/templates/*.template`, e no Verilog os nomes passaram para o inglês
+> (`densa` virou `dense`, `macp` virou `mac_par`, `rede.v` virou `net.v`,
+> `conjunto.v` virou `system.v`). A `npu.v` única, com os blocos opcionais em
+> `generate`, foi dividida em módulos, e o topo de cada NPU passou a ser
+> escrito pelo compilador só com os blocos usados. O README da raiz diz como
+> rodar hoje.
 
 Pré-projeto do gerador de aceleradores de redes, para decidir se o projeto
 segue. Duas formas de pôr uma rede em Verilog, conferidas bit a bit contra

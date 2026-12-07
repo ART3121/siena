@@ -25,23 +25,27 @@ pre-project report, with every measurement, is in Portuguese in
 
 ## Layout
 
+SIENA's own hardware and what SIENA generates never share a folder.
+
 | Path | What it holds |
 |---|---|
-| `hardware/` | the AURORA project (`siena.spf`); simulation runs from here |
-| `hardware/rtl/core/` | `mac`, `mac_par`, `dense`, `npu` |
-| `hardware/rtl/mem/` | `rom`, `ram` |
-| `hardware/rtl/adapters/` | `link_sapho`: the SAPHO link to the network interface |
-| `hardware/tb/` | hand-written testbenches; `vectors/` is written by the tools |
-| `hardware/templates/` | testbench templates the generators fill |
-| `hardware/build/` | generator output, one folder per circuit (not in git) |
-| `tools/` | the generator: reference model, quantization, NPU compiler, circuit generators, synthesis |
+| `hardware/` | **SIENA's own hardware**, written by hand, with its AURORA project (`siena.spf`) |
+| `hardware/modules/core/` | units: `mac`, `mac_par`, `requant`, `lane_dec`, the pieces of the dense layer (`dense_*`, `x_rot_reg`), of the NPU (`npu_*`) and of the link (`link_*`) |
+| `hardware/modules/mem/` | `rom`, `ram`, and the NPU activation memory |
+| `hardware/modules/sys/` | blocks that only connect units: `dense` (one layer) and `link_sapho` (the SAPHO link to a network) |
+| `hardware/tb/` | testbenches of the modules; `vectors/` is written by `tools/gera_vetores.py` |
+| `build/` | **what SIENA generates** (not in git): one folder per circuit, the SAPHO processors, Quartus projects. It is an AURORA project of its own (`build.spf`), created by the tools, that takes the modules from `hardware/modules/` |
+| `tools/` | the generator: reference model, quantization, NPU compiler and NPU writer, circuit generators, synthesis; `templates/` holds the testbenches it fills |
 | `experiments/` | demos that sweep the generator and write `results/`, training and analysis scripts |
 | `networks/` | one folder per network: `rede.json` (float) and `rede_fixa.json` (fixed point, with test samples) |
 | `results/` | measured tables and figures |
 | `docs/` | visual identity, literature review, notes, and the study document (LaTeX) |
 
-The SAPHO processor folders (`hardware/<name>/`) are created by AURORA and
-the generators and are not tracked.
+There is no fixed NPU in `hardware/`. The NPU is assembled by the compiler:
+`tools/compila_npu.py` picks the blocks the networks use (conv1D window,
+padding, per-position bias, variable shift, ReLU, sparse form) and
+`tools/escreve_npu.py` writes a top, `build/<npu>/npu.v`, that instantiates
+only those, from `hardware/modules/`.
 
 ## Requirements
 
@@ -55,18 +59,25 @@ the generators and are not tracked.
 
 ## Running
 
-From the repository root. The generators print where their output went and the
-`aurora sim` line that checks it; run that line from `hardware/`.
+SIENA's own modules, from `hardware/`:
 
 ```sh
-python3 tools/compila_npu.py                              # compile jet_tagger and jet_mlp_b for the NPU
-(cd hardware && aurora sim tb/npu_tb.v)                   # both networks on the same NPU
+aurora sim tb/dense_tb.v                 # also tb/mac_tb.v, tb/link_sapho_tb.v
+aurora check --lint
+```
+
+The generator, from the repository root. Each generator prints the
+`aurora sim` line that checks its output; run that line from `build/`.
+
+```sh
+python3 tools/compila_npu.py                                    # an NPU for jet_tagger and jet_mlp_b
+(cd build && aurora sim npu_jet_tagger_jet_mlp_b_m1/npu_tb.v)   # both networks on the same NPU
 
 python3 tools/gera_dedicado.py networks/jet_tagger --mult 133   # dedicated, 133 multipliers
-(cd hardware && aurora sim build/jet_tagger_m133/net_tb.v)
+(cd build && aurora sim jet_tagger_m133/net_tb.v)
 
 python3 tools/gera_sapho_npu.py networks/jet_tagger --mult 16   # SAPHO with a 16-MAC NPU on the link
-(cd hardware && aurora sim build/sapho_jet_tagger_link_m16/sapho_npu_tb.v --fast)
+(cd build && aurora sim sapho_jet_tagger_link_m16/sapho_npu_tb.v --fast)
 
 python3 experiments/demo_npu.py          # sweeps; each writes its table to results/
 python3 experiments/demo_dedicado.py
@@ -74,9 +85,6 @@ python3 experiments/demo_sapho.py
 python3 experiments/demo_sapho_npu.py
 python3 tools/sintetiza.py               # Yosys, Cyclone V
 ```
-
-AURORA adds every simulated testbench to the project; the demos remove
-theirs. `aurora sim tb/npu_tb.v` makes the NPU testbench the default again.
 
 A single `siena` command, with one configuration file per network and an
 AURORA project per output, is the next step and will replace these scripts.
@@ -105,8 +113,12 @@ They are only needed to train, quantize or analyze again.
 
 ## Verilog style
 
-One module per file, with a header block (module name, author, date,
-description), 4-space indentation, ANSI ports one per line with aligned
-types and widths, named connections one per line, and synchronous reset.
-Identifiers are in English, except the SAPHO link pins (`toma`, `valeu`,
-`cade`, `taqui`, `toma_dado`, `cade_dado`), which keep the processor's names.
+Small modules that do one thing, and blocks that only connect them: a
+block in `sys/` declares wires, slices buses and instantiates units, with no
+logic of its own. Registers stay inside the unit that uses them. Each file
+has one module and a header block (module name, author, date, description),
+4-space indentation, ANSI ports one per line with aligned types and widths,
+named connections one per line, and synchronous reset. Optional blocks are
+chosen by the generator, not by `generate`. Identifiers are in English,
+except the SAPHO link pins (`toma`, `valeu`, `cade`, `taqui`, `toma_dado`,
+`cade_dado`), which keep the processor's names.

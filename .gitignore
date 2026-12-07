@@ -5,21 +5,14 @@
 # Downloaded datasets: where each one comes from is in the README
 /networks/*/dados/
 
-# Everything the generator writes; rebuilt by the scripts in tools/
-/hardware/build/
+# Everything SIENA generates: circuits, SAPHO processors, Quartus projects.
+# It is an AURORA project of its own, rebuilt by the scripts in tools/
+/build/
 
-# What AURORA rebuilds: work folder, waveforms, the SAPHO processors written by
-# tools/gera_sapho*.py, and the memory copies it puts at the project root
+# What AURORA writes when it simulates SIENA's own modules
 .aurora8/
 *.fst
 *.vvp
-/hardware/*/
-!/hardware/rtl/
-!/hardware/tb/
-!/hardware/templates/
-/hardware/*.mif
-/hardware/pc_*_mem.txt
-/hardware/wave/
 
 # The study document's LaTeX build folder
 /docs/siena/build/

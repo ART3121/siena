@@ -4,7 +4,7 @@
 // Author:      Arthur Araújo Martins
 // Date:        2026-12-04
 //
-// Description: Checks rtl/core/dense.v against the reference model: NV
+// Description: Checks modules/sys/dense.v against the reference model: NV
 //              inputs, each with its NO expected outputs. The vectors and the
 //              layer parameters (dense_param.vh) come from
 //              tools/gera_vetores.py.

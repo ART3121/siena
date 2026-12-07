@@ -6,7 +6,7 @@
 //
 // Description: Multiply-accumulate of NP products per cycle: adds NP terms
 //              w * x at once and accumulates them. With NP = 1 it is
-//              rtl/core/mac.v, and the control signals are the same:
+//              mac.v, and the control signals are the same:
 //                clr and en   start a new sum with this cycle's terms
 //                clr alone    clear the accumulator
 //                en alone     acc <= acc + sum of the NP products

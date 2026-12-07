@@ -4,7 +4,7 @@
 // Author:      Arthur Araújo Martins
 // Date:        2026-12-04
 //
-// Description: Checks rtl/core/mac.v against the reference model: NS sums
+// Description: Checks modules/core/mac.v against the reference model: NS sums
 //              of N terms, one after the other, with no cycle between them.
 //              The vectors come from tools/gera_vetores.py; N and NS are its
 //              ENTRADAS and SOMAS.

@@ -23,7 +23,7 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "tools"))
 from gera_sapho import gera  # noqa: E402
 
-from caminhos import RAIZ, PROJETO, RTL, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, NUCLEO_NPU, NUCLEO_DENSA, ADAPTADOR_LINK, rel, mostra  # noqa: E402,F401
+from caminhos import RAIZ, HARDWARE, PROJETO, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, prepara_build, pasta_gerada  # noqa: E402,F401
 SAIDA = MEDIDAS / "sapho.md"
 GUARDADO = MEDIDAS / "sapho.json"
 
@@ -86,8 +86,6 @@ def main():
         print("%-22s %5d instruções, latência %s, um jato a cada %s, cantos %s: passou (%s jatos e %s cantos)"
               % (g["nome"], ins, faixa(lmin, lmax), faixa(pmin, pmax), faixa(cmin, cmax), jatos, cantos), flush=True)
         aurora("proc", "set", g["nome"], "--clocks", str(2 * int(pmax) + 100))
-    # o testbench padrão do projeto de volta
-    aurora("sim", "tb/npu_tb.v", "--timeout", "600")
     SAIDA.parent.mkdir(exist_ok=True)
     texto = ["# A rede em C± no SAPHO", "",
              "Escrito por experiments/demo_sapho.py. Cada processador roda a rede inteira em C±, compilado pelo",

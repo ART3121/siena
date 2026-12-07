@@ -25,7 +25,7 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "tools"))
 from gera_sapho_npu import gera  # noqa: E402
 
-from caminhos import RAIZ, PROJETO, RTL, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, NUCLEO_NPU, NUCLEO_DENSA, ADAPTADOR_LINK, rel, mostra  # noqa: E402,F401
+from caminhos import RAIZ, HARDWARE, PROJETO, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, prepara_build, pasta_gerada  # noqa: E402,F401
 SAIDA = MEDIDAS / "sapho_npu.md"
 GUARDADO = MEDIDAS / "sapho_npu.json"
 
@@ -108,13 +108,11 @@ def main():
             faixa(s[0] / lmax, s[1] / lmax, "%.1f") if s else "?"))
         print("%-28s %3d instruções, latência %s (entrega %d, rede %d, devolução %d): passou (%d vetores e %d cantos)"
               % (g["nome"], ins, faixa(lmin, lmax), entrega, na_rede, devolve, vetores, cantos), flush=True)
-    # o testbench padrão do projeto de volta
-    aurora("sim", "tb/npu_tb.v", "--timeout", "600")
     SAIDA.parent.mkdir(exist_ok=True)
     texto = ["# O SAPHO com a NPU no link", "",
              "Escrito por experiments/demo_sapho_npu.py. Em cada conjunto, um processador SAPHO lê a janela em",
              "`in(0)`, entrega à NPU pelo link 0 (`toma_sync`), pega as saídas (`cade_sync`) e escreve em",
-             "`out(0)`; entre os dois fica rtl/adapters/link_sapho.v. O testbench de build/sapho_NOME/",
+             "`out(0)`; entre os dois fica hardware/modules/sys/link_sapho.v. O testbench de build/sapho_NOME/",
              "confere as saídas contra o modelo de referência e conta os ciclos. A latência vai do ciclo em",
              "que o programa pede a primeira entrada ao ciclo em que entrega a última saída, e sai em três",
              "trechos: a entrega (até a NPU receber a última entrada), a rede (daí ao fim da NPU) e a",

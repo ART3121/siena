@@ -4,7 +4,9 @@
 // Author:      Arthur Araújo Martins
 // Date:        2026-12-04
 //
-// Description: Checks rtl/core/npu.v against the reference model, with more
+// Description: Written by tools/compila_npu.py from
+//              tools/templates/npu_tb.v.template: do not edit.
+//              Checks the NPU in @DIR@ against the reference model, with more
 //              than one network on the same hardware: for each network it
 //              loads commands, weights and biases through the load port,
 //              runs the test samples and checks every output. Between one
@@ -13,12 +15,14 @@
 //              result, without dumping the waveform: vvp ... +nowave
 //
 //              It follows the script written by tools/compila_npu.py (the
-//              format is documented there), which also picks the NPU
-//              parameters (npu_param.vh).
+//              format is documented there), which also writes the NPU
+//              (npu.v) and its widths (npu_param.vh).
 // ======================================================================== //
+`include "@DIR@/npu.v"
+
 module npu_tb;
 
-`include "tb/vectors/npu_param.vh"
+`include "@DIR@/npu_param.vh"
 
     reg                  clk      = 0;
     reg                  rst      = 1;
@@ -34,23 +38,7 @@ module npu_tb;
     wire     [NM*XB-1:0] y_data;
 
 // Instances
-    npu #(
-        .XB(XB),
-        .WB(WB),
-        .AB(AB),
-        .AMAX(AMAX),
-        .WMAX(WMAX),
-        .BMAX(BMAX),
-        .LMAX(LMAX),
-        .SB(SB),
-        .HAS_RELU(HAS_RELU),
-        .HAS_CONV(HAS_CONV),
-        .FIXED_SHIFT(FIXED_SHIFT),
-        .NM(NM),
-        .SPARSE(SPARSE),
-        .HAS_PAD(HAS_PAD),
-        .HAS_POS_BIAS(HAS_POS_BIAS)
-    ) dut (
+    npu dut (
         .clk(clk),
         .rst(rst),
         .cfg_we(cfg_we),
@@ -92,7 +80,7 @@ module npu_tb;
             $dumpfile("npu_tb.fst");
             $dumpvars(0, npu_tb);
         end
-        $readmemh("tb/vectors/npu_script.hex", script);
+        $readmemh("@DIR@/npu_script.hex", script);
 
         for (n = 0; n < NREG; n = n + 1) begin
             {op, addr, data} = script[n];

@@ -52,7 +52,7 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from densa import camada as passa_camada  # noqa: E402
 
-from caminhos import RAIZ, PROJETO, RTL, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, NUCLEO_NPU, NUCLEO_DENSA, ADAPTADOR_LINK, rel, mostra  # noqa: E402,F401
+from caminhos import RAIZ, HARDWARE, PROJETO, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, prepara_build, pasta_gerada  # noqa: E402,F401
 FORMAS = ("laco", "dirac")
 
 
@@ -164,6 +164,7 @@ def gera(pasta, forma="laco", bits=32, jatos=None):
         sys.exit("gera_sapho.py: o SAPHO tem palavra de 2 a 32 bits")
 
     nome = "%s_%s%s" % (pasta.name, forma, "" if bits == 32 else "_b%d" % bits)
+    prepara_build()
     proc = PROJETO / nome
     if not (proc / (nome + ".cmm")).exists():
         r = subprocess.run(["aurora", "proc", "add", nome], cwd=PROJETO, capture_output=True, text=True)
@@ -184,7 +185,7 @@ def gera(pasta, forma="laco", bits=32, jatos=None):
         y += saidas
     (proc / "input_0.txt").write_text("".join("%d\n" % v for v in x))
 
-    destino = GERADO / ("sapho_" + nome)
+    destino = pasta_gerada("sapho_" + nome)
     destino.mkdir(parents=True, exist_ok=True)
     (destino / "x.hex").write_text(hexa(x, bits))
     (destino / "y.hex").write_text(hexa(y, bits))
@@ -213,7 +214,7 @@ def main():
     print("processador %s, palavra de %d bits (as somas pedem %d)" % (g["nome"], a.bits, g["bits"]))
     print("%d jatos de teste, com %d ativações saturadas; %d vetores de canto, com %d"
           % (g["jatos"], g["saturou"][0], g["cantos"], g["saturou"][1]))
-    print("confere com, em hardware/:  aurora sim %s/sapho_tb.v" % rel(g["destino"]))
+    print("confere com, em build/:  aurora sim %s/sapho_tb.v" % rel(g["destino"]))
 
 
 if __name__ == "__main__":

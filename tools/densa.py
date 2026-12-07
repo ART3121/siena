@@ -36,7 +36,7 @@ def satura(v, bits):
 
 
 def mac(w, x, bits_acc):
-    """soma de w[k] * x[k], como o acumulador de rtl/core/mac.v a entrega"""
+    """soma de w[k] * x[k], como o acumulador de hardware/modules/core/mac.v a entrega"""
     acc = 0
     for wk, xk in zip(w, x):
         acc += wk * xk

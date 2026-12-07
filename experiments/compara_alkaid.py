@@ -37,7 +37,7 @@ from alkaid.codegen import RTLModel  # noqa: E402
 from alkaid.trace import FVArrayInput, trace  # noqa: E402
 from alkaid.trace.ops import quantize, relu  # noqa: E402
 
-from caminhos import RAIZ, PROJETO, RTL, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, NUCLEO_NPU, NUCLEO_DENSA, ADAPTADOR_LINK, rel, mostra  # noqa: E402,F401
+from caminhos import RAIZ, HARDWARE, PROJETO, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, prepara_build, pasta_gerada  # noqa: E402,F401
 BUNDLE = pathlib.Path.home() / ".local/share/aurora/toolchain/oss-cad-suite/bin"
 
 
@@ -91,7 +91,7 @@ def main():
     print("  combinacional: %d operações, custo %.0f (o alkaid soma os bits de cada somador)"
           % (len(comb.ops), comb.cost))
 
-    destino = GERADO / ("alkaid_%s" % pasta.name)
+    destino = pasta_gerada("alkaid_%s" % pasta.name)
     modelo = RTLModel(comb, destino, flavor="verilog", latency_cutoff=corte)
     modelo.write()
     print("  Verilog em %s, com registro a cada %g somadores em série" % (mostra(destino), corte))
