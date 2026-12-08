@@ -7,7 +7,7 @@ instantiates only those, from hardware/modules/. Every number is fixed here;
 the top has no parameters.
 
 npu_v(npu, fixa) returns the Verilog. npu is the dict of compila_npu.dimensiona.
-fixa, for the serial dedicated circuit, is {"dir": the folder of npu.v
+fixa, for an NPU with the network fixed in memory (npu_fixed.py), is {"dir": the folder of npu.v
 relative to its circuit's project ("." for the project's own folder),
 "n_inputs": inputs}: the memories start with the .hex files next to npu.v
 (comandos.hex, pesos.hex, vies.hex) and the number of inputs is a constant.

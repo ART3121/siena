@@ -17,6 +17,14 @@
 > `generate`, foi dividida em módulos, e o topo de cada NPU passou a ser
 > escrito pelo compilador só com os blocos usados. O README da raiz diz como
 > rodar hoje.
+>
+> Os nomes também mudaram (2026-12-08): o SIENA passou a se organizar por
+> arquitetura. O circuito dedicado em série virou a NPU com a rede fixa na
+> memória (`architecture = "npu"`); o circuito dedicado em camadas virou o
+> dataflow com entrada por handshake (`architecture = "dataflow"`); a NPU
+> carregável do modo família virou a NPU com `loadable = true`; a NPU no link
+> do SAPHO virou a NPU com `host = "sapho"`. A tabela completa está na seção 7
+> do [guia](../guide.md#7-which-architecture-and-how-large).
 
 Pré-projeto do gerador de aceleradores de redes, para decidir se o projeto
 segue. Duas formas de pôr uma rede em Verilog, conferidas bit a bit contra

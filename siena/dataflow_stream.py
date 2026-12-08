@@ -1,10 +1,13 @@
-"""The stream circuit of one network: one sample every K cycles, for trigger.
+"""Dataflow with a stream input: one block of hardware per layer, one sample every K cycles.
 
-siena uses it in mode stream. The detector gives one sample per bunch
-crossing, at rate_mhz (40 MHz at the LHC), and the circuit runs at
-clock_mhz, a multiple of it: K = clock_mhz / rate_mhz cycles per sample.
-The circuit must take a sample every K cycles without ever stopping the
-input, so there is no ready: the input has a valid only.
+siena uses it for architecture = "dataflow" with input = "stream"
+(target.clock_mhz, target.rate_mhz, target.multiply). This is the input of
+a trigger: the detector gives one sample per bunch crossing, at rate_mhz
+(40 MHz at the LHC), and the accelerator runs at clock_mhz, a multiple of
+it: K = clock_mhz / rate_mhz cycles per sample. It must take a sample every
+K cycles without ever stopping the input, so there is no ready: the input
+has a valid only. The size comes from the rate: each layer gets the fewest
+multipliers that finish a sample in K cycles.
 
 The input:
 
@@ -201,7 +204,7 @@ def write(folder, k, clock_mhz, rate_mhz, multiply="dsp", samples=None, out=None
     v = ["`timescale 1ns / 1ps",
          "// " + "=" * 72 + " //",
          "// Module Name: net_%s" % name,
-         "// Description: Written by siena/stream.py: do not edit.",
+         "// Description: Written by siena/dataflow_stream.py: do not edit.",
          "//              Network %s as a stream: one sample every %d cycles, %s MHz clock" % (name, k, clock_mhz),
          "//              for %s MHz of samples. %d multipliers (%s), products in %s."
          % (rate_mhz, mults, describe(shapes), "DSP blocks" if multiply == "dsp" else "logic"),

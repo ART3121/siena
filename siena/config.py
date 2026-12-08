@@ -4,23 +4,38 @@ A network folder holds rede_fixa.json (the network in fixed point) and one or
 more configuration files. siena.toml is the default one; another file, such
 as stream.toml, describes another target for the same network.
 
+The first choice is the architecture, the way the hardware runs the network:
+
+  npu        one set of MACs runs every layer, one after the other, driven
+             by one command per layer. Little area; the network can be
+             loaded after synthesis (loadable = true); the input waits while
+             a sample is computed.
+  dataflow   one block of hardware per layer, the layers working at once on
+             different samples. More area, more samples per second; the
+             network is fixed at synthesis.
+
     name = "jet_tagger"            # optional: the output folder's name; default:
                                    # the network folder's name, then _STEM for a file other than
                                    # siena.toml (stream.toml: jet_tagger_stream)
 
     [target]
-    mode = "dedicated"             # dedicated | family | sapho_npu | stream
-    ...                            # the keys of the mode, below
+    architecture = "npu"           # npu | dataflow
+    ...                            # the keys of the architecture, in KEYS
 
     [test]
     samples = 30                   # optional: test vectors (default: all of the network file)
+
+    [measure]
+    fpga = "cyclone_v"             # optional: cyclone_v | kintex_ultrascale
 
     [output]
     dir = "../../build/jet_tagger" # optional, relative to this file (default: build/NAME in the
                                    # current folder)
 
-load() reads and checks a file and returns a Config; every error names the
-key and the values it takes.
+Some keys apply only when another has a value (Key.when): networks only to a
+loadable NPU, multipliers only to a handshake input. Giving one where it does
+not apply is an error, not a silent no-op. load() reads and checks a file
+and returns a Config; every error names the key and the values it takes.
 """
 import dataclasses
 import pathlib
@@ -37,34 +52,46 @@ def power_of_2(v):
     return v >= 1 and v & (v - 1) == 0
 
 
+ARCHITECTURES = ("npu", "dataflow")
+
 # the FPGA families siena measure knows, and the name Yosys gives them
 FPGAS = {"cyclone_v": "cyclonev", "kintex_ultrascale": "xcu"}
 
-# for each mode: key -> (type, default, check, the valid values in words)
-MODES = {
-    "dedicated": {
-        "multipliers": (int, 1, lambda v: v >= 1, "an integer, 1 or more"),
-        "form": (str, "auto", lambda v: v in ("auto", "layers", "serial"), '"auto", "layers" or "serial"'),
-        "skip_zeros": (bool, False, None, "true or false"),
+
+@dataclasses.dataclass
+class Key:
+    kind: type
+    default: object
+    ok: object          # a check of the value, or None
+    valid: str          # the values it takes, in words, for the error messages
+    when: tuple = None  # (key, value): the key only applies when that other key has that value
+
+
+# the keys of [target] for each architecture, after `architecture`
+KEYS = {
+    "npu": {
+        "macs": Key(int, 1, lambda v: v >= 1, "an integer, 1 or more"),
+        "loadable": Key(bool, False, None, "true or false"),
+        "networks": Key(list, [], lambda v: all(isinstance(x, str) for x in v), "a list of network folders",
+                        when=("loadable", True)),
+        "skip_zeros": Key(bool, False, None, "true or false"),
+        "host": Key(str, "none", lambda v: v in ("none", "sapho"), '"none" or "sapho"'),
+        "sapho_program": Key(str, "loop", lambda v: v in ("loop", "unrolled"), '"loop" or "unrolled"',
+                             when=("host", "sapho")),
+        "sapho_word_bits": Key(int, None, lambda v: 2 <= v <= 32, "an integer up to 32", when=("host", "sapho")),
     },
-    "family": {
-        "macs": (int, 1, power_of_2, "a power of 2"),
-        "networks": (list, [], lambda v: all(isinstance(x, str) for x in v), "a list of network folders"),
-        "skip_zeros": (bool, False, None, "true or false"),
-    },
-    "sapho_npu": {
-        "macs": (int, 1, lambda v: v >= 1, "an integer, 1 or more (rounded down to a power of 2)"),
-        "program": (str, "loop", lambda v: v in ("loop", "unrolled"), '"loop" or "unrolled"'),
-        "word_bits": (int, None, lambda v: 2 <= v <= 32, "an integer up to 32 (default: the activation width)"),
-    },
-    "stream": {
-        "clock_mhz": (int, 40, lambda v: v >= 1, "an integer, the FPGA clock in MHz"),
-        "rate_mhz": (int, 40, lambda v: v >= 1, "an integer, the sample rate in MHz (40 at the LHC)"),
-        "multiply": (str, "dsp", lambda v: v in ("dsp", "lut"), '"dsp" or "lut"'),
-        "fpga": (str, "kintex_ultrascale", lambda v: v in FPGAS, " or ".join('"%s"' % f for f in FPGAS)),
+    "dataflow": {
+        "input": Key(str, "handshake", lambda v: v in ("handshake", "stream"), '"handshake" or "stream"'),
+        "multipliers": Key(int, None, lambda v: v >= 1, "an integer, 1 or more", when=("input", "handshake")),
+        "clock_mhz": Key(int, 40, lambda v: v >= 1, "an integer, the FPGA clock in MHz", when=("input", "stream")),
+        "rate_mhz": Key(int, 40, lambda v: v >= 1, "an integer, the sample rate in MHz",
+                        when=("input", "stream")),
+        "multiply": Key(str, "dsp", lambda v: v in ("dsp", "lut"), '"dsp" or "lut"', when=("input", "stream")),
     },
 }
-PLANNED = {}
+MEASURE = {
+    "fpga": Key(str, "cyclone_v", lambda v: v in FPGAS, " or ".join('"%s"' % f for f in FPGAS)),
+}
 NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,63}$")
 
 
@@ -73,16 +100,17 @@ class Config:
     file: pathlib.Path          # the siena.toml
     network: pathlib.Path       # the network folder (where rede_fixa.json is)
     name: str
-    mode: str
-    target: dict                # the keys of the mode, defaults filled
+    architecture: str
+    target: dict                # the keys of the architecture that apply, defaults filled
     samples: int | None
+    fpga: str
     output: pathlib.Path
 
     def summary(self):
         """what the configuration asks, as plain data (stored with the output, to tell if it changed)"""
         target = {k: ([p.as_posix() for p in v] if k == "networks" else v) for k, v in self.target.items()}
-        return {"name": self.name, "mode": self.mode, "target": target, "samples": self.samples,
-                "network": self.network.as_posix()}
+        return {"name": self.name, "architecture": self.architecture, "target": target,
+                "samples": self.samples, "fpga": self.fpga, "network": self.network.as_posix()}
 
 
 def find(path=None):
@@ -115,6 +143,50 @@ def _only(where, table, keys):
                          % (where, "s" if len(extra) > 1 else "", ", ".join(extra), ", ".join(keys)))
 
 
+def _value(where, key, spec, table):
+    """the value of a key, checked, or its default"""
+    if key not in table:
+        return spec.default
+    v = table[key]
+    # bool is an int in Python: an integer key must not take true or false
+    right = isinstance(v, spec.kind) and not (spec.kind is int and isinstance(v, bool))
+    if not right or (spec.ok and not spec.ok(v)):
+        raise SienaError("%s.%s = %s: it takes %s" % (where, key, toml(v), spec.valid))
+    return v
+
+
+def _target(table):
+    """the architecture and its keys, checked"""
+    arch = table.get("architecture")
+    if "mode" in table:
+        raise SienaError("target.mode is from an older siena: the first key is now architecture = %s "
+                         "(docs/guide.md, section 4)" % " | ".join('"%s"' % a for a in ARCHITECTURES))
+    if arch is None:
+        raise SienaError("[target] needs architecture = %s" % " | ".join('"%s"' % a for a in ARCHITECTURES))
+    if arch not in ARCHITECTURES:
+        raise SienaError("target.architecture = %s: it takes %s"
+                         % (toml(arch), " or ".join('"%s"' % a for a in ARCHITECTURES)))
+    spec = KEYS[arch]
+    hint = {("npu", "multipliers"): "an NPU is sized by macs",
+            ("dataflow", "macs"): "a dataflow accelerator is sized by multipliers (handshake input) or by "
+                                  "clock_mhz and rate_mhz (stream input)"}
+    for (where, key), text in hint.items():
+        if arch == where and key in table:
+            raise SienaError("target.%s does not apply to architecture %s: %s" % (key, toml(arch), text))
+    _only("[target] of architecture %s" % toml(arch), table, ["architecture"] + list(spec))
+    values = {}
+    for key, k in spec.items():
+        if k.when:
+            other, wanted = k.when
+            if values[other] != wanted:
+                if key in table:
+                    raise SienaError("target.%s only applies when %s = %s, and here %s = %s"
+                                     % (key, other, toml(wanted), other, toml(values[other])))
+                continue
+        values[key] = _value("target", key, k, table)
+    return arch, values
+
+
 def load(path=None, output=None):
     """reads and checks a configuration; `output` overrides [output] dir"""
     file = find(path)
@@ -122,7 +194,7 @@ def load(path=None, output=None):
         data = tomllib.loads(file.read_text(encoding="utf-8"))
     except tomllib.TOMLDecodeError as e:
         raise SienaError("%s: %s" % (file, e)) from None
-    _only(file.name, data, ["name", "target", "test", "output"])
+    _only(file.name, data, ["name", "target", "test", "measure", "output"])
     network = file.parent
     if not (network / NETWORK).exists():
         raise SienaError("%s has no %s: put the configuration next to the network in fixed point"
@@ -134,43 +206,37 @@ def load(path=None, output=None):
                          % toml(name))
 
     target = data.get("target")
-    if not isinstance(target, dict) or "mode" not in target:
-        raise SienaError("%s needs a [target] table with a mode: %s" % (file.name, " | ".join(MODES)))
-    mode = target["mode"]
-    if mode in PLANNED:
-        raise SienaError("target.mode = %s: %s" % (toml(mode), PLANNED[mode]))
-    if mode not in MODES:
-        raise SienaError("target.mode = %s is not a mode; the modes are %s" % (toml(mode), " | ".join(MODES)))
-    spec = MODES[mode]
-    _only("[target] of mode %s" % mode, target, ["mode"] + list(spec))
-    values = {}
-    for key, (kind, default, ok, valid) in spec.items():
-        v = target.get(key, default)
-        if key in target:
-            # bool is an int in Python: an integer key must not take true or false
-            right = isinstance(v, kind) and not (kind is int and isinstance(v, bool))
-            if not right or (ok and not ok(v)):
-                raise SienaError("target.%s = %s: it takes %s" % (key, toml(v), valid))
-        values[key] = v
-    if mode == "dedicated" and values["skip_zeros"] and values["form"] == "layers":
-        raise SienaError('target.skip_zeros = true needs form = "serial" (or "auto")')
-    if mode == "stream" and values["clock_mhz"] % values["rate_mhz"]:
-        raise SienaError("target.clock_mhz = %d is not a multiple of target.rate_mhz = %d: the circuit takes "
+    if not isinstance(target, dict):
+        raise SienaError("%s needs a [target] table, with architecture = %s"
+                         % (file.name, " | ".join('"%s"' % a for a in ARCHITECTURES)))
+    arch, values = _target(target)
+    if arch == "npu":
+        if values["host"] == "sapho" and values["loadable"]:
+            raise SienaError("an NPU on a SAPHO processor (host = \"sapho\") has its network fixed in memory: "
+                             "loadable = true is not implemented there")
+        if values["host"] == "sapho" and values["skip_zeros"]:
+            raise SienaError("skip_zeros is not implemented for an NPU on a SAPHO processor (host = \"sapho\")")
+        if values["loadable"]:
+            others = []
+            for n in values["networks"]:
+                p = (network / n).resolve()
+                if not (p / NETWORK).exists():
+                    raise SienaError("target.networks: %s has no %s" % (n, NETWORK))
+                others.append(p)
+            values["networks"] = others
+    elif values["input"] == "stream" and values["clock_mhz"] % values["rate_mhz"]:
+        raise SienaError("target.clock_mhz = %d is not a multiple of target.rate_mhz = %d: the accelerator takes "
                          "one sample every clock_mhz / rate_mhz cycles" % (values["clock_mhz"], values["rate_mhz"]))
-    if mode == "family":
-        others = []
-        for n in values["networks"]:
-            p = (network / n).resolve()
-            if not (p / NETWORK).exists():
-                raise SienaError("target.networks: %s has no %s" % (n, NETWORK))
-            others.append(p)
-        values["networks"] = others
 
     test = data.get("test", {})
     _only("[test]", test, ["samples"])
     samples = test.get("samples")
     if samples is not None and (not isinstance(samples, int) or isinstance(samples, bool) or samples < 1):
         raise SienaError("test.samples = %s: it takes an integer, 1 or more" % toml(samples))
+
+    measure = data.get("measure", {})
+    _only("[measure]", measure, list(MEASURE))
+    fpga = _value("measure", "fpga", MEASURE["fpga"], measure)
 
     out = data.get("output", {})
     _only("[output]", out, ["dir"])
@@ -183,58 +249,55 @@ def load(path=None, output=None):
     if not NAME.match(folder.name):
         raise SienaError("the output folder's name must have only letters, digits and _: %s"
                          % folder)
-    return Config(file, network.resolve(), name, mode, values, samples, folder)
+    return Config(file, network.resolve(), name, arch, values, samples, fpga, folder)
 
 
-# the lines of a new configuration: (code, comment); the comments line up
+# the lines of a new configuration: (code, comment); the comments line up. A line that starts with
+# "# " is a key left at its default, or one that applies only with another key's value
 HEAD = [
     ("# name = \"{name}\"", "the output folder's name (this is the default)"),
     ("", None),
     ("[target]", None),
-    ("mode = \"{mode}\"", "dedicated | family | sapho_npu | stream"),
+    ("architecture = \"{architecture}\"", "npu (one set of MACs runs every layer) | dataflow (hardware per layer)"),
 ]
-KEYS = {
-    "dedicated": [("multipliers = 1", "multipliers of the whole circuit (the knob)"),
-                  ("form = \"auto\"", "auto (the lower latency) | layers | serial"),
-                  ("skip_zeros = false", "serial form with 1 multiplier: skip the zero weights")],
-    "family": [("macs = 1", "NPU MACs, a power of 2"),
-               ("networks = []", "other network folders the same NPU runs, e.g. [\"../jet_mlp_b\"]"),
-               ("skip_zeros = false", "1 MAC and no conv1D: skip the zero weights")],
-    "sapho_npu": [("macs = 1", "MACs of the NPU on the link"),
-                  ("program = \"loop\"", "loop | unrolled (one toma_sync / cade_sync line per word)"),
-                  ("# word_bits = 13", "the processor word; default: the NPU activation width")],
-    "stream": [("clock_mhz = 40", "the FPGA clock; a multiple of rate_mhz"),
-               ("rate_mhz = 40", "one sample per bunch crossing; clock / rate cycles per sample"),
-               ("multiply = \"dsp\"", "dsp (DSP blocks) | lut (logic)"),
-               ("fpga = \"kintex_ultrascale\"", "kintex_ultrascale | cyclone_v (for siena measure)")],
+LINES = {
+    "npu": [("macs = 1", "MACs in parallel; rounded down to a power of 2 the network can use"),
+            ("loadable = false", "true: a load port, and the NPU runs other networks without a new synthesis"),
+            ("# networks = []", "loadable: the other networks it must run, e.g. [\"../jet_mlp_b\"]"),
+            ("skip_zeros = false", "skip the zero weights (1 MAC, no conv1D)"),
+            ("host = \"none\"", "none | sapho (the NPU on the link of a SAPHO processor)"),
+            ("# sapho_program = \"loop\"", "host = \"sapho\": loop | unrolled (one line per word)"),
+            ("# sapho_word_bits = 13", "host = \"sapho\": the processor word; default: the activation width")],
+    "dataflow": [("input = \"handshake\"", "handshake (valid/ready: the input waits) | stream (one sample every "
+                                              "K cycles, never waits)"),
+                 ("# multipliers = 16", "handshake: multipliers of the whole accelerator; default: one per layer"),
+                 ("# clock_mhz = 40", "stream: the FPGA clock, a multiple of rate_mhz"),
+                 ("# rate_mhz = 40", "stream: the sample rate (40 at the LHC); K = clock_mhz / rate_mhz"),
+                 ("# multiply = \"dsp\"", "stream: dsp (DSP blocks) | lut (logic)")],
 }
 TAIL = [
     ("", None),
     ("[test]", None),
     ("# samples = 30", "test vectors; default: all of rede_fixa.json"),
     ("", None),
+    ("# [measure]", None),
+    ("# fpga = \"cyclone_v\"", "cyclone_v | kintex_ultrascale (for siena measure)"),
+    ("", None),
     ("# [output]", None),
     ("# dir = \"../../build/{name}\"", "relative to this file; default: build/{name} in the current folder"),
 ]
 
 
-def template(network, mode, file=FILE, values=None):
-    """the text of a new configuration `file` for the network folder `network`; `values` replaces the
-    default of some keys of the mode"""
+def template(network, architecture, file=FILE):
+    """the text of a new configuration `file` for the network folder `network`"""
     network = pathlib.Path(network)
     folder = network.resolve().name
     stem = pathlib.Path(file).stem
     name = folder if stem == "siena" else "%s_%s" % (folder, stem)
-    keys = []
-    for code, comment in KEYS[mode]:
-        key = code.lstrip("# ").split(" = ")[0]
-        if values and key in values:
-            code = "%s = %s" % (key, values[key])
-        keys.append((code, comment))
     where = network.as_posix() if file == FILE else (network / file).as_posix()
     lines = ["# SIENA configuration of network %s.  Run:  siena run %s" % (folder, where),
              "# The network in fixed point is rede_fixa.json, in this folder.", ""]
-    for code, comment in HEAD + keys + TAIL:
-        code = code.format(name=name, mode=mode)
+    for code, comment in HEAD + LINES[architecture] + TAIL:
+        code = code.format(name=name, architecture=architecture)
         lines.append(code if comment is None else "%s# %s" % (code.ljust(max(32, len(code) + 2)), comment.format(name=name)))
     return "\n".join(lines) + "\n"

@@ -29,7 +29,7 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))      # the siena package
 from siena.reference import densa, mac  # noqa: E402
-from siena.dedicated import memorias  # noqa: E402
+from siena.dataflow_handshake import memorias  # noqa: E402
 from siena.paths import RAIZ, HARDWARE, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, aurora, pasta_gerada, fecha_projeto, arquivos_do_projeto  # noqa: E402,F401
 DESTINO = VETORES
 REDE = REDES / "jet_tagger" / "rede_fixa.json"

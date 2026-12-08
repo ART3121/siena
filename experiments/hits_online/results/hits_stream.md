@@ -18,4 +18,4 @@ todos os cruzamentos, como o artigo da CNN conta (janelas de passo 1).
 
 Média / desvio nas colunas "com acerto". A ocupação é em 1/65536 dos cruzamentos cheios
 (a máscara do HITS tem 2340 de 3564). Os multiplicadores são a conta do planejador de
-siena/stream.py, com os produtos que caem no preenchimento.
+siena/dataflow_stream.py, com os produtos que caem no preenchimento.

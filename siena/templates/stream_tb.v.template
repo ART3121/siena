@@ -4,9 +4,9 @@
 // Author:      Arthur Araújo Martins
 // Date:        2026-12-07
 //
-// Description: Written by siena/stream.py from
+// Description: Written by siena/dataflow_stream.py from
 //              templates/stream_tb.v.template: do not edit.
-//              Checks the stream circuit of network @NAME@ against the
+//              Checks the stream dataflow of network @NAME@ against the
 //              reference model, at the rate it was made for: one sample
 //              every K = @K@ cycles, without a pause, as the detector gives
 //              them. Each output is compared bit for bit with the model's

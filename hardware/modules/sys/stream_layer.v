@@ -35,7 +35,7 @@
 //                S3+L    requant_bank turns the sums into outputs, and
 //                        stream_out stores them
 //
-//              Memories (written by siena/stream.py):
+//              Memories (written by siena/dataflow_stream.py):
 //                WEIGHTS_FILE  E words of NM * NP * WB bits; word g * NC + k
 //                              holds, at (m * NP + p) * WB, the weight of
 //                              term k * NP + p of job g * NM + m

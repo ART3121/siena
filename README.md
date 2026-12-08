@@ -5,37 +5,45 @@
   </picture>
 </h1>
 
-SIENA turns a trained network into vendor-neutral Verilog for an FPGA,
-checked bit for bit against a fixed-point model in Python. It has four
-modes:
+SIENA turns a trained network into a vendor-neutral Verilog accelerator for
+an FPGA, checked bit for bit against a fixed-point model in Python. It
+generates two architectures:
 
-- **dedicated**: a circuit written for one network, layered (one `dense`
-  instance per layer) or serial (the NPU with the network fixed in memory),
-  with the number of multipliers you ask for.
-- **family**: one NPU that runs whatever network is loaded through its load
-  port, with no new synthesis. The compiler sizes it for a set of networks
-  and leaves out the blocks none of them use.
-- **sapho_npu**: the network's NPU as a peripheral of a SAPHO processor,
-  over the `toma`/`cade` link, with no change to YANC or to the processor.
-- **stream**: for trigger, one sample every K cycles of a clock K times the
-  sample rate (40 MHz at the LHC), with no stop on the input and a fixed
-  latency; measured for Kintex UltraScale.
+- **NPU**: one set of MACs runs every layer, one after the other, driven by
+  one command per layer, with the activations and weights in memory. Small
+  area; the input waits while a sample is computed. Options:
+  - `loadable`: a load port, so the NPU runs other networks of its family
+    with no new synthesis. The compiler sizes it for the set and leaves out
+    the blocks none of them use.
+  - `host = "sapho"`: the NPU as a peripheral of a SAPHO processor, over the
+    `toma`/`cade` link, with no change to YANC or to the processor.
+- **Dataflow**: one block of hardware per layer, the layers working at once
+  on different samples. More area, more samples per second; the network is
+  fixed at synthesis. Two inputs:
+  - `handshake`: valid and ready, the input waits; you give the number of
+    multipliers.
+  - `stream`: for trigger, one sample every K cycles of a clock K times the
+    sample rate (40 MHz at the LHC), no stop on the input, fixed latency;
+    you give the clock.
+
+The [user guide](docs/guide.md#7-which-architecture-and-how-large) explains
+both and how to choose.
 
 Everything here has been checked in simulation; area comes from Yosys and,
-for a few circuits, from Quartus. Nothing has run on a board yet. The full
+for a few accelerators, from Quartus. Nothing has run on a board yet. The full
 pre-project report, with every measurement, is in Portuguese in
 [`docs/notes/pre_projeto.md`](docs/notes/pre_projeto.md).
 
 ## Getting started
 
 **Read the [user guide](docs/guide.md).** It covers the whole workflow, from
-a trained Keras model to a checked circuit: install, export, quantize,
+a trained Keras model to a checked accelerator: install, export, quantize,
 configure, generate, test, measure, and how to read the results.
 
 In short, with the [OSS CAD Suite](https://github.com/YosysHQ/oss-cad-suite-build/releases)
 (Icarus Verilog, Verilator, Yosys) and [uv](https://docs.astral.sh/uv/)
-installed, plus [YANC](https://github.com/nipscernlab/yanc) for the
-sapho_npu mode:
+installed, plus [YANC](https://github.com/nipscernlab/yanc) for an NPU on a
+SAPHO processor:
 
 ```sh
 git clone https://github.com/ART3121/siena && cd siena
@@ -45,7 +53,7 @@ siena run networks/jet_linear         # generate, test bit for bit, measure
 ```
 
 ```
-generated  jet_linear: layers form, 5 multipliers (5), predicted latency 19 cycles
+generated  jet_linear: dataflow, handshake input: 5 multipliers (5), predicted latency 19 cycles
 test       PASS: 100 samples, latency 19 cycles, one every 20 cycles (Icarus Verilog)
 measure    808 LUTs, 338 registers, 5 multipliers, 2 M10K, 0 MLAB (Yosys, Cyclone V)
 report     build/jet_linear/report.md
@@ -65,15 +73,15 @@ SIENA's own hardware and what SIENA generates never share a folder.
 | Path | What it holds |
 |---|---|
 | `hardware/` | **SIENA's own hardware**, written by hand, with an AURORA project (`siena.spf`) to simulate the modules |
-| `hardware/modules/core/` | units: `mac`, `mac_par`, `requant`, `lane_dec`, the pieces of the dense layer (`dense_*`, `x_rot_reg`), of the NPU (`npu_*`), of the link (`link_*`) and of the stream layer (`stream_*`, `mac_tree`, `delay`) |
+| `hardware/modules/core/` | units: `mac`, `mac_par`, `requant`, `lane_dec`, the pieces of the NPU (`npu_*`), of the handshake dataflow layer (`dense_*`, `x_rot_reg`), of the stream dataflow layer (`stream_*`, `mac_tree`, `delay`) and of the SAPHO link (`link_*`) |
 | `hardware/modules/mem/` | `rom`, `ram`, and the NPU activation memory |
-| `hardware/modules/sys/` | blocks that only connect units: `dense` (one layer), `stream_layer` (one layer of the stream mode) and `link_sapho` (the SAPHO link to a network) |
+| `hardware/modules/sys/` | blocks that only connect units: `dense` (one layer of the handshake dataflow), `stream_layer` (one layer of the stream dataflow) and `link_sapho` (the SAPHO link to an NPU) |
 | `hardware/tb/` | testbenches of the modules; `vectors/` is written by `tools/gera_vetores.py` |
-| `build/` | **what SIENA generates** (not in git): one folder per circuit, with its `siena.json` (sources, top module, testbench) and a copy, in `modules/`, of the modules of `hardware/modules/` it uses. A folder can be sent alone: it simulates and synthesizes without the repository |
-| `siena/` | **the `siena` package and command**: reference model, NPU compiler and NPU writer, circuit generators, simulation, synthesis, tool discovery, the configuration and the command line; `templates/` holds the testbenches it fills |
+| `build/` | **what SIENA generates** (not in git): one folder per accelerator, with its `siena.json` (sources, top module, testbench) and a copy, in `modules/`, of the modules of `hardware/modules/` it uses. A folder can be sent alone: it simulates and synthesizes without the repository |
+| `siena/` | **the `siena` package and command**. The generators, one module per architecture and option: `npu_compiler` (sizing, commands, the loadable NPU), `npu_writer` (the NPU top), `npu_fixed` (the network fixed in memory), `npu_sapho` (on a SAPHO processor), `dataflow_handshake`, `dataflow_stream`. Around them: the reference model, simulation, synthesis, tool discovery, the configuration and the command line; `templates/` holds the testbenches it fills |
 | `tools/` | steps not yet in the command: Keras export and quantization (`siena prepare` will take them), and the vectors of the hand-written testbenches |
 | `experiments/` | research: demos that sweep the generator and write `results/`, training, analysis, the synthesis and Quartus tables, and the baseline of the comparison, the network as a C± program on SAPHO (`gera_sapho.py`, `demo_sapho.py`) |
-| `networks/` | one folder per network: `rede.json` (float), `rede_fixa.json` (fixed point, with test samples) and `siena.toml`, the target to generate |
+| `networks/` | one folder per network: `rede.json` (float), `rede_fixa.json` (fixed point, with test samples) and `siena.toml`, the target to generate (some have more targets: `family.toml`, `sapho_npu.toml`, `stream.toml`) |
 | `results/` | measured tables and figures |
 | `docs/` | visual identity, literature review, notes, and the study document (LaTeX) |
 

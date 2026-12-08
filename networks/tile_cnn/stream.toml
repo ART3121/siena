@@ -4,14 +4,18 @@
 # name = "tile_cnn_stream"      # the output folder's name (this is the default)
 
 [target]
-mode = "stream"                 # dedicated | family | sapho | sapho_npu | stream
-clock_mhz = 200                 # the FPGA clock; a multiple of rate_mhz
-rate_mhz = 40                   # one sample per bunch crossing; clock / rate cycles per sample
-multiply = "dsp"                # dsp (DSP blocks) | lut (logic)
-fpga = "kintex_ultrascale"      # kintex_ultrascale | cyclone_v (for siena measure)
+architecture = "dataflow"       # npu (one set of MACs runs every layer) | dataflow (hardware per layer)
+input = "stream"                # handshake (valid/ready: the input waits) | stream (one sample every K cycles, never waits)
+# multipliers = 16              # handshake: multipliers of the whole accelerator; default: one per layer
+clock_mhz = 200                 # stream: the FPGA clock, a multiple of rate_mhz
+rate_mhz = 40                   # stream: the sample rate (40 at the LHC); K = clock_mhz / rate_mhz
+multiply = "dsp"                # stream: dsp (DSP blocks) | lut (logic)
 
 [test]
 # samples = 30                  # test vectors; default: all of rede_fixa.json
+
+[measure]
+fpga = "kintex_ultrascale"      # cyclone_v | kintex_ultrascale (for siena measure)
 
 # [output]
 # dir = "../../build/tile_cnn_stream"  # relative to this file; default: build/tile_cnn_stream in the current folder

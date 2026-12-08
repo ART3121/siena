@@ -4,9 +4,9 @@
 // Author:      Arthur Araújo Martins
 // Date:        2026-12-04
 //
-// Description: Written by siena/dedicated.py from
-//              templates/net_serial_tb.v.template: do not edit.
-//              Checks the serial dedicated circuit of network @NAME@ against
+// Description: Written by siena/npu_fixed.py from
+//              templates/npu_fixed_tb.v.template: do not edit.
+//              Checks the NPU with network @NAME@ fixed in memory against
 //              the reference model: delivers each sample's inputs one per
 //              cycle and checks the outputs, which leave in groups of NM.
 //              To skip dumping the waveform: vvp ... +nowave

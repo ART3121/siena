@@ -1,13 +1,13 @@
 """The steps of the siena command: generate, test and measure one target.
 
-generate  writes the circuit of a configuration into its output folder, and
+generate  writes the accelerator of a configuration into its output folder, and
           siena.json there: what was asked, what was generated, and the
           project (sources, top module, testbench, SAPHO processors)
 test      simulates the output with Icarus Verilog or Verilator (simulate.py)
           and checks it against the reference model, bit for bit; the
           result goes to siena.json and report.md
-measure   synthesizes the output with Yosys for Cyclone V; the area goes to
-          siena.json and report.md
+measure   synthesizes the output with Yosys for the FPGA of [measure] (Cyclone V
+          by default); the area goes to siena.json and report.md
 
 The output folder is overwritten by generate. To keep it from erasing
 something else, generate only clears a folder that is empty or that holds a
@@ -23,7 +23,7 @@ import re
 import shutil
 
 from . import __version__
-from . import dedicated, npu_compiler, sapho_npu, simulate, stream, synthesis
+from . import dataflow_handshake, dataflow_stream, npu_compiler, npu_fixed, npu_sapho, simulate, synthesis
 from .config import FPGAS, NETWORK
 from .paths import SienaError, arquivos_do_projeto, le_marca, mostra, projeto_aurora
 
@@ -76,52 +76,63 @@ def clear_output(folder):
 
 
 def generate(cfg, aurora=False):
-    """writes the circuit of `cfg` and returns the manifest; aurora=True also writes an AURORA project"""
+    """writes the accelerator of `cfg` and returns the manifest; aurora=True also writes an AURORA project"""
     clear_output(cfg.output)
     cfg.output.parent.mkdir(parents=True, exist_ok=True)
-    t = cfg.target
-    if cfg.mode == "dedicated":
-        layers = json.loads((cfg.network / NETWORK).read_text(encoding="utf-8"))["camadas"]
-        form = t["form"]
-        if form == "auto":
-            form = "serial" if t["skip_zeros"] else \
-                {"serie": "serial", "camadas": "layers"}[dedicated.escolhe_forma(layers, t["multipliers"])[0]]
-        if form == "serial":
-            _, npu, predicted = dedicated.gera_serie(cfg.network, t["multipliers"], cfg.samples, t["skip_zeros"],
-                                                     saida=cfg.output)
-            made = {"form": "serial", "macs": npu["NM"], "skip_zeros": t["skip_zeros"],
-                    "predicted_latency": predicted}
-        else:
-            _, plan, layers = dedicated.gera(cfg.network, t["multipliers"], cfg.samples, saida=cfg.output)
-            made = {"form": "layers", "plan": dedicated.descreve(plan),
-                    "multipliers": sum(nm * npc for nm, npc in plan),
-                    "predicted_latency": sum(dedicated.ciclos(c, f) for c, f in zip(layers, plan))}
-        made.update(top="net_" + cfg.network.name, testbench="net_tb.v")
-    elif cfg.mode == "family":
-        networks = [cfg.network] + t["networks"]
-        npu, _, _ = npu_compiler.compila(networks, cfg.samples, t["macs"], t["skip_zeros"], saida=cfg.output)
-        made = {"macs": npu["NM"], "skip_zeros": t["skip_zeros"], "networks": [n.name for n in networks],
-                "envelope": {k: npu[k] for k in ("XB", "WB", "AB", "AMAX", "WMAX", "BMAX", "LMAX")},
-                "blocks": blocks(npu), "top": "npu", "testbench": "npu_tb.v"}
-    elif cfg.mode == "stream":
-        k = t["clock_mhz"] // t["rate_mhz"]
-        _, shapes, lat = stream.write(cfg.network, k, t["clock_mhz"], t["rate_mhz"], t["multiply"], cfg.samples,
-                                      out=cfg.output)
-        made = {"interval": k, "multipliers": sum(nm * np_ for nm, np_ in shapes),
-                "plan": stream.describe(shapes), "multiply": t["multiply"], "fpga": t["fpga"],
-                "predicted_latency": lat, "latency_ns": round(lat * 1000 / t["clock_mhz"], 1),
-                "top": "net_" + cfg.network.name, "testbench": "stream_tb.v"}
-    else:
-        g = sapho_npu.gera(cfg.network, t["macs"], t["word_bits"], cfg.samples, t["program"] == "unrolled",
-                           saida=cfg.output)
-        made = {"processor": g["proc"], "word_bits": g["bits"], "macs": g["npu"]["NM"],
-                "predicted_npu_latency": g["previsto"], "top": g["nome"], "testbench": "sapho_npu_tb.v"}
+    made = (generate_npu if cfg.architecture == "npu" else generate_dataflow)(cfg)
     manifest = {"siena": __version__, "generated_at": now(), "config_file": cfg.file.as_posix(),
                 "config": cfg.summary(), "generated": made, "project": le_marca(cfg.output)["project"]}
     write_manifest(cfg.output, manifest)
     if aurora:
         projeto_aurora(cfg.output)
     return manifest
+
+
+def generate_npu(cfg):
+    """an NPU: with the network fixed in memory, alone or on a SAPHO processor, or loadable"""
+    t = cfg.target
+    if t["host"] == "sapho":
+        g = npu_sapho.gera(cfg.network, t["macs"], t["sapho_word_bits"], cfg.samples,
+                           t["sapho_program"] == "unrolled", saida=cfg.output)
+        return {"architecture": "npu", "loadable": False, "host": "sapho", "macs": g["npu"]["NM"],
+                "processor": g["proc"], "word_bits": g["bits"], "predicted_npu_latency": g["previsto"],
+                "top": g["nome"], "testbench": "sapho_npu_tb.v"}
+    if t["loadable"]:
+        networks = [cfg.network] + t["networks"]
+        layers = [c for n in networks for c in read_layers(n)]
+        npu, _, _ = npu_compiler.compila(networks, cfg.samples, npu_compiler.macs_uteis(layers, t["macs"]),
+                                         t["skip_zeros"], saida=cfg.output)
+        return {"architecture": "npu", "loadable": True, "macs": npu["NM"], "skip_zeros": t["skip_zeros"],
+                "networks": [n.name for n in networks],
+                "envelope": {k: npu[k] for k in ("XB", "WB", "AB", "AMAX", "WMAX", "BMAX", "LMAX")},
+                "blocks": blocks(npu), "top": "npu", "testbench": "npu_tb.v"}
+    _, npu, predicted = npu_fixed.gera_serie(cfg.network, t["macs"], cfg.samples, t["skip_zeros"], saida=cfg.output)
+    return {"architecture": "npu", "loadable": False, "macs": npu["NM"], "skip_zeros": t["skip_zeros"],
+            "predicted_latency": predicted, "top": "net_" + cfg.network.name, "testbench": "net_tb.v"}
+
+
+def generate_dataflow(cfg):
+    """a dataflow accelerator: with a handshake input, sized by multipliers, or a stream input, sized by
+    the rate"""
+    t = cfg.target
+    if t["input"] == "stream":
+        k = t["clock_mhz"] // t["rate_mhz"]
+        _, shapes, lat = dataflow_stream.write(cfg.network, k, t["clock_mhz"], t["rate_mhz"], t["multiply"],
+                                               cfg.samples, out=cfg.output)
+        return {"architecture": "dataflow", "input": "stream", "interval": k,
+                "multipliers": sum(nm * np_ for nm, np_ in shapes), "plan": dataflow_stream.describe(shapes),
+                "multiply": t["multiply"], "predicted_latency": lat,
+                "latency_ns": round(lat * 1000 / t["clock_mhz"], 1),
+                "top": "net_" + cfg.network.name, "testbench": "stream_tb.v"}
+    _, plan, layers = dataflow_handshake.gera(cfg.network, t["multipliers"], cfg.samples, saida=cfg.output)
+    return {"architecture": "dataflow", "input": "handshake", "plan": dataflow_handshake.descreve(plan),
+            "multipliers": sum(nm * npc for nm, npc in plan),
+            "predicted_latency": sum(dataflow_handshake.ciclos(c, f) for c, f in zip(layers, plan)),
+            "top": "net_" + cfg.network.name, "testbench": "net_tb.v"}
+
+
+def read_layers(network):
+    return json.loads((pathlib.Path(network) / NETWORK).read_text(encoding="utf-8"))["camadas"]
 
 
 def blocks(npu):
@@ -171,15 +182,14 @@ def measure(folder):
     folder = pathlib.Path(folder)
     manifest = read_manifest(folder)
     made = manifest["generated"]
+    fpga = FPGAS[manifest["config"]["fpga"]]
     if "processor" in made:
         source = simulate.build_processors(folder)[0]          # YANC compiles the processor
         files = [source] + [f for f in arquivos_do_projeto(folder) if f != source]
-        cells = synthesis.sintetiza(folder, files, made["top"], "conjunto")
+        cells = synthesis.sintetiza(folder, files, made["top"], "conjunto", fpga=fpga)
     else:
-        fpga = FPGAS[made.get("fpga", "cyclone_v")]
         cells = synthesis.sintetiza(folder, arquivos_do_projeto(folder), made["top"], fpga=fpga,
                                     dsp=made.get("multiply", "dsp") == "dsp")
-    fpga = FPGAS[made.get("fpga", "cyclone_v")]
     counts = synthesis.resume(cells, fpga)
     result = {"at": now(), "tool": synthesis.TITLES[fpga][0], "fpga": fpga}
     if isinstance(cells, str):
@@ -206,10 +216,10 @@ def write_report(folder, m):
     lines = ["# %s" % c["name"], "",
              "Written by siena %s from `%s`, generated %s." % (m["siena"], m["config_file"], m["generated_at"]), "",
              "| | |", "|---|---|",
-             "| mode | %s |" % c["mode"],
+             "| architecture | %s |" % c["architecture"],
              "| network | %s |" % pathlib.Path(c["network"]).name]
     lines += ["| %s | %s |" % (k.replace("_", " "), text(v)) for k, v in g.items()
-              if k not in ("top", "testbench", "envelope", "networks") and v is not None]
+              if k not in ("architecture", "top", "testbench", "envelope", "networks") and v is not None]
     if "networks" in g:
         lines.append("| networks | %s |" % text(g["networks"]))
     if "envelope" in g:
@@ -246,5 +256,5 @@ def write_report(folder, m):
                   "| %s |" % " | ".join(str(s[k]) for k in synthesis.FIELDS[fpga])]
         if "latency_ns" in g:
             lines += ["", "The latency in nanoseconds assumes the clock of the configuration "
-                      "(%s MHz); Yosys does not tell whether the circuit reaches it." % m["config"]["target"]["clock_mhz"]]
+                      "(%s MHz); Yosys does not tell whether the accelerator reaches it." % m["config"]["target"]["clock_mhz"]]
     (pathlib.Path(folder) / REPORT).write_text("\n".join(lines) + "\n", encoding="utf-8")

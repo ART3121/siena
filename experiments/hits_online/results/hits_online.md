@@ -21,7 +21,7 @@ CNN foi calculada pelo modelo de referência, que nas processadas deu os mesmos 
 
 ## Quantas janelas por segundo cabem
 
-Ciclos por janela previstos pela latência da série (siena/dedicated.py) mais os ciclos do link
+Ciclos por janela previstos pela latência da série (siena/npu_fixed.py) mais os ciclos do link
 medidos na simulação de 16 MACs. Na forma em série a tile_cnn aceita no máximo 16 MACs: o número
 tem que dividir os 16 filtros da segunda conv1D.
 

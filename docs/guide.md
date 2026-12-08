@@ -11,7 +11,7 @@ an area estimate. This guide goes from installing it to reading the results.
 - [4. Configure the target](#4-configure-the-target)
 - [5. Generate, test, measure](#5-generate-test-measure)
 - [6. Read the results](#6-read-the-results)
-- [7. Which mode, and how many multipliers](#7-which-mode-and-how-many-multipliers)
+- [7. Which architecture, and how large](#7-which-architecture-and-how-large)
 - [8. When something goes wrong](#8-when-something-goes-wrong)
 - [9. What SIENA does not do yet](#9-what-siena-does-not-do-yet)
 - [Reference: siena.toml](#reference-sienatoml)
@@ -43,10 +43,10 @@ You need:
 
 - **The OSS CAD Suite** ([github.com/YosysHQ/oss-cad-suite-build](https://github.com/YosysHQ/oss-cad-suite-build/releases)):
   Icarus Verilog for `siena test`, Yosys for `siena measure`, and Verilator,
-  which makes the test of the SAPHO and stream circuits some ten times faster. Separate
+  which makes the test of the SAPHO and stream targets some ten times faster. Separate
   installs of the three work as well.
 - **YANC** ([github.com/nipscernlab/yanc](https://github.com/nipscernlab/yanc)),
-  only for the `sapho_npu` mode: it compiles the C± program.
+  only for an NPU on a SAPHO processor (`host = "sapho"`): it compiles the C± program.
 - **uv** ([docs.astral.sh/uv](https://docs.astral.sh/uv/)). It installs the
   `siena` command and fetches a suitable Python if the machine has none.
 - **A clone of this repository**, for now: the preparation scripts (steps 1
@@ -102,21 +102,22 @@ siena run networks/jet_linear
 ```
 
 ```
-generated  jet_linear: layers form, 5 multipliers (5), predicted latency 19 cycles
+generated  jet_linear: dataflow, handshake input: 5 multipliers (5), predicted latency 19 cycles
 test       PASS: 100 samples, latency 19 cycles, one every 20 cycles (Icarus Verilog)
 measure    808 LUTs, 338 registers, 5 multipliers, 2 M10K, 0 MLAB (Yosys, Cyclone V)
 report     build/jet_linear/report.md
 ```
 
 - `generated`: what was written, and the latency the generator predicts.
-- `test`: the circuit was simulated with the network's 100 test samples and
+- `test`: the accelerator was simulated with the network's 100 test samples and
   every output bit matched the reference model. Latency is from the input
   accepted to the output valid; "one every" is how often it takes a new input.
 - `measure`: the area that Yosys estimates for a Cyclone V.
 
-`networks/jet_tagger/` has a target file for three of the modes:
-`siena.toml` (dedicated), `family.toml` and `sapho_npu.toml`; the stream
-mode is in `networks/tile_cnn/stream.toml`. Try
+`networks/jet_tagger/` has three target files: `siena.toml` (a dataflow
+accelerator), `family.toml` (a loadable NPU that also runs `jet_mlp_b`) and
+`sapho_npu.toml` (an NPU on a SAPHO processor). The stream input is in
+`networks/tile_cnn/stream.toml`. Try
 `siena run networks/jet_tagger/family.toml`.
 
 ## 3. Bring your own network
@@ -215,30 +216,46 @@ The scripts print in Portuguese, like the rest of `tools/`.
 
 ## 4. Configure the target
 
+The first choice is the **architecture**, the way the hardware runs the
+network. [Section 7](#7-which-architecture-and-how-large) explains the two
+and how to choose; in short:
+
+- `npu`: one set of MACs runs every layer, one after the other. Little area;
+  the network can even be loaded after synthesis.
+- `dataflow`: one block of hardware per layer, all working at once. More
+  area, more samples per second.
+
 ```sh
-siena init networks/my_net                     # a dedicated circuit, the default
-siena init networks/my_net --mode family       # or another mode
+siena init networks/my_net                              # an NPU, the default
+siena init networks/my_net --architecture dataflow      # or dataflow
 ```
 
-This writes `networks/my_net/siena.toml` with every key of the mode and a
-comment saying what each one takes. Edit the values; for example:
+This writes `networks/my_net/siena.toml` with every key of that
+architecture and a comment saying what each one takes. Keys that apply only
+with another key's value are written commented out; uncomment the ones you
+need. For example, an NPU with 16 MACs:
 
 ```toml
 [target]
-mode = "dedicated"              # dedicated | family | sapho_npu | stream
-multipliers = 16                # multipliers of the whole circuit (the knob)
-form = "auto"                   # auto (the lower latency) | layers | serial
-skip_zeros = false              # serial form with 1 multiplier: skip the zero weights
+architecture = "npu"            # npu (one set of MACs runs every layer) | dataflow (hardware per layer)
+macs = 16                       # MACs in parallel; rounded down to a power of 2 the network can use
+loadable = false                # true: a load port, and the NPU runs other networks without a new synthesis
+# networks = []                 # loadable: the other networks it must run, e.g. ["../jet_mlp_b"]
+skip_zeros = false              # skip the zero weights (1 MAC, no conv1D)
+host = "none"                   # none | sapho (the NPU on the link of a SAPHO processor)
 ```
+
+A key given where it does not apply is an error, not ignored: `networks`
+with `loadable = false`, or `macs` in a dataflow target, stops with a message
+that says why.
 
 To keep more than one target for the same network, give each its own file:
 
 ```sh
-siena init networks/my_net --mode stream --file stream.toml
+siena init networks/my_net --architecture dataflow --file stream.toml
 ```
 
-Every key is in the [reference](#reference-sienatoml) at the end. To choose
-the mode and the number of multipliers, see [section 7](#7-which-mode-and-how-many-multipliers).
+Every key is in the [reference](#reference-sienatoml) at the end.
 
 ## 5. Generate, test, measure
 
@@ -276,9 +293,9 @@ run` took 37 s for `jet_tagger` with 133 multipliers, most of it in
 |---|---|
 | `report.md` | what was generated, the test result and the area, for people |
 | `siena.json` | the same, as data, for scripts; also what the configuration asked, and the project: the sources in order, the top module, the testbench |
-| `net.v`, `npu.v`, `system.v` | the generated Verilog (which ones depends on the mode) |
+| `net.v`, `npu.v`, `system.v` | the generated Verilog (which ones depends on the architecture) |
 | `*.hex` | the memory contents: weights, biases, commands |
-| `modules/` | copies of the hand-written SIENA modules this circuit uses |
+| `modules/` | copies of the hand-written SIENA modules this accelerator uses |
 | `*_tb.v`, `*_x.hex`, `*_y.hex` | the testbench, its inputs and the expected outputs |
 
 The folder does not depend on the repository: you can send it to someone
@@ -293,55 +310,125 @@ write one yet.
 `NAME.spf`, and the folder opens as a project in the IDE, where `aurora sim`
 runs the same simulation as `siena test` (with `--fast` for a SAPHO target).
 
-**What the test checks.** Each test sample goes through the circuit and
+**What the test checks.** Each test sample goes through the accelerator and
 through the reference model (`siena/reference.py`), and every output bit
 must be equal. Any difference is a FAIL, and the report lists the first ones.
 
-**What the area is.** A Yosys estimate for Cyclone V, before placement and
-routing: good to compare circuits with each other. Quartus may count the
+**What the area is.** A Yosys estimate for the FPGA of `[measure]` (Cyclone
+V by default, or Kintex UltraScale), before placement and routing: good to
+compare accelerators with each other. Quartus may count the
 same Verilog differently, and there is no maximum frequency here.
 
-## 7. Which mode, and how many multipliers
+## 7. Which architecture, and how large
 
-| Mode | What you get | Choose it when |
-|---|---|---|
-| `dedicated` | a circuit for this one network; changing the network means a new synthesis | the network is fixed and you care about latency or area |
-| `family` | an NPU sized for a set of networks, loaded through a port after synthesis | several networks must share the same hardware |
-| `sapho_npu` | a SAPHO processor with the network's NPU on its link | the network is a peripheral of a SAPHO system |
-| `stream` | a circuit that takes one sample every K cycles and never stops the input | trigger: one sample per bunch crossing, at 40 MHz |
+A layer of a network is a set of dot products: each output is the sum of its
+inputs times their weights. Hardware does that with multipliers. The two
+architectures differ in how those multipliers are spent over the layers.
 
-**The multiplier knob** (`multipliers` in dedicated, `macs` in the others)
-trades area for time. More multipliers, fewer cycles and more LUTs:
+```
+ NPU                                         dataflow
 
-| jet_tagger, dedicated | latency | one input every | LUTs |
+ commands --> +--------------------+         x --> [ layer 1 ] --> [ layer 2 ] --> [ layer 3 ] --> y
+              |  M MACs            |                 sample n        sample n-1      sample n-2
+ x ---------> |  (all the layers,  | --> y
+              |  one after the     |         every layer has its own multipliers and weights,
+              |  other)            |         and all of them work at once, each on another sample
+              +--------------------+
+               activations and weights
+               in memory
+```
+
+**NPU** (`architecture = "npu"`). One set of M MACs computes the first
+layer, writes its outputs to the NPU's memory, then computes the second
+layer from there, and so on. One command per layer says what to compute.
+The network is in the commands and in the weight memory, not in the
+hardware, so:
+
+- the area is small and does not grow with the network, only the memories
+  do;
+- a sample takes the time of all the layers in a row, and the next sample
+  waits for it;
+- with `loadable = true` the NPU has a load port: the commands and weights
+  of another network come in after synthesis. `networks` lists the other
+  networks it must run (its *family*); the NPU is sized for the largest of
+  them, and has only the blocks they use (conv1D window, ReLU, shifter...).
+  With `loadable = false` the network is fixed in memories initialized at
+  synthesis, and there is no load port;
+- with `host = "sapho"` the NPU sits on link 0 of a SAPHO processor, which
+  reads the inputs, hands them to the NPU and writes the outputs. YANC and
+  the processor are used unchanged.
+
+**Dataflow** (`architecture = "dataflow"`). Each layer is its own block of
+hardware, with its own multipliers and its weights fixed at synthesis, and
+the blocks are chained. While layer 2 works on one sample, layer 1 already
+works on the next one, so the accelerator takes a new sample as soon as its
+slowest layer is free, not when the whole network is done. It costs more
+area, and changing the network means a new synthesis. The `input` key says
+who sets the pace:
+
+- `input = "handshake"`: the accelerator does, with valid and ready. The
+  input waits while the first layer is busy. You give the number of
+  multipliers (`multipliers`) and the planner spreads them over the layers
+  for the lowest latency. Dense layers only.
+- `input = "stream"`: the source does. A sample comes every K cycles and
+  never waits, as at a detector; there is no ready. You give the clock and
+  the sample rate, and the planner gives each layer the fewest multipliers
+  that finish a sample in K cycles. Dense and conv1D layers.
+
+**How to choose.**
+
+| You need | Architecture |
+|---|---|
+| the smallest area, and the input can wait | `npu` |
+| several networks on the same hardware, or a network that changes after synthesis | `npu`, `loadable = true` |
+| the network as a peripheral of a SAPHO system | `npu`, `host = "sapho"` |
+| more samples per second than an NPU gives, and the input can wait | `dataflow`, `input = "handshake"` |
+| a fixed rate the input cannot stop for (trigger, 40 MHz) | `dataflow`, `input = "stream"` |
+
+**The size knob** trades area for time: `macs` in an NPU, `multipliers` in
+a handshake dataflow, the clock in a stream dataflow. For `jet_tagger`:
+
+| jet_tagger | latency | one input every | LUTs |
 |---|---|---|---|
-| `multipliers = 1` (serial) | 4288 cycles | 4288 cycles | about 340 |
-| `multipliers = 16` (serial) | 320 cycles | 320 cycles | about 4000 |
-| `multipliers = 133` (layers) | 126 cycles | 44 cycles | about 15000 |
+| NPU, `macs = 1` | 4288 cycles | 4288 cycles | about 340 |
+| NPU, `macs = 16` | 320 cycles | 320 cycles | about 4000 |
+| dataflow, handshake, `multipliers = 133` | 126 cycles | 44 cycles | about 15000 |
 
-(From `results/`, Yosys, Cyclone V.)
+(From `results/`, Yosys, Cyclone V.) The NPU's "one input every" equals its
+latency, because the next sample waits; the dataflow's is the time of its
+slowest layer.
 
-**`form` in dedicated mode.** `layers` gives each layer its own hardware,
-and the layers work on different inputs at the same time; `serial` runs the
-layers one after the other on the same NPU, with the network fixed in memory.
-`auto` picks the one with the lower predicted latency. A network with conv1D
-layers only has `serial`.
+The same trade decided the TileCal experiment in `experiments/hits_online/`:
+an NPU with 16 MACs, the most `tile_cnn` can use, takes a window every 1377
+cycles (1432 behind the SAPHO link), far from one per bunch crossing; the stream dataflow takes one every
+K cycles, with thousands of multipliers.
 
-### The stream mode, for trigger
+**Older names.** The pre-project report (`docs/notes/pre_projeto.md`) and
+the tables in `results/` use the names SIENA had before:
+
+| Before | Now |
+|---|---|
+| dedicated circuit, serial form | `npu`, `loadable = false` |
+| dedicated circuit, layers form | `dataflow`, `input = "handshake"` |
+| family mode | `npu`, `loadable = true` |
+| `sapho_npu` mode | `npu`, `host = "sapho"` |
+| `stream` mode | `dataflow`, `input = "stream"` |
+
+### The stream input, for trigger
 
 The detector gives one sample per bunch crossing, 40 MHz at the LHC, and
-cannot wait. In `stream` mode the knob is the clock: with `clock_mhz` a
-multiple K of `rate_mhz`, the circuit has K cycles per sample, and the
-planner gives each layer the fewest multipliers that do its work in K
-cycles. Every layer works on a different sample at once, so one sample goes
-in and one result comes out every K cycles, with a fixed latency.
+cannot wait. With `clock_mhz` a multiple K of `rate_mhz`, the accelerator
+has K cycles per sample:
 
 ```toml
 [target]
-mode = "stream"
+architecture = "dataflow"
+input = "stream"
 clock_mhz = 200          # K = 200 / 40 = 5 cycles per sample
 rate_mhz = 40
 multiply = "dsp"         # or "lut": the products in logic
+
+[measure]
 fpga = "kintex_ultrascale"
 ```
 
@@ -354,12 +441,12 @@ fpga = "kintex_ultrascale"
 
 (The planner's count, including the products that fall on the padding.)
 
-**The input.** When the first layer is a conv1D, the circuit takes one time
-step per sample (one ADC value for a calorimeter channel), keeps the last
-ones in a window as long as the first layer reads (7 for `tile_cnn`), and
-gives one result per sample, for the window that ends there. When the first
-layer is dense, the whole input vector comes in each sample. There is no
-`ready`: `in_valid` may come every K cycles or more, never fewer.
+**The input.** When the first layer is a conv1D, the accelerator takes one
+time step per sample (one ADC value for a calorimeter channel), keeps the
+last ones in a window as long as the first layer reads (7 for `tile_cnn`),
+and gives one result per sample, for the window that ends there. When the
+first layer is dense, the whole input vector comes in each sample. There is
+no `ready`: `in_valid` may come every K cycles or more, never fewer.
 
 **The test** feeds one sample every K cycles without a pause, and fails if an
 output differs from the reference model, if two outputs are not exactly K
@@ -369,8 +456,8 @@ in between mix two of them; each one is checked against the model all the
 same.
 
 **The clock is not checked.** `siena measure` gives the area for the chosen
-FPGA; whether the circuit closes timing at `clock_mhz` takes placement and
-routing (Vivado, for Kintex UltraScale), which SIENA does not run. The
+FPGA; whether the accelerator closes timing at `clock_mhz` takes placement
+and routing (Vivado, for Kintex UltraScale), which SIENA does not run. The
 latency in nanoseconds in the report assumes it does. The multipliers and
 the adder trees are pipelined for a fast clock, but no clock has been
 measured yet.
@@ -382,14 +469,16 @@ measured yet.
 | `siena: command not found` | `uv tool update-shell`, then a new terminal |
 | `networks/x has no siena.toml` | `siena init networks/x` |
 | `... has no rede_fixa.json` | do steps 1 and 2 of [section 3](#3-bring-your-own-network) first |
-| `target.macs = 3: it takes a power of 2` | every config error names the key and its valid values: fix that line |
+| `target.input = "fast": it takes "handshake" or "stream"` | every config error names the key and its valid values: fix that line |
+| `target.mode is from an older siena` | the file is from before the architectures: rewrite `[target]` with `architecture`, using the table of old names in [section 7](#7-which-architecture-and-how-large), or write a new one with `siena init` |
+| `target.networks only applies when loadable = true` | a key that needs another key's value: set that one, or remove this one |
 | `unknown key mult; the valid ones are ...` | a misspelled key; the message lists the right ones |
 | `... was not generated: run siena generate first` | `test` and `measure` work on an output that exists |
 | `warning: ... changed after the output was generated` | you edited the file after `generate`: run `siena generate` (or `run`) again |
 | `build/x exists and is not a SIENA output` | the output folder holds something else: choose another with `--out` |
 | `test FAIL` | the report lists the first differing outputs. If the network files did not change, this is a SIENA bug: send the output folder |
 | `iverilog not found` (or `yosys`, `verilator`) | install the OSS CAD Suite, then put its `bin/` on the PATH or set `SIENA_OSS_CAD`; `siena tools` shows what is found |
-| `YANC not found` | only the `sapho_npu` mode needs it: install YANC and set `SIENA_YANC` |
+| `YANC not found` | only an NPU with `host = "sapho"` needs it: install YANC and set `SIENA_YANC` |
 | `... was generated by an older siena` | the folder is from before AURORA became optional: run `siena generate` again |
 | `aurora is not installed` | only `--aurora` needs AURORA: leave the option out |
 
@@ -398,22 +487,22 @@ measured yet.
 - **`siena prepare`.** Export and quantization are the scripts of section 3,
   each quantizer made for one kind of data. The plan is one command that
   takes the model, a data file and the fraction bits from `siena.toml`.
-- **Vivado, for the stream mode.** Not run yet. To check there: whether the
-  circuit closes timing at `clock_mhz` (and so whether the latency in ns
+- **Vivado, for the stream input.** Not run yet. To check there: whether the
+  accelerator closes timing at `clock_mhz` (and so whether the latency in ns
   holds), the area against the Yosys estimate, whether `multiply = "lut"`
   turns the constant weights (one cycle per sample) into fewer LUTs than
   Yosys does (about 60 per product in `jet_linear`), and whether Vivado
   honors the `use_dsp = "no"` attribute on the instances. It needs the part
   number of the Phase II FPGA; Kintex UltraScale is taken from a note, not
   confirmed.
-- **The area of large stream circuits.** `tile_cnn` at 200 MHz (4311
+- **The area of large stream accelerators.** `tile_cnn` at 200 MHz (4311
   multipliers) passed the test, but Yosys ran out of memory on a machine with
   7 GB after 26 minutes, so it has no area yet. Synthesize it on a larger
   machine, or in Vivado.
 - **Quartus.** `siena measure` uses Yosys only. Quartus area and maximum
   frequency come from `experiments/quartus.py`, a research script, not run
   on this machine since the reorganization. The `multstyle = "logic"`
-  attribute of the stream mode has not been checked in Quartus either.
+  attribute of the stream input has not been checked in Quartus either.
 - **A board.** Everything is checked in simulation; nothing has run on an
   FPGA yet.
 
@@ -423,11 +512,14 @@ measured yet.
 # name = "my_net"               # optional; the output folder's name
 
 [target]
-mode = "dedicated"              # dedicated | family | sapho_npu | stream
-# ... the keys of the mode, below
+architecture = "npu"            # npu | dataflow
+# ... the keys of the architecture, below
 
 [test]
 samples = 30                    # optional; how many test samples (default: all in rede_fixa.json)
+
+[measure]
+fpga = "cyclone_v"              # optional; cyclone_v | kintex_ultrascale
 
 [output]
 dir = "../../build/my_net"      # optional; relative to this file (default: build/NAME in the current folder)
@@ -437,18 +529,30 @@ The default `name` is the network folder's name, plus `_STEM` for a file
 other than `siena.toml` (`stream.toml` gives `my_net_stream`). Names take
 letters, digits and `_`, up to 64 characters.
 
-| Mode | Key | Takes | Default | What it does |
+**`architecture = "npu"`**
+
+| Key | Applies when | Takes | Default | What it does |
 |---|---|---|---|---|
-| dedicated | `multipliers` | an integer, 1 or more | 1 | multipliers of the whole circuit; in the serial form, rounded down to a power of 2 |
-| | `form` | `"auto"`, `"layers"`, `"serial"` | `"auto"` | see [section 7](#7-which-mode-and-how-many-multipliers) |
-| | `skip_zeros` | `true`, `false` | `false` | the serial form with 1 multiplier skips the zero weights (for pruned networks) |
-| family | `macs` | a power of 2 | 1 | MACs of the NPU |
-| | `networks` | a list of folders | `[]` | the other networks the same NPU must run, relative to this file, e.g. `["../jet_mlp_b"]` |
-| | `skip_zeros` | `true`, `false` | `false` | with 1 MAC and no conv1D, skip the zero weights |
-| sapho_npu | `macs` | an integer, 1 or more | 1 | MACs of the NPU on the link, rounded down to a power of 2 |
-| | `program` | `"loop"`, `"unrolled"` | `"loop"` | loops, or one line per word (fewer cycles, larger program) |
-| | `word_bits` | up to 32 | the activation width | the processor word |
-| stream | `clock_mhz` | an integer | 40 | the FPGA clock, a multiple of `rate_mhz` |
-| | `rate_mhz` | an integer | 40 | samples per microsecond; K = `clock_mhz` / `rate_mhz` cycles per sample |
-| | `multiply` | `"dsp"`, `"lut"` | `"dsp"` | the products in DSP blocks, or in logic |
-| | `fpga` | `"kintex_ultrascale"`, `"cyclone_v"` | `"kintex_ultrascale"` | the family `siena measure` synthesizes for |
+| `macs` | always | an integer, 1 or more | 1 | MACs in parallel, rounded down to a power of 2, to the outputs of the largest layer, and to a divisor of the filters of every conv1D |
+| `loadable` | always | `true`, `false` | `false` | `true`: a load port, and the NPU runs the networks of `networks` without a new synthesis |
+| `networks` | `loadable = true` | a list of folders | `[]` | the other networks the NPU must run, relative to this file, e.g. `["../jet_mlp_b"]` |
+| `skip_zeros` | always | `true`, `false` | `false` | skip the zero weights (for pruned networks); only with 1 MAC and no conv1D |
+| `host` | always | `"none"`, `"sapho"` | `"none"` | `"sapho"`: the NPU on link 0 of a SAPHO processor; with the network fixed in memory and no `skip_zeros` |
+| `sapho_program` | `host = "sapho"` | `"loop"`, `"unrolled"` | `"loop"` | the processor's program: loops, or one line per word (fewer cycles, larger program) |
+| `sapho_word_bits` | `host = "sapho"` | up to 32 | the activation width | the processor word |
+
+**`architecture = "dataflow"`**
+
+| Key | Applies when | Takes | Default | What it does |
+|---|---|---|---|---|
+| `input` | always | `"handshake"`, `"stream"` | `"handshake"` | who sets the pace: the accelerator (valid and ready) or the source (one sample every K cycles) |
+| `multipliers` | `input = "handshake"` | an integer, 1 or more | one per layer | multipliers of the whole accelerator, spread over the layers for the lowest latency |
+| `clock_mhz` | `input = "stream"` | an integer | 40 | the FPGA clock, a multiple of `rate_mhz` |
+| `rate_mhz` | `input = "stream"` | an integer | 40 | samples per microsecond; K = `clock_mhz` / `rate_mhz` cycles per sample |
+| `multiply` | `input = "stream"` | `"dsp"`, `"lut"` | `"dsp"` | the products in DSP blocks, or in logic |
+
+**`[measure]`**
+
+| Key | Takes | Default | What it does |
+|---|---|---|---|
+| `fpga` | `"cyclone_v"`, `"kintex_ultrascale"` | `"cyclone_v"` | the family `siena measure` synthesizes for |

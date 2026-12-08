@@ -1,16 +1,23 @@
 # SIENA configuration of network jet_larga.  Run:  siena run networks/jet_larga
 # The network in fixed point is rede_fixa.json, in this folder.
 
-# name = "jet_larga"            # the output folder and AURORA project name (this is the default)
+# name = "jet_larga"            # the output folder's name (this is the default)
 
 [target]
-mode = "dedicated"              # dedicated | family | sapho_npu | stream
-multipliers = 8                 # multipliers of the whole circuit (the knob)
-form = "auto"                   # auto (the lower latency) | layers | serial
-skip_zeros = false              # serial form with 1 multiplier: skip the zero weights
+architecture = "npu"            # npu (one set of MACs runs every layer) | dataflow (hardware per layer)
+macs = 8                        # MACs in parallel; rounded down to a power of 2 the network can use
+loadable = false                # true: a load port, and the NPU runs other networks without a new synthesis
+# networks = []                 # loadable: the other networks it must run, e.g. ["../jet_mlp_b"]
+skip_zeros = false              # skip the zero weights (1 MAC, no conv1D)
+host = "none"                   # none | sapho (the NPU on the link of a SAPHO processor)
+# sapho_program = "loop"        # host = "sapho": loop | unrolled (one line per word)
+# sapho_word_bits = 13          # host = "sapho": the processor word; default: the activation width
 
 [test]
 # samples = 30                  # test vectors; default: all of rede_fixa.json
+
+# [measure]
+# fpga = "cyclone_v"            # cyclone_v | kintex_ultrascale (for siena measure)
 
 # [output]
 # dir = "../../build/jet_larga"  # relative to this file; default: build/jet_larga in the current folder

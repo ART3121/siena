@@ -14,13 +14,13 @@ library of the processor (processor.v, core.v, ula.v...) is YANC's SAPHO/.
 
 Engines:
 
-icarus     iverilog and vvp; the default for the circuits without a
+icarus     iverilog and vvp; the default for the accelerators without a
            processor, and the one that writes a waveform (wave=True)
-verilator  for the folders with a SAPHO processor or a stream circuit,
-           when Verilator is installed: the C± program runs thousands of
-           cycles per sample, and a stream circuit has thousands of
-           multipliers working every cycle; Verilator is many times faster
-           than Icarus on both
+verilator  for an NPU on a SAPHO processor and for a stream dataflow, when
+           Verilator is installed: the C± program runs thousands of cycles
+           per sample, and a stream dataflow has thousands of multipliers
+           working every cycle; Verilator is many times faster than Icarus
+           on both
 """
 import pathlib
 import shutil

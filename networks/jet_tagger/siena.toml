@@ -1,16 +1,21 @@
 # SIENA configuration of network jet_tagger.  Run:  siena run networks/jet_tagger
 # The network in fixed point is rede_fixa.json, in this folder.
 
-# name = "jet_tagger"           # the output folder and AURORA project name (this is the default)
+# name = "jet_tagger"           # the output folder's name (this is the default)
 
 [target]
-mode = "dedicated"              # dedicated | family | sapho_npu | stream
-multipliers = 133               # multipliers of the whole circuit (the knob)
-form = "auto"                   # auto (the lower latency) | layers | serial
-skip_zeros = false              # serial form with 1 multiplier: skip the zero weights
+architecture = "dataflow"       # npu (one set of MACs runs every layer) | dataflow (hardware per layer)
+input = "handshake"             # handshake (valid/ready: the input waits) | stream (one sample every K cycles, never waits)
+multipliers = 133               # handshake: multipliers of the whole accelerator; default: one per layer
+# clock_mhz = 40                # stream: the FPGA clock, a multiple of rate_mhz
+# rate_mhz = 40                 # stream: the sample rate (40 at the LHC); K = clock_mhz / rate_mhz
+# multiply = "dsp"              # stream: dsp (DSP blocks) | lut (logic)
 
 [test]
 # samples = 30                  # test vectors; default: all of rede_fixa.json
+
+# [measure]
+# fpga = "cyclone_v"            # cyclone_v | kintex_ultrascale (for siena measure)
 
 # [output]
 # dir = "../../build/jet_tagger"  # relative to this file; default: build/jet_tagger in the current folder

@@ -11,12 +11,12 @@ in this order:
 
 | tool        | needed by                                  |
 |-------------|--------------------------------------------|
-| iverilog    | siena test (all modes)                     |
-| vvp         | siena test (all modes)                     |
+| iverilog    | siena test (every architecture)            |
+| vvp         | siena test (every architecture)            |
 | verilator   | siena test; optional, faster               |
 | yosys       | siena measure                              |
 | yosys-abc   | siena measure                              |
-| YANC        | sapho_npu mode (test, measure)             |
+| YANC        | an NPU with host = "sapho" (test, measure) |
 """
 import json
 import os
@@ -95,7 +95,7 @@ def yanc():
     for p in places:
         if (p / "bin" / ("cmmcomp" + EXE)).is_file() and (p / "SAPHO" / "processor.v").is_file():
             return p
-    raise SienaError("YANC not found: the sapho_npu mode needs it. Install YANC (github.com/nipscernlab/yanc) and set "
+    raise SienaError("YANC not found: an NPU with host = \"sapho\" needs it. Install YANC (github.com/nipscernlab/yanc) and set "
                      "SIENA_YANC to its folder (the one with bin/ and SAPHO/)")
 
 
@@ -114,7 +114,7 @@ def report():
     try:
         lines.append(("YANC", str(yanc())))
     except SienaError:
-        lines.append(("YANC", "missing (only the sapho_npu mode needs it)"))
+        lines.append(("YANC", "missing (only an NPU with host = \"sapho\" needs it)"))
     a = shutil.which("aurora")
     lines.append(("aurora", (a + " (optional: siena generate --aurora)") if a else "not installed (optional)"))
     return lines

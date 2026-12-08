@@ -1,9 +1,10 @@
 """The siena command.
 
-    siena init NETWORK [--mode MODE] [--file F]   write a commented siena.toml (or F) in a network folder
-    siena generate [CONFIG] [--aurora] write the circuit into the output folder
+    siena init NETWORK [--architecture A] [--file F]   write a commented siena.toml (or F) in a
+                                       network folder
+    siena generate [CONFIG] [--aurora] write the accelerator into the output folder
     siena test [CONFIG] [--wave]       simulate it, bit for bit against the reference model
-    siena measure [CONFIG]             synthesize it with Yosys for Cyclone V
+    siena measure [CONFIG]             synthesize it with Yosys (Cyclone V, or the FPGA of [measure])
     siena run [CONFIG]                 generate, test and measure
     siena tools                        where the simulators, Yosys and YANC were found
 
@@ -27,19 +28,24 @@ def count(n, word):
 def show_generated(m):
     g = m["generated"]
     c = m["config"]
-    detail = {
-        "dedicated": lambda: ("%s form, %s" % (g["form"], count(g["macs"], "MAC") if g["form"] == "serial"
-                                                 else "%s (%s)" % (count(g["multipliers"], "multiplier"), g["plan"]))
-                              + ", predicted latency %d cycles" % g["predicted_latency"]),
-        "family": lambda: "NPU with %s for %s; blocks: %s" % (
-            count(g["macs"], "MAC"), ", ".join(g["networks"]), ", ".join(g["blocks"]) or "none"),
-        "sapho_npu": lambda: "SAPHO processor %s with a %d-MAC NPU on link 0, %d-bit word" % (
-            g["processor"], g["macs"], g["word_bits"]),
-        "stream": lambda: "one sample every %d cycles at %d MHz, %s (%s), products in %s; predicted latency "
-                          "%d cycles (%s ns)" % (g["interval"], c["target"]["clock_mhz"], count(g["multipliers"], "multiplier"),
-                                                 g["plan"], "DSP" if g["multiply"] == "dsp" else "logic",
-                                                 g["predicted_latency"], g["latency_ns"]),
-    }[c["mode"]]()
+    if g["architecture"] == "npu":
+        if g.get("host") == "sapho":
+            detail = "NPU with the network fixed in memory, %s, on link 0 of SAPHO processor %s (%d-bit word)" % (
+                count(g["macs"], "MAC"), g["processor"], g["word_bits"])
+        elif g["loadable"]:
+            detail = "NPU with a load port, %s, sized for %s; blocks: %s" % (
+                count(g["macs"], "MAC"), ", ".join(g["networks"]), ", ".join(g["blocks"]) or "none")
+        else:
+            detail = "NPU with the network fixed in memory, %s%s, predicted latency %d cycles" % (
+                count(g["macs"], "MAC"), ", skipping zero weights" if g["skip_zeros"] else "", g["predicted_latency"])
+    elif g["input"] == "stream":
+        detail = ("dataflow, stream input: one sample every %d cycles at %d MHz, %s (%s), products in %s; "
+                  "predicted latency %d cycles (%s ns)" % (
+                      g["interval"], c["target"]["clock_mhz"], count(g["multipliers"], "multiplier"), g["plan"],
+                      "DSP" if g["multiply"] == "dsp" else "logic", g["predicted_latency"], g["latency_ns"]))
+    else:
+        detail = "dataflow, handshake input: %s (%s), predicted latency %d cycles" % (
+            count(g["multipliers"], "multiplier"), g["plan"], g["predicted_latency"])
     print("generated  %s: %s" % (c["name"], detail))
 
 
@@ -81,7 +87,7 @@ def cmd_init(a):
         raise SienaError("%s already exists (--force writes over it)" % target)
     if not (folder / config.NETWORK).exists():
         print("note: %s has no %s yet" % (folder, config.NETWORK))
-    target.write_text(config.template(folder, a.mode, a.file), encoding="utf-8")
+    target.write_text(config.template(folder, a.architecture, a.file), encoding="utf-8")
     print("written %s" % target)
     return 0
 
@@ -160,15 +166,16 @@ def parser():
 
     s = sub.add_parser("init", help="write a commented siena.toml in a network folder")
     s.add_argument("network", help="the network folder (with rede_fixa.json)")
-    s.add_argument("--mode", choices=list(config.MODES), default="dedicated", help="default: dedicated")
+    s.add_argument("--architecture", choices=config.ARCHITECTURES, default="npu",
+                   help="npu (one set of MACs runs every layer) or dataflow (hardware per layer); default: npu")
     s.add_argument("--file", default=config.FILE, help="the file name, for another target of the same network "
                    "(default: siena.toml)")
     s.add_argument("--force", action="store_true", help="write over an existing file")
     s.set_defaults(run=cmd_init)
 
-    for name, run, text in (("generate", cmd_generate, "write the circuit into the output folder"),
+    for name, run, text in (("generate", cmd_generate, "write the accelerator into the output folder"),
                             ("test", cmd_test, "simulate the output, bit for bit against the reference model"),
-                            ("measure", cmd_measure, "synthesize the output with Yosys (Cyclone V)"),
+                            ("measure", cmd_measure, "synthesize the output with Yosys (the FPGA of [measure])"),
                             ("run", cmd_run, "generate, test and measure")):
         s = sub.add_parser(name, help=text)
         s.add_argument("config", nargs="?", default=".",

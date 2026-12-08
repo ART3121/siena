@@ -15,7 +15,8 @@ import re
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))      # the siena package
-from siena.dedicated import ciclos, descreve, gera, gera_serie
+from siena.dataflow_handshake import ciclos, descreve, gera
+from siena.npu_fixed import gera_serie
 
 from siena.simulate import simulate  # noqa: E402
 from siena.paths import RAIZ, HARDWARE, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, aurora, pasta_gerada, fecha_projeto, arquivos_do_projeto  # noqa: E402,F401
@@ -89,8 +90,9 @@ def main():
     SAIDA.parent.mkdir(exist_ok=True)
     SAIDA.write_text(encoding="utf-8", data=
         "# O circuito dedicado e o botão de multiplicadores\n\n"
-        "Escrito por experiments/demo_dedicado.py. Cada linha é um circuito escrito por\n"
-        "siena/dedicated.py e conferido bit a bit no Icarus com %d jatos. Tempos em ciclos.\n"
+        "Escrito por experiments/demo_dedicado.py. Cada linha é um acelerador escrito por\n"
+        "siena/dataflow_handshake.py (em camadas) ou siena/npu_fixed.py (em série) e conferido bit a bit\n"
+        "no Icarus com %d jatos. Tempos em ciclos.\n"
         "A coluna NPU é a mesma rede na NPU de um MAC (as entradas, uma por ciclo, mais a conta).\n\n"
         "## Em camadas\n\n%s\n\n## Em série\n\nA latência conta da primeira entrada ao fim, com as entradas uma por ciclo.\n\n%s\n"
         % (a.jatos, "\n".join(linhas), "\n".join(serie)))

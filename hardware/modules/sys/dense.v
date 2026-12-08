@@ -32,7 +32,7 @@
 //                cycle t + 2  after a group's last term, requant_bank turns
 //                             the sums into outputs and dense_out stores them
 //
-//              Memories (written by siena/dedicated.py):
+//              Memories (written by siena/dataflow_handshake.py):
 //                WEIGHTS_FILE  NG * NC words of NM * NP * WB bits; word
 //                              g * NC + k holds w[g * NM + m][k * NP + p] at
 //                              (m * NP + p) * WB

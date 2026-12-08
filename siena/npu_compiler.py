@@ -1,7 +1,12 @@
 """The NPU compiler: sizes an NPU for a set of networks in fixed point and writes it.
 
-siena uses it in mode family (target.macs, target.networks,
-target.skip_zeros), and the serial dedicated circuit uses its sizing.
+The NPU is one set of MACs that runs every layer, one after the other,
+driven by one command per layer; the activations stay in its memory between
+layers. siena uses this module for architecture = "npu": with loadable =
+true, compila() writes an NPU with a load port, sized for the network and
+target.networks (its family), that runs any of them without a new
+synthesis; npu_fixed.py and npu_sapho.py use its sizing (dimensiona) and its
+commands for an NPU with one network fixed in memory.
 compila(folders, samples, macs, skip_zeros, output) writes, into the output
 folder (with siena.json, and a copy in modules/ of the modules
 of hardware/modules/ the NPU uses):
@@ -63,8 +68,8 @@ same lanes; in a conv1D with per-position bias, the groups of one position
 after those of the other.
 
 The command of an NPU with padding may be wider than the load port (AB bits):
-then the network only fits fixed in memory, in the serial dedicated circuit,
-and compila() refuses it.
+then the network only fits fixed in memory (npu_fixed.py), and compila()
+refuses it.
 
 With skip_zeros the weight memory holds only the nonzero weights, output by
 output. Each word carries the weight (WB bits), the activation index (KB
@@ -148,6 +153,18 @@ def programa(camadas, nm, esparsa, kb, wb):
                     for m in range(nm):
                         vies.append(lista[g * nm + m] if g * nm + m < c["saidas"] else 0)
     return pesos, vies
+
+
+def macs_uteis(camadas, mult):
+    """os MACs de uma NPU para um botão `mult`: potência de 2, no máximo a que cobre a maior camada,
+    e que divida os filtros de toda conv1D"""
+    nm = 1 << (max(1, mult).bit_length() - 1)
+    nm = min(nm, pot2(max(c["saidas"] for c in camadas)))
+    for c in camadas:
+        if posicoes(c) > 1:
+            while c["saidas"] % nm:
+                nm //= 2
+    return nm
 
 
 def dimensiona(redes, mult=1, esparsa=False):
@@ -236,7 +253,7 @@ def compila(pastas, jatos=None, mult=1, esparsa=False, saida=None):
         raise SienaError("the %d-bit accumulator does not fit the data field of the testbench script" % AB)
     if npu["bits_comando"] > AB:
         raise SienaError("the layer command (%d bits) does not fit the %d-bit load port: these networks only "
-                         "fit the dedicated mode" % (npu["bits_comando"], AB))
+                         "fit an NPU with the network fixed in memory (loadable = false)" % (npu["bits_comando"], AB))
 
     roteiro, resumo = [], []
     for pasta, rede, (pesos, vies) in zip(pastas, redes, programas):

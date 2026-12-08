@@ -94,7 +94,7 @@ referência, que nas processadas reproduziu o hardware bit a bit.
 
 O HITS e `sample_scale` rodam a 40 MHz. `cross_sample` leva a amostra ao
 relógio K × 40 MHz por toggle e 2 FF, com a palavra registrada.
-`net_tile_cnn` (siena/stream.py) faz a janela deslizante de 7 e dá uma saída a
+`net_tile_cnn` (siena/dataflow_stream.py) faz a janela deslizante de 7 e dá uma saída a
 cada K ciclos, sem ready e com latência fixa.
 
 Restrições de `cross_sample`:

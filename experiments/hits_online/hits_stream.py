@@ -14,7 +14,7 @@ Dois relógios, que na placa sairiam do mesmo PLL:
   K x 40 MHz (--relogio; o padrão, 200 MHz, dá K = 5)
       cross_sample  traz cada amostra para o relógio rápido e marca in_valid,
                     exatamente a cada K ciclos
-      net_tile_cnn  o circuito do modo stream do siena (siena/stream.py):
+      net_tile_cnn  o circuito do modo stream do siena (siena/dataflow_stream.py):
                     guarda as 7 últimas amostras e dá uma amplitude por
                     amostra, com latência fixa
 
@@ -28,7 +28,7 @@ rede: ciclo rápido e palavra) e saidas.txt (cada out_valid: ciclo rápido e
 amplitude). Depois, este script confere:
 
   1. o ritmo: in_valid e out_valid exatamente a cada K ciclos, e a latência
-     medida contra a prevista por siena/stream.py;
+     medida contra a prevista por siena/dataflow_stream.py;
   2. que cada palavra de entrada é a amostra do HITS do cruzamento certo;
   3. cada saída, bit a bit, contra o modelo de referência (siena/reference.py,
      com as larguras de cada camada, a conta do modo stream) na janela das 7
@@ -54,7 +54,7 @@ AQUI = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(AQUI.parent.parent))      # the siena package
 sys.path.insert(0, str(AQUI))
 import hits_online as base  # noqa: E402
-from siena import simulate, stream  # noqa: E402
+from siena import simulate, dataflow_stream as stream  # noqa: E402
 from siena.flow import clear_output  # noqa: E402
 from siena.paths import GERADO, fecha_projeto, grava_marca, le_marca, mostra, pasta_saida  # noqa: E402
 from siena.reference import ativacoes_lidas, camada as passa_camada  # noqa: E402
@@ -79,7 +79,7 @@ def topo(nome, a, k, xb, yb, sb, fa, mult, plano):
         "//              bunch crossing; sample_scale puts each in the input",
         "//              scale of tile_cnn; cross_sample carries it to clk_f, %d" % k,
         "//              times faster; and the stream circuit of tile_cnn",
-        "//              (siena/stream.py, %d multipliers, %s) gives one" % (mult, plano),
+        "//              (siena/dataflow_stream.py, %d multipliers, %s) gives one" % (mult, plano),
         "//              amplitude per sample, every %d cycles of clk_f. The two" % k,
         "//              clocks must come from one PLL (see cross_sample).",
         "// " + "=" * 72 + " //",
@@ -439,7 +439,7 @@ def tabela(dados):
             to["ajuste_forma_hits"]["rms"]))
     linhas += ["", "Média / desvio nas colunas \"com acerto\". A ocupação é em 1/65536 dos cruzamentos cheios",
                "(a máscara do HITS tem 2340 de 3564). Os multiplicadores são a conta do planejador de",
-               "siena/stream.py, com os produtos que caem no preenchimento."]
+               "siena/dataflow_stream.py, com os produtos que caem no preenchimento."]
     SAIDA_MD.write_text("\n".join(linhas) + "\n", encoding="utf-8")
 
 

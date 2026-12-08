@@ -20,7 +20,7 @@ pacotes, 40 MHz), a cadeia:
   SAPHO        o programa só repassa: toma_sync(0, cade_sync(1)) sete vezes e
                out(0, cade_sync(0)); o YANC e o processador ficam como são
   link_sapho   o adaptador do link 0 para a NPU (hardware/modules/sys/)
-  net          a tile_cnn em série com M MACs, de siena/dedicated.py
+  net          a tile_cnn em série com M MACs, de siena/npu_fixed.py
 
 O HITS vem de SIENA_HITS ou, sem ela, de local/vendor/hits (um clone, fora do
 git). A pasta gerada (build/hits_online_mM, ou --saida) tem siena.json como
@@ -59,7 +59,7 @@ import sys
 
 AQUI = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(AQUI.parent.parent))      # the siena package
-from siena import dedicated, npu_compiler, simulate  # noqa: E402
+from siena import npu_compiler, npu_fixed, simulate  # noqa: E402
 from siena.flow import clear_output  # noqa: E402
 from siena.paths import RAIZ, REDES, GERADO, pasta_saida, registra_processador, fecha_projeto, mostra, grava_marca, le_marca  # noqa: E402
 from siena.reference import camada as passa_camada  # noqa: E402
@@ -393,12 +393,12 @@ def gera(a):
         raise SystemExit("HITS não encontrado em %s: clone github.com/nipscernlab/hits ali ou defina SIENA_HITS" % HITS)
     rede = json.load(open(REDE / "rede_fixa.json", encoding="utf-8"))
     camadas = rede["camadas"]
-    nm = dedicated.macs_serie(camadas, a.macs)
+    nm = npu_compiler.macs_uteis(camadas, a.macs)
     nome = "hits_online_m%d" % nm
     destino = pathlib.Path(a.saida).resolve() if a.saida else GERADO / nome
     clear_output(destino)
     destino = pasta_saida(destino, destino.name)
-    _, npu, previsto = dedicated.gera_serie(REDE, nm, None, dentro=destino / "net")
+    _, npu, previsto = npu_fixed.gera_serie(REDE, nm, None, dentro=destino / "net")
     fa = rede["fracao_ativacoes"]
     sb = camadas[0]["bits_entrada"] - fa
     nb = npu["XB"]
@@ -582,7 +582,7 @@ def analisa(destino, rede, npu, a):
 
 def capacidade(camadas, nm, extra):
     """ciclos por janela previstos e janelas por segundo a 40 MHz"""
-    ciclos = dedicated.latencia_serie(camadas, nm) + extra
+    ciclos = npu_fixed.latencia_serie(camadas, nm) + extra
     return ciclos, RELOGIO_MHZ * 1e6 / ciclos
 
 
@@ -621,7 +621,7 @@ def tabela(dados, rede):
     linhas += ["", "As três colunas de erro são sobre todas as janelas oferecidas, aceitas ou não: nas perdidas a",
                "CNN foi calculada pelo modelo de referência, que nas processadas deu os mesmos bits do hardware.",
                "", "## Quantas janelas por segundo cabem", "",
-               "Ciclos por janela previstos pela latência da série (siena/dedicated.py) mais os ciclos do link",
+               "Ciclos por janela previstos pela latência da série (siena/npu_fixed.py) mais os ciclos do link",
                "medidos na simulação de 16 MACs. Na forma em série a tile_cnn aceita no máximo 16 MACs: o número",
                "tem que dividir os 16 filtros da segunda conv1D.", "",
                "A última coluna é a ocupação em que a taxa média de acertos iguala a capacidade. Os acertos",
@@ -632,7 +632,7 @@ def tabela(dados, rede):
     extra = None
     for n, d in dados.items():
         if d["parametros"]["macs"] == 16 and d["resultado"].get("ciclos_por_janela_min"):
-            extra = d["resultado"]["ciclos_por_janela_min"] - dedicated.latencia_serie(camadas, 16)
+            extra = d["resultado"]["ciclos_por_janela_min"] - npu_fixed.latencia_serie(camadas, 16)
     extra = extra if extra is not None else 53
     for nm in (1, 2, 4, 8, 16):
         ciclos, taxa = capacidade(camadas, nm, extra)

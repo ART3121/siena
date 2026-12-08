@@ -1,8 +1,9 @@
 """SAPHO with the NPU beside it: the processor hands the window over the link and takes the outputs.
 
-siena uses it in mode sapho_npu: target.macs, target.program and
-target.word_bits. The network (dense or conv1D layers) becomes the serial
-dedicated circuit of dedicated.py, with M MACs, on link 0 of a SAPHO
+siena uses it for architecture = "npu" with host = "sapho": target.macs,
+target.sapho_program and target.sapho_word_bits. The network (dense or
+conv1D layers) becomes the NPU with the network fixed in memory, of
+npu_fixed.py, with M MACs, on link 0 of a SAPHO
 processor, behind hardware/modules/sys/link_sapho.v. The processor's program
 does none of the network's computation: it reads the inputs on port 0,
 hands each one over with toma_sync, takes the outputs with cade_sync and
@@ -26,7 +27,7 @@ hardware/modules/ it uses, holds:
   PROCESSOR/input_0.txt        the inputs of the test vectors and
   PROCESSOR/cade_0.txt         the right outputs, for YANC's own testbench
                                to play the NPU
-  net/                         the serial network, from dedicated.py,
+  net/                         the NPU, from npu_fixed.py,
                                written again each time (net.v, npu.v, memories)
   system.v                     the processor, the adapter and the network
                                connected, with the ports of a processor (in,
@@ -44,7 +45,7 @@ C± program needed 27 bits for the jet tagger, is now done on the other side
 of the link.
 
 The right outputs are those of the reference model with every activation in
-XB bits, which is the computation of the serial NPU. After the test vectors
+XB bits, which is the computation of the NPU. After the test vectors
 come two corner ones, with every input at the largest and at the smallest
 value of the range: in the smallest, every word handed to the NPU has its
 sign bit set.
@@ -53,7 +54,7 @@ import json
 import pathlib
 
 from . import npu_compiler as compila_npu
-from . import dedicated as gera_dedicado
+from . import npu_fixed
 from .reference import camada as passa_camada
 
 from .paths import RAIZ, HARDWARE, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, aurora, pasta_gerada, pasta_saida, fecha_projeto, registra_processador, SienaError, arquivos_do_projeto  # noqa: E402,F401
@@ -68,7 +69,7 @@ def fonte(rede, ne, ns, bits, sem_laco):
         corpo = ["        for (j = 0; j < %d; j++) %s" % (ne, entrega),
                  "        " + devolve if ns == 1 else "        for (j = 0; j < %d; j++) %s" % (ns, devolve)]
     return "\n".join([
-        "// Escrito por siena/sapho_npu.py: não editar.",
+        "// Escrito por siena/npu_sapho.py: não editar.",
         "// A rede %s roda na NPU que está no link 0 (hardware/modules/sys/link_sapho.v)." % rede,
         "// Lê as %d entradas de uma janela na porta 0, entrega à NPU, pega as %d" % (ne, ns),
         "// saídas e escreve na porta 0.",
@@ -84,7 +85,7 @@ def conjunto(nome, proc, rede, npu, ns, bits):
         "`timescale 1ns / 1ps",
         "// " + "=" * 72 + " //",
         "// Module Name: %s" % nome,
-        "// Description: Written by siena/sapho_npu.py: do not edit.",
+        "// Description: Written by siena/npu_sapho.py: do not edit.",
         "//              The SAPHO processor %s with the NPU of network %s (%d MAC%s)"
         % (proc, rede, nm, "" if nm == 1 else "s"),
         "//              on link 0. Outside, the ports of a processor: in, out, req_in",
@@ -167,7 +168,7 @@ def gera(pasta, mult=1, bits=None, jatos=None, sem_laco=False, saida=None):
     pasta = pathlib.Path(pasta)
     rede = json.load(open(pasta / "rede_fixa.json", encoding="utf-8"))
     camadas = rede["camadas"]
-    nm = gera_dedicado.macs_serie(camadas, mult)
+    nm = compila_npu.macs_uteis(camadas, mult)
     npu, _ = compila_npu.dimensiona([rede], nm, False)
     xb = npu["XB"]
     ne = compila_npu.ativacoes_entrada(camadas[0])
@@ -184,7 +185,7 @@ def gera(pasta, mult=1, bits=None, jatos=None, sem_laco=False, saida=None):
     nome = "sapho_%s_m%d" % (proc, nm)
     destino = pasta_saida(saida, nome)
     # a rede é gerada de novo a cada vez: uma pasta antiga pode ser de outra versão do gerador
-    _, npu, previsto = gera_dedicado.gera_serie(pasta, mult, jatos, dentro=destino / "net")
+    _, npu, previsto = npu_fixed.gera_serie(pasta, mult, jatos, dentro=destino / "net")
     pproc = destino / proc
     registra_processador(destino, proc)
     (pproc / (proc + ".cmm")).write_text(fonte(pasta.name, ne, ns, bits, sem_laco), encoding="utf-8")

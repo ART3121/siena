@@ -53,7 +53,8 @@ from demo_dedicado import SERIE  # noqa: E402
 from demo_npu import PEDIDOS  # noqa: E402
 from demo_sapho import SAPHOS  # noqa: E402
 from demo_sapho_npu import CONJUNTOS  # noqa: E402
-from siena.dedicated import ciclos, descreve, gera, gera_serie  # noqa: E402
+from siena.dataflow_handshake import ciclos, descreve, gera  # noqa: E402
+from siena.npu_fixed import gera_serie  # noqa: E402
 
 from siena.synthesis import sintetiza, resume  # noqa: E402
 from siena.paths import RAIZ, HARDWARE, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, aurora, pasta_gerada, fecha_projeto, arquivos_do_projeto  # noqa: E402,F401
