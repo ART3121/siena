@@ -1,20 +1,22 @@
 """The siena command.
 
     siena init NETWORK [--mode MODE] [--file F]   write a commented siena.toml (or F) in a network folder
-    siena generate [CONFIG]            write the circuit into the output folder
-    siena test [CONFIG]                simulate it in AURORA, bit for bit against the reference model
+    siena generate [CONFIG] [--aurora] write the circuit into the output folder
+    siena test [CONFIG] [--wave]       simulate it, bit for bit against the reference model
     siena measure [CONFIG]             synthesize it with Yosys for Cyclone V
     siena run [CONFIG]                 generate, test and measure
+    siena tools                        where the simulators, Yosys and YANC were found
 
 CONFIG is a siena.toml or a network folder that has one (default: the
 current folder). Every command takes --out DIR to write somewhere else than
-the configuration says.
+the configuration says. AURORA is optional: --aurora also writes the output
+as an AURORA project, to open it in the IDE.
 """
 import argparse
 import pathlib
 import sys
 
-from . import __version__, config, flow
+from . import __version__, config, flow, tools
 from .paths import SienaError, mostra
 
 
@@ -43,7 +45,7 @@ def show_test(m):
     if t["status"] == "PASS":
         keys = [("samples", lambda v: count(v, "sample")), ("networks", lambda v: count(v, "network")),
                 ("latency", lambda v: "latency %d cycles" % v), ("interval", lambda v: "one every %d cycles" % v)]
-        print("test       PASS: " + ", ".join(f(t[k]) for k, f in keys if k in t))
+        print("test       PASS: " + ", ".join(f(t[k]) for k, f in keys if k in t) + " (%s)" % t["simulator"])
         names = m["generated"].get("networks", [])
         for name, net in zip(names, t.get("per_network", [])):
             print("           %s: %d samples, %d cycles per sample" % (name, net["samples"], net["cycles_per_sample"]))
@@ -91,17 +93,27 @@ def warn_stale(cfg):
 
 def cmd_generate(a):
     cfg = load(a)
-    m = flow.generate(cfg)
+    m = flow.generate(cfg, a.aurora)
     show_generated(m)
-    print("output     %s  (AURORA project %s.spf)" % (mostra(cfg.output), cfg.output.name))
+    print("output     %s%s" % (mostra(cfg.output), "  (AURORA project %s.spf)" % cfg.output.name if a.aurora else ""))
     return 0
+
+
+def show_wave(folder, m):
+    fst = pathlib.Path(folder) / (m["test"]["testbench"][:-2] + ".fst")
+    if fst.exists():
+        print("wave       %s" % mostra(fst))
+    else:
+        print("wave       none: this testbench does not write a waveform")
 
 
 def cmd_test(a):
     cfg = load(a)
     warn_stale(cfg)
-    m = flow.test(cfg.output)
+    m = flow.test(cfg.output, a.wave)
     show_test(m)
+    if a.wave:
+        show_wave(cfg.output, m)
     return 0 if m["test"]["status"] == "PASS" else 1
 
 
@@ -115,9 +127,11 @@ def cmd_measure(a):
 
 def cmd_run(a):
     cfg = load(a)
-    show_generated(flow.generate(cfg))
-    m = flow.test(cfg.output)
+    show_generated(flow.generate(cfg, a.aurora))
+    m = flow.test(cfg.output, a.wave)
     show_test(m)
+    if a.wave:
+        show_wave(cfg.output, m)
     if m["test"]["status"] != "PASS":
         print("report     %s" % mostra(cfg.output / flow.REPORT))
         return 1
@@ -127,9 +141,15 @@ def cmd_run(a):
     return 1 if "error" in m["measure"] else 0
 
 
+def cmd_tools(a):
+    for tool, where in tools.report():
+        print("%-10s %s" % (tool, where))
+    return 0
+
+
 def parser():
     p = argparse.ArgumentParser(prog="siena", description="SIENA: the hardware of a neural network in fixed "
-                                "point, generated, checked bit for bit in AURORA and measured.")
+                                "point, generated, checked bit for bit in simulation and measured.")
     p.add_argument("--version", action="version", version="siena %s" % __version__)
     sub = p.add_subparsers(dest="command", required=True, metavar="COMMAND")
 
@@ -142,14 +162,22 @@ def parser():
     s.set_defaults(run=cmd_init)
 
     for name, run, text in (("generate", cmd_generate, "write the circuit into the output folder"),
-                            ("test", cmd_test, "simulate the output in AURORA, bit for bit"),
+                            ("test", cmd_test, "simulate the output, bit for bit against the reference model"),
                             ("measure", cmd_measure, "synthesize the output with Yosys (Cyclone V)"),
                             ("run", cmd_run, "generate, test and measure")):
         s = sub.add_parser(name, help=text)
         s.add_argument("config", nargs="?", default=".",
                        help="a siena.toml, or a network folder with one (default: the current folder)")
         s.add_argument("--out", metavar="DIR", help="the output folder (default: the configuration's)")
+        if name in ("generate", "run"):
+            s.add_argument("--aurora", action="store_true", help="also write the output as an AURORA project "
+                           "(NAME.spf), to open it in the IDE; needs AURORA")
+        if name in ("test", "run"):
+            s.add_argument("--wave", action="store_true", help="also write the waveform (TESTBENCH.fst), "
+                           "with Icarus")
         s.set_defaults(run=run)
+    s = sub.add_parser("tools", help="show where the simulators, Yosys and YANC were found")
+    s.set_defaults(run=cmd_tools)
     return p
 
 

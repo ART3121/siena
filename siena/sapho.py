@@ -15,13 +15,13 @@ bias, arithmetic shift (>>>), ReLU (pset) and saturation. The two forms
          program grows with the number of weights.
 
 The processor is named NAME_FORM (NAME is the network folder's), with _bB at
-the end when the word is not 32 bits. The output folder, an AURORA project
-of its own, holds:
+the end when the word is not 32 bits. The output folder, with its
+siena.json, holds:
 
   NAME_FORM/NAME_FORM.cmm     the processor: the program
   NAME_FORM/wL.txt, bL.txt    the weights and biases of layer L, one per line
   NAME_FORM/input_0.txt       the inputs of the test samples, for YANC's own
-                              testbench (aurora sim -p)
+                              testbench
   sapho_tb.v, x.hex, y.hex    the testbench that checks the outputs and
                               counts the cycles
 
@@ -37,7 +37,7 @@ the largest input, plus the absolute bias) and stops if it does not fit the
 word: when the final result fits, the wraps in the middle of the sum change
 nothing.
 
-The syntax is that of YANC 9.1, the one in the AURORA 1.1.0 bundle: arrays
+The syntax is that of YANC 9.1 (the one in the AURORA 1.1.0 bundle): arrays
 initialized only from a file, no += and no list between braces.
 """
 import json
@@ -45,7 +45,7 @@ import pathlib
 
 from .reference import camada as passa_camada
 
-from .paths import RAIZ, HARDWARE, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, aurora, pasta_gerada, pasta_saida, fecha_projeto, SienaError, arquivos_do_projeto  # noqa: E402,F401
+from .paths import RAIZ, HARDWARE, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, aurora, pasta_gerada, pasta_saida, fecha_projeto, registra_processador, SienaError, arquivos_do_projeto  # noqa: E402,F401
 FORMAS = ("laco", "dirac")
 
 
@@ -159,8 +159,7 @@ def gera(pasta, forma="laco", bits=32, jatos=None, saida=None):
     nome = "%s_%s%s" % (pasta.name, forma, "" if bits == 32 else "_b%d" % bits)
     destino = pasta_saida(saida, "sapho_" + nome)
     proc = destino / nome
-    if not (proc / (nome + ".cmm")).exists():
-        aurora(destino, "proc", "add", nome)
+    registra_processador(destino, nome)
     (proc / (nome + ".cmm")).write_text(fonte(rede, pasta.name, forma, bits))
     for n, c in enumerate(camadas, 1):
         (proc / ("w%d.txt" % n)).write_text("".join("%d\n" % w for linha in c["pesos"] for w in linha))

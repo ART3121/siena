@@ -5,8 +5,8 @@ Uso, da raiz do projeto:
     python3 experiments/demo_sapho_npu.py [--jatos N]
 
 Para cada conjunto de CONJUNTOS, gera_sapho_npu.py escreve o programa do
-processador, a rede e o testbench, a AURORA compila o programa com o YANC e
-simula tudo junto com o Verilator (aurora sim --fast), e o testbench confere
+processador, a rede e o testbench, o YANC compila o programa e o Verilator
+simula tudo junto (siena/simulate.py), e o testbench confere
 as saídas contra o modelo de referência e conta os ciclos. Grava
 results/sapho_npu.md e results/sapho_npu.json (de onde sintetiza.py tira a
 latência).
@@ -19,12 +19,12 @@ import argparse
 import json
 import pathlib
 import re
-import subprocess
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))      # the siena package
 from siena.sapho_npu import gera  # noqa: E402
 
+from siena.simulate import simulate  # noqa: E402
 from siena.paths import RAIZ, HARDWARE, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, aurora, pasta_gerada, fecha_projeto, arquivos_do_projeto  # noqa: E402,F401
 SAIDA = MEDIDAS / "sapho_npu.md"
 GUARDADO = MEDIDAS / "sapho_npu.json"
@@ -44,9 +44,7 @@ DE_FORA = {"tile_cnn": (432677, "artigo do ENMC, em ponto flutuante")}
 
 
 def simula(destino):
-    r = subprocess.run(["aurora", "sim", "sapho_npu_tb.v", "--fast", "--timeout", "1800"], cwd=destino,
-                       capture_output=True, text=True, encoding="utf-8", errors="replace")
-    texto = r.stdout + r.stderr
+    _, texto = simulate(destino)
     m = re.search(r"sapho_npu_tb: PASSED, (\d+) vectors and (\d+) corner, latency of (\d+) to (\d+) cycles "
                   r"\(delivery (\d+), network (\d+), return (\d+)\), one vector every (\d+) to (\d+) cycles", texto)
     return m, texto[-1500:]

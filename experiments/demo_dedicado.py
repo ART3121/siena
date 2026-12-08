@@ -5,19 +5,19 @@ Uso, da raiz do projeto:
     python3 experiments/demo_dedicado.py [--jatos N]
 
 Para cada rede e cada número de multiplicadores abaixo: gera_dedicado escreve
-o circuito em build/, uma pasta e um projeto da AURORA por circuito;
-`aurora sim` roda ali o testbench gerado, e o resultado vai para
+o circuito em build/, uma pasta por circuito; siena/simulate.py
+roda ali o testbench gerado, e o resultado vai para
 results/dedicado.md, ao lado dos ciclos da mesma rede na NPU.
 """
 import argparse
 import pathlib
 import re
-import subprocess
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))      # the siena package
 from siena.dedicated import ciclos, descreve, gera, gera_serie
 
+from siena.simulate import simulate  # noqa: E402
 from siena.paths import RAIZ, HARDWARE, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, aurora, pasta_gerada, fecha_projeto, arquivos_do_projeto  # noqa: E402,F401
 SAIDA = MEDIDAS / "dedicado.md"
 
@@ -46,11 +46,10 @@ SERIE = [
 
 
 def simula(destino):
-    r = subprocess.run(["aurora", "sim", "net_tb.v", "--timeout", "900"],
-                       cwd=destino, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    _, texto = simulate(destino)
     m = re.search(r"net_tb: PASSED, (\d+) samples, latency of (\d+) cycles, one sample every (\d+) cycles",
-                  r.stdout + r.stderr)
-    return m, (r.stdout + r.stderr)[-1500:]
+                  texto)
+    return m, texto[-1500:]
 
 
 def main():

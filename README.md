@@ -30,20 +30,28 @@ pre-project report, with every measurement, is in Portuguese in
 a trained Keras model to a checked circuit: install, export, quantize,
 configure, generate, test, measure, and how to read the results.
 
-In short, with AURORA 1.1 and [uv](https://docs.astral.sh/uv/) installed:
+In short, with the [OSS CAD Suite](https://github.com/YosysHQ/oss-cad-suite-build/releases)
+(Icarus Verilog, Verilator, Yosys) and [uv](https://docs.astral.sh/uv/)
+installed, plus [YANC](https://github.com/nipscernlab/yanc) for the SAPHO
+modes:
 
 ```sh
 git clone https://github.com/ART3121/siena && cd siena
 uv tool install --editable .          # the siena command
+siena tools                           # where the simulators, Yosys and YANC were found
 siena run networks/jet_linear         # generate, test bit for bit, measure
 ```
 
 ```
 generated  jet_linear: layers form, 5 multipliers (5), predicted latency 19 cycles
-test       PASS: 100 samples, latency 19 cycles, one every 20 cycles
+test       PASS: 100 samples, latency 19 cycles, one every 20 cycles (Icarus Verilog)
 measure    808 LUTs, 338 registers, 5 multipliers, 2 M10K, 0 MLAB (Yosys, Cyclone V)
 report     build/jet_linear/report.md
 ```
+
+AURORA is not needed. If it is installed, SIENA also finds the tools in its
+bundle, and `siena generate --aurora` writes the output as an AURORA
+project, to open it in the IDE.
 
 Each network in `networks/` is ready to run. For your own network, the guide
 shows the two preparation steps (export and quantize) that come first.
@@ -54,13 +62,13 @@ SIENA's own hardware and what SIENA generates never share a folder.
 
 | Path | What it holds |
 |---|---|
-| `hardware/` | **SIENA's own hardware**, written by hand, with its AURORA project (`siena.spf`) |
+| `hardware/` | **SIENA's own hardware**, written by hand, with an AURORA project (`siena.spf`) to simulate the modules |
 | `hardware/modules/core/` | units: `mac`, `mac_par`, `requant`, `lane_dec`, the pieces of the dense layer (`dense_*`, `x_rot_reg`), of the NPU (`npu_*`) and of the link (`link_*`) |
 | `hardware/modules/mem/` | `rom`, `ram`, and the NPU activation memory |
 | `hardware/modules/sys/` | blocks that only connect units: `dense` (one layer) and `link_sapho` (the SAPHO link to a network) |
 | `hardware/tb/` | testbenches of the modules; `vectors/` is written by `tools/gera_vetores.py` |
-| `build/` | **what SIENA generates** (not in git): one folder per circuit, and each folder is an AURORA project of its own (`build/<circuit>/<circuit>.spf`) with a copy, in `modules/`, of the modules of `hardware/modules/` it uses. A folder can be sent alone: it simulates and synthesizes without the repository |
-| `siena/` | **the `siena` package and command**: reference model, NPU compiler and NPU writer, circuit generators, synthesis, the configuration and the command line; `templates/` holds the testbenches it fills |
+| `build/` | **what SIENA generates** (not in git): one folder per circuit, with its `siena.json` (sources, top module, testbench) and a copy, in `modules/`, of the modules of `hardware/modules/` it uses. A folder can be sent alone: it simulates and synthesizes without the repository |
+| `siena/` | **the `siena` package and command**: reference model, NPU compiler and NPU writer, circuit generators, simulation, synthesis, tool discovery, the configuration and the command line; `templates/` holds the testbenches it fills |
 | `tools/` | steps not yet in the command: Keras export and quantization (`siena prepare` will take them), and the vectors of the hand-written testbenches |
 | `experiments/` | research: demos that sweep the generator and write `results/`, training, analysis, the synthesis and Quartus tables |
 | `networks/` | one folder per network: `rede.json` (float), `rede_fixa.json` (fixed point, with test samples) and `siena.toml`, the target to generate |
@@ -76,12 +84,15 @@ top uses.
 
 ## Research scripts
 
-SIENA's own modules, from `hardware/`:
+SIENA's own modules, from `hardware/`, with Icarus:
 
 ```sh
-aurora sim tb/dense_tb.v                 # also tb/mac_tb.v, tb/link_sapho_tb.v
-aurora check --lint
+iverilog -grelative-include -I . -s dense_tb -o dense_tb.vvp modules/*/*.v tb/dense_tb.v
+vvp -n dense_tb.vvp                      # also mac_tb, link_sapho_tb
 ```
+
+or in AURORA, with the project `hardware/siena.spf`: `aurora sim
+tb/dense_tb.v`, `aurora check --lint`.
 
 The sweeps behind `results/`, from the repository root. They write to
 `build/` with the parameters in the folder names.

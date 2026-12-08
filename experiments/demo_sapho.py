@@ -5,24 +5,21 @@ Uso, da raiz do projeto:
     python3 experiments/demo_sapho.py [--jatos N]
 
 Para cada processador de SAPHOS, gera_sapho.py escreve o programa e o
-testbench, a AURORA compila com o YANC e simula com o Verilator
-(aurora sim --fast), e o testbench confere as saídas contra o modelo de
+testbench, o YANC compila e o Verilator simula (siena/simulate.py), e o
+testbench confere as saídas contra o modelo de
 referência e conta os ciclos de cada jato. Grava results/sapho.md e
 results/sapho.json (de onde sintetiza.py tira a latência).
-
-No fim, o testbench do YANC de cada processador fica com clocks para dois
-jatos (aurora proc set --clocks), para `aurora sim -p NOME` mostrar saídas.
 """
 import argparse
 import json
 import pathlib
 import re
-import subprocess
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))      # the siena package
 from siena.sapho import gera  # noqa: E402
 
+from siena.simulate import simulate  # noqa: E402
 from siena.paths import RAIZ, HARDWARE, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, aurora, pasta_gerada, fecha_projeto, arquivos_do_projeto  # noqa: E402,F401
 SAIDA = MEDIDAS / "sapho.md"
 GUARDADO = MEDIDAS / "sapho.json"
@@ -37,9 +34,7 @@ SAPHOS = [
 
 
 def simula(destino):
-    r = subprocess.run(["aurora", "sim", "sapho_tb.v", "--fast", "--timeout", "1800"], cwd=destino,
-                       capture_output=True, text=True, encoding="utf-8", errors="replace")
-    texto = r.stdout + r.stderr
+    _, texto = simulate(destino)
     m = re.search(r"sapho_tb: PASSED, (\d+) samples, latency of (\d+) to (\d+) cycles, one sample every (\d+) to (\d+) cycles; "
                   r"(\d+) corner vectors, latency of (\d+) to (\d+) cycles", texto)
     return m, texto[-1500:]
@@ -79,7 +74,6 @@ def main():
             int(lmax) / g["produtos"], faixa(cmin, cmax)))
         print("%-22s %5d instruções, latência %s, um jato a cada %s, cantos %s: passou (%s jatos e %s cantos)"
               % (g["nome"], ins, faixa(lmin, lmax), faixa(pmin, pmax), faixa(cmin, cmax), jatos, cantos), flush=True)
-        aurora(g["destino"], "proc", "set", g["nome"], "--clocks", str(2 * int(pmax) + 100))
     SAIDA.parent.mkdir(exist_ok=True)
     texto = ["# A rede em C± no SAPHO", "",
              "Escrito por experiments/demo_sapho.py. Cada processador roda a rede inteira em C±, compilado pelo",

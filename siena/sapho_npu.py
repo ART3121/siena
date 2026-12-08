@@ -6,8 +6,8 @@ dedicated circuit of dedicated.py, with M MACs, on link 0 of a SAPHO
 processor, behind hardware/modules/sys/link_sapho.v. The processor's program
 does none of the network's computation: it reads the inputs on port 0,
 hands each one over with toma_sync, takes the outputs with cade_sync and
-writes them on port 0. YANC and the processor are the ones of the AURORA
-bundle, unchanged.
+writes them on port 0. YANC and the processor are used as they
+are, unchanged.
 
 The program has two forms. By default ("loop"), one loop for the inputs and
 another for the outputs: the program does not grow with the network, and
@@ -18,14 +18,14 @@ number of inputs and outputs.
 
 The processor is named NAME_link (NAME is the network folder's), or
 NAME_link_semlaco, with _bB at the end when word_bits asks a word other than
-the smallest. The system is named sapho_PROCESSOR_mM. The output folder, an
-AURORA project of its own with a copy in modules/ of the modules of
+the smallest. The system is named sapho_PROCESSOR_mM. The output folder, with
+its siena.json and a copy in modules/ of the modules of
 hardware/modules/ it uses, holds:
 
   PROCESSOR/PROCESSOR.cmm      the program
   PROCESSOR/input_0.txt        the inputs of the test vectors and
   PROCESSOR/cade_0.txt         the right outputs, for YANC's own testbench
-                               to play the NPU (aurora sim -p)
+                               to play the NPU
   net/                         the serial network, from dedicated.py,
                                written again each time (net.v, npu.v, memories)
   system.v                     the processor, the adapter and the network
@@ -56,7 +56,7 @@ from . import npu_compiler as compila_npu
 from . import dedicated as gera_dedicado
 from .reference import camada as passa_camada
 
-from .paths import RAIZ, HARDWARE, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, aurora, pasta_gerada, pasta_saida, fecha_projeto, SienaError, arquivos_do_projeto  # noqa: E402,F401
+from .paths import RAIZ, HARDWARE, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, aurora, pasta_gerada, pasta_saida, fecha_projeto, registra_processador, SienaError, arquivos_do_projeto  # noqa: E402,F401
 
 
 def fonte(rede, ne, ns, bits, sem_laco):
@@ -186,8 +186,7 @@ def gera(pasta, mult=1, bits=None, jatos=None, sem_laco=False, saida=None):
     # a rede é gerada de novo a cada vez: uma pasta antiga pode ser de outra versão do gerador
     _, npu, previsto = gera_dedicado.gera_serie(pasta, mult, jatos, dentro=destino / "net")
     pproc = destino / proc
-    if not (pproc / (proc + ".cmm")).exists():
-        aurora(destino, "proc", "add", proc)
+    registra_processador(destino, proc)
     (pproc / (proc + ".cmm")).write_text(fonte(pasta.name, ne, ns, bits, sem_laco), encoding="utf-8")
 
     c0 = camadas[0]

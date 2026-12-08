@@ -15,7 +15,7 @@ forms, and target.skip_zeros applies to the serial one.
            down). Takes conv1D. With skip_zeros it skips the zero weights
            (only with M = 1 and no conv1D).
 
-Each folder written is an AURORA project of that circuit only, with a copy in
+Each folder written holds that circuit only, with its siena.json and a copy in
 modules/ of the modules of hardware/modules/ it uses: the folder goes alone
 to another machine.
 

@@ -25,8 +25,8 @@ an area estimate. This guide goes from installing it to reading the results.
         |  2. quantize    tools/quantiza_rede.py      ->  rede_fixa.json   (fixed point + test samples)
         |
         |  3. configure   siena init                  ->  siena.toml       (what to generate)
-        |  4. generate    siena generate              ->  build/NAME/      (Verilog, an AURORA project)
-        |  5. test        siena test                  ->  PASS or FAIL     (bit for bit, in AURORA)
+        |  4. generate    siena generate              ->  build/NAME/      (the Verilog and its testbench)
+        |  5. test        siena test                  ->  PASS or FAIL     (bit for bit, in simulation)
         |  6. measure     siena measure               ->  LUTs, registers, multipliers, memory
         v
  build/NAME/report.md
@@ -41,8 +41,12 @@ still two scripts in `tools/`; a `siena prepare` command will replace them
 
 You need:
 
-- **AURORA 1.1** with its bundle (Icarus Verilog, Verilator, Yosys, YANC).
-  Check with `aurora tools`.
+- **The OSS CAD Suite** ([github.com/YosysHQ/oss-cad-suite-build](https://github.com/YosysHQ/oss-cad-suite-build/releases)):
+  Icarus Verilog for `siena test`, Yosys for `siena measure`, and Verilator,
+  which makes the test of the SAPHO modes some ten times faster. Separate
+  installs of the three work as well.
+- **YANC** ([github.com/nipscernlab/yanc](https://github.com/nipscernlab/yanc)),
+  only for the `sapho` and `sapho_npu` modes: it compiles the C± program.
 - **uv** ([docs.astral.sh/uv](https://docs.astral.sh/uv/)). It installs the
   `siena` command and fetches a suitable Python if the machine has none.
 - **A clone of this repository**, for now: the preparation scripts (steps 1
@@ -57,6 +61,31 @@ siena --version
 
 If `siena` is not found, `~/.local/bin` is not on your PATH: run
 `uv tool update-shell` and open a new terminal.
+
+Then check that SIENA finds the tools:
+
+```sh
+siena tools
+```
+
+```
+iverilog   /opt/oss-cad-suite/bin/iverilog
+vvp        /opt/oss-cad-suite/bin/vvp
+verilator  /opt/oss-cad-suite/bin/verilator
+yosys      /opt/oss-cad-suite/bin/yosys
+yosys-abc  /opt/oss-cad-suite/bin/yosys-abc
+YANC       /opt/yanc
+aurora     not installed (optional)
+```
+
+SIENA looks for each tool first in `SIENA_OSS_CAD` (a folder with `bin/`
+inside, such as the OSS CAD Suite's) and `SIENA_YANC` (the YANC folder, the
+one with `bin/` and `SAPHO/`), then on the PATH. A tool marked `missing` is
+needed only by the step that uses it.
+
+**AURORA is optional.** If it is installed, SIENA also finds the tools in its
+bundle, so nothing else is needed. `siena generate --aurora` writes the
+output as an AURORA project as well, to open it in the IDE.
 
 With `--editable`, a `git pull` updates the command too. Without a clone (only
 to generate from networks you already have in fixed point):
@@ -74,7 +103,7 @@ siena run networks/jet_linear
 
 ```
 generated  jet_linear: layers form, 5 multipliers (5), predicted latency 19 cycles
-test       PASS: 100 samples, latency 19 cycles, one every 20 cycles
+test       PASS: 100 samples, latency 19 cycles, one every 20 cycles (Icarus Verilog)
 measure    808 LUTs, 338 registers, 5 multipliers, 2 M10K, 0 MLAB (Yosys, Cyclone V)
 report     build/jet_linear/report.md
 ```
@@ -241,12 +270,12 @@ of it in `measure`.
 
 ## 6. Read the results
 
-`build/NAME/` is an AURORA project of its own (`NAME.spf`):
+`build/NAME/` holds:
 
 | File | What it is |
 |---|---|
 | `report.md` | what was generated, the test result and the area, for people |
-| `siena.json` | the same, as data, for scripts; also what the configuration asked |
+| `siena.json` | the same, as data, for scripts; also what the configuration asked, and the project: the sources in order, the top module, the testbench |
 | `net.v`, `npu.v`, `system.v` | the generated Verilog (which ones depends on the mode) |
 | `*.hex` | the memory contents: weights, biases, commands |
 | `modules/` | copies of the hand-written SIENA modules this circuit uses |
@@ -255,13 +284,14 @@ of it in `measure`.
 The folder does not depend on the repository: you can send it to someone
 and it still simulates and synthesizes.
 
-**In AURORA.** Open the folder as a project in the IDE, or from a terminal:
+**The waveform.** `siena test --wave` (or `siena run --wave`) simulates with
+Icarus and writes the waveform next to the testbench, `net_tb.fst` or
+`npu_tb.fst`; open it with GTKWave or Surfer. The SAPHO testbenches do not
+write one yet.
 
-```sh
-cd build/my_net
-aurora sim             # the same simulation siena test runs (add --fast for a SAPHO target)
-aurora wave            # the waveform of the project's simulation
-```
+**In AURORA**, if you use it: `siena generate --aurora` also writes
+`NAME.spf`, and the folder opens as a project in the IDE, where `aurora sim`
+runs the same simulation as `siena test` (with `--fast` for a SAPHO target).
 
 **What the test checks.** Each test sample goes through the circuit and
 through the reference model (`siena/reference.py`), and every output bit
@@ -310,7 +340,10 @@ layers only has `serial`.
 | `warning: ... changed after the output was generated` | you edited the file after `generate`: run `siena generate` (or `run`) again |
 | `build/x exists and is not a SIENA output` | the output folder holds something else: choose another with `--out` |
 | `test FAIL` | the report lists the first differing outputs. If the network files did not change, this is a SIENA bug: send the output folder |
-| `could not run aurora` | AURORA is not installed or not on the PATH |
+| `iverilog not found` (or `yosys`, `verilator`) | install the OSS CAD Suite, then put its `bin/` on the PATH or set `SIENA_OSS_CAD`; `siena tools` shows what is found |
+| `YANC not found` | only the `sapho` modes need it: install YANC and set `SIENA_YANC` |
+| `... was generated by an older siena` | the folder is from before AURORA became optional: run `siena generate` again |
+| `aurora is not installed` | only `--aurora` needs AURORA: leave the option out |
 
 ## 9. What SIENA does not do yet
 
@@ -327,7 +360,7 @@ layers only has `serial`.
 ## Reference: siena.toml
 
 ```toml
-# name = "my_net"               # optional; the output folder and AURORA project name
+# name = "my_net"               # optional; the output folder's name
 
 [target]
 mode = "dedicated"              # dedicated | family | sapho | sapho_npu

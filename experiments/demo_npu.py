@@ -5,8 +5,8 @@ Uso, da raiz do projeto:
     python3 experiments/demo_npu.py [--jatos N]
 
 Para cada conjunto abaixo: compila_npu dimensiona a NPU e escreve o topo dela,
-o roteiro e o testbench em build/npu_.../, um projeto da AURORA só dela;
-`aurora sim` roda o testbench ali, e o resultado (parâmetros gerados, blocos
+o roteiro e o testbench em build/npu_.../, uma pasta só dela;
+siena/simulate.py roda o testbench ali, e o resultado (parâmetros gerados, blocos
 presentes, ciclos por jato, erros) vai para results/npu_conjuntos.md. Os
 módulos são os mesmos em todos; o topo de cada NPU só tem os blocos que as
 redes dela usam. Depois dos conjuntos com um MAC vêm alguns com mais MACs e
@@ -15,12 +15,12 @@ com o bloco que pula os pesos nulos.
 import argparse
 import pathlib
 import re
-import subprocess
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))      # the siena package
 from siena.npu_compiler import compila
 
+from siena.simulate import simulate  # noqa: E402
 from siena.paths import RAIZ, HARDWARE, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, aurora, pasta_gerada, fecha_projeto, arquivos_do_projeto  # noqa: E402,F401
 SAIDA = MEDIDAS / "npu_conjuntos.md"
 
@@ -56,9 +56,7 @@ PEDIDOS = [(nome, redes, 1, False) for nome, redes in CONJUNTOS] + [
 
 
 def simula(destino):
-    r = subprocess.run(["aurora", "sim", "npu_tb.v", "--timeout", "900"],
-                       cwd=destino, capture_output=True, text=True, encoding="utf-8", errors="replace")
-    texto = r.stdout + r.stderr
+    _, texto = simulate(destino)
     redes = [tuple(int(v) for v in m) for m in re.findall(
         r"network \d+: (\d+) words loaded, (\d+) samples, (\d+) cycles per sample, (\d+) errors", texto)]
     return "npu_tb: PASSED" in texto, redes, texto

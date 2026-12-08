@@ -5,11 +5,11 @@
 # Downloaded datasets: where each one comes from is in the README
 /networks/*/dados/
 
-# Everything SIENA generates: circuits, SAPHO processors, Quartus projects.
-# It is an AURORA project of its own, rebuilt by the scripts in tools/
+# Everything SIENA generates: circuits, SAPHO processors, Quartus projects,
+# rebuilt by the siena command and the scripts in experiments/
 /build/
 
-# What AURORA writes when it simulates SIENA's own modules
+# What a simulation of SIENA's own modules writes (Icarus or AURORA)
 .aurora8/
 *.fst
 *.vvp

@@ -4,7 +4,7 @@ A network folder holds rede_fixa.json (the network in fixed point) and one or
 more configuration files. siena.toml is the default one; another file, such
 as stream.toml, describes another target for the same network.
 
-    name = "jet_tagger"            # optional: the output folder and AURORA project name; default:
+    name = "jet_tagger"            # optional: the output folder's name; default:
                                    # the network folder's name, then _STEM for a file other than
                                    # siena.toml (stream.toml: jet_tagger_stream)
 
@@ -173,14 +173,14 @@ def load(path=None, output=None):
     else:
         folder = (pathlib.Path.cwd() / "build" / name).resolve()
     if not NAME.match(folder.name):
-        raise SienaError("the output folder %s must be a valid AURORA project name: letters, digits and _"
+        raise SienaError("the output folder's name must have only letters, digits and _: %s"
                          % folder)
     return Config(file, network.resolve(), name, mode, values, samples, folder)
 
 
 # the lines of a new configuration: (code, comment); the comments line up
 HEAD = [
-    ("# name = \"{name}\"", "the output folder and AURORA project name (this is the default)"),
+    ("# name = \"{name}\"", "the output folder's name (this is the default)"),
     ("", None),
     ("[target]", None),
     ("mode = \"{mode}\"", "dedicated | family | sapho | sapho_npu"),

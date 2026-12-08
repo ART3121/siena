@@ -1,4 +1,4 @@
-"""Sintetiza as NPUs, os circuitos dedicados, o do alkaid, os SAPHOs e os SAPHOs com NPU para Cyclone V, com o Yosys da AURORA.
+"""Sintetiza as NPUs, os circuitos dedicados, o do alkaid, os SAPHOs e os SAPHOs com NPU para Cyclone V, com o Yosys.
 
 Uso, da raiz do projeto:
 
@@ -15,13 +15,12 @@ e memórias em LUT (MLAB).
 roteamento nem frequência máxima, e a contagem do Quartus para o mesmo
 Verilog pode ser outra. Serve para comparar os circuitos entre si.
 
-O Yosys do bundle é chamado direto, e não por `aurora synth`, porque procura
-o ABC numa pasta do bundle onde ele não está; aqui o roteiro de
-synth_intel_alm para antes do mapeamento em LUTs e os passos finais são
-repetidos com o caminho do ABC (abc9 -exe).
+O Yosys e o ABC são os que siena/tools.py acha; o roteiro de synth_intel_alm
+para antes do mapeamento em LUTs e os passos finais são repetidos com o
+caminho do ABC (abc9 -exe), como em siena/synthesis.py.
 
-Cada circuito é sintetizado na pasta dele em build/, que é um projeto da
-AURORA só dele, com os arquivos que o .spf lista (os módulos que ele usa,
+Cada circuito é sintetizado na pasta dele em build/, com os arquivos que o
+siena.json dela lista (os módulos que ele usa,
 copiados em modules/, e o que foi gerado). O circuito do alkaid só entra se
 build/alkaid_NOME/ existir (compara_alkaid.py).
 
@@ -30,7 +29,7 @@ Os SAPHOs são os processadores de demo_sapho.py que já foram compilados
 quando a macro YOSYS existe, e o Yosys sempre a define: com as memórias sem
 conteúdo ele apaga o processador inteiro e a contagem dá zero. Por isso a
 síntese do SAPHO usa uma cópia temporária de processor.v sem essas duas
-guardas (o bundle não é alterado), lê os módulos com -defer, para o
+guardas (o YANC não é alterado), lê os módulos com -defer, para o
 $readmemb valer com o nome de arquivo de cada processador, e roda na pasta
 do processador, onde estão os .mif.
 
@@ -38,7 +37,7 @@ Os SAPHOs com NPU são os conjuntos de demo_sapho_npu.py que já foram gerados
 e compilados: o processador, hardware/modules/sys/link_sapho.v e a rede em série,
 sintetizados juntos, e o processador sozinho, para ver quanto dele sobrou.
 O conjunto é sintetizado da pasta dele, por causa dos caminhos dos .hex da
-rede, e os .mif do processador são copiados para lá (a AURORA faz o mesmo
+rede, e os .mif do processador são copiados para lá (siena/simulate.py faz o mesmo
 quando simula).
 """
 import concurrent.futures

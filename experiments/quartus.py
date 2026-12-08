@@ -45,6 +45,7 @@ import sys
 import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))      # the siena package
+from siena import tools  # noqa: E402
 from siena.paths import RAIZ, HARDWARE, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, aurora, pasta_gerada, fecha_projeto, arquivos_do_projeto  # noqa: E402,F401
 TRABALHO = QUARTUS
 SAIDA = MEDIDAS / "quartus.md"
@@ -53,7 +54,7 @@ PADRAO = ["tile_cnn_serie_m%d" % m for m in (1, 2, 4, 8, 16)]
 DISPOSITIVO = "5CSEBA6U23I7"        # a Cyclone V da DE10-Nano
 LIMITE = 3600                       # segundos por passo do Quartus
 
-SAPHO = ["processor.v", "core.v", "ula.v", "addr_dec.v", "instr_dec.v"]      # a biblioteca do processador, no bundle
+SAPHO = ["processor.v", "core.v", "ula.v", "addr_dec.v", "instr_dec.v"]      # a biblioteca do processador, em YANC/SAPHO
 
 
 def acha_quartus():
@@ -76,15 +77,6 @@ def portas(texto):
     return cab.group(1), achadas
 
 
-def bundle():
-    """a pasta do bundle da AURORA: a que `aurora tools` informa, ou a do Linux"""
-    try:
-        r = subprocess.run(["aurora", "tools", "--json"], capture_output=True, encoding="utf-8", timeout=60)
-        return pathlib.Path(json.loads(r.stdout)["root"])
-    except (OSError, ValueError, KeyError, subprocess.TimeoutExpired):
-        return pathlib.Path.home() / ".local/share/aurora/toolchain"
-
-
 def nome_de(item):
     """o nome do circuito na tabela e na pasta de trabalho"""
     return "sapho_" + pathlib.Path(item[6:]).name if item.startswith("sapho:") else item
@@ -96,14 +88,14 @@ def monta(item, periodo, dispositivo):
     if pasta.exists():
         shutil.rmtree(pasta)
     if item.startswith("sapho:"):
-        # um processador SAPHO já compilado pelo YANC: PASTA/NOME.v e os .mif, mais a biblioteca do bundle
+        # um processador SAPHO já compilado pelo YANC: PASTA/NOME.v e os .mif, mais a biblioteca do YANC
         origem = pathlib.Path(item[6:]).resolve()
         principal = origem / (origem.name + ".v")
         assert principal.exists(), "não há %s" % principal
         (pasta / "SAPHO").mkdir(parents=True)
         fontes = []
         for f in SAPHO:
-            shutil.copyfile(bundle() / "yanc" / "SAPHO" / f, pasta / "SAPHO" / f)
+            shutil.copyfile(tools.yanc() / "SAPHO" / f, pasta / "SAPHO" / f)
             fontes.append("SAPHO/" + f)
         for f in [principal] + sorted(origem.glob("*.mif")):
             shutil.copyfile(f, pasta / f.name)

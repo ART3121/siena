@@ -3,7 +3,7 @@
 siena uses it in mode family (target.macs, target.networks,
 target.skip_zeros), and the serial dedicated circuit uses its sizing.
 compila(folders, samples, macs, skip_zeros, output) writes, into the output
-folder (an AURORA project of its own, with a copy in modules/ of the modules
+folder (with siena.json, and a copy in modules/ of the modules
 of hardware/modules/ the NPU uses):
 
   npu.v            the NPU top, with only the blocks the networks use
@@ -215,8 +215,8 @@ def comandos(camadas, npu):
 
 
 def nome_npu(pastas, mult, esparsa):
-    """a pasta de uma NPU em build/: as redes, os MACs e se pula pesos nulos. A AURORA aceita nomes
-    de até 64 caracteres; passando disso, as redes viram a contagem e seis dígitos do hash dos nomes
+    """a pasta de uma NPU em build/: as redes, os MACs e se pula pesos nulos. Os nomes ficam em
+    até 64 caracteres, o limite de um projeto AURORA (--aurora); passando disso, as redes viram a contagem e seis dígitos do hash dos nomes
     (a lista inteira fica no cabeçalho de npu_param.vh)"""
     redes = [pathlib.Path(p).name for p in pastas]
     fim = "_m%d%s" % (mult, "_esparsa" if esparsa else "")

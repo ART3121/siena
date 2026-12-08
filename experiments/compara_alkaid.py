@@ -38,7 +38,7 @@ from alkaid.trace import FVArrayInput, trace  # noqa: E402
 from alkaid.trace.ops import quantize, relu  # noqa: E402
 
 from siena.paths import RAIZ, HARDWARE, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, aurora, pasta_gerada, fecha_projeto, arquivos_do_projeto  # noqa: E402,F401
-BUNDLE = pathlib.Path.home() / ".local/share/aurora/toolchain/oss-cad-suite/bin"
+from siena import tools  # noqa: E402
 
 
 def main():
@@ -100,8 +100,9 @@ def main():
                   meta["top_module"])
     print("  em pipeline: latência de %d ciclos, um resultado por ciclo; custo %.0f, %d bits de registro"
           % (meta["latency"], meta["cost"], meta["reg_bits"]))
-    if (BUNDLE / "verilator").exists():
-        os.environ["PATH"] = "%s:%s" % (BUNDLE, os.environ["PATH"])
+    verilator = tools.find("verilator", required=False)
+    if verilator:
+        os.environ["PATH"] = "%s%s%s" % (verilator.parent, os.pathsep, os.environ["PATH"])
         modelo.compile()
         compara("Verilog do alkaid no Verilator", modelo.predict(jatos / 2.0 ** fa[0]))
     else:
