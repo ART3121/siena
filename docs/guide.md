@@ -87,6 +87,13 @@ needed only by the step that uses it.
 bundle, so nothing else is needed. `siena generate --aurora` writes the
 output as an AURORA project as well, to open it in the IDE.
 
+**On Windows** the AURORA bundle keeps only Yosys in `oss-cad-suite\bin`;
+Icarus Verilog and Verilator come from MSYS2, in `msys\ucrt64\bin`. SIENA
+looks in both. Verilator there is `verilator_bin.exe`, and SIENA runs it with
+the compiler, the `make` and the Python of the same tree, so nothing has to
+be on the PATH. `SIENA_OSS_CAD` can also point at an MSYS2 prefix of your
+own, the folder that has `bin\iverilog.exe`.
+
 With `--editable`, a `git pull` updates the command too. Without a clone (only
 to generate from networks you already have in fixed point):
 `uv tool install git+https://github.com/ART3121/siena`, and

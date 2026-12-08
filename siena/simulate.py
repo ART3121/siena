@@ -35,11 +35,13 @@ VERILATOR_FLAGS = ["--binary", "--main", "-j", "0", "-Wno-fatal", "-Wno-TIMESCAL
                    "-Wno-STMTDLY", "--timing", "--x-assign", "fast", "--relative-includes"]
 
 
-def run(args, cwd, what, timeout=TIMEOUT, check=True):
-    """runs a tool and returns its output; stops with the end of the output when it fails (check)"""
+def run(args, cwd, what, timeout=TIMEOUT, check=True, tool=None):
+    """runs a tool and returns its output; stops with the end of the output when it fails (check).
+    tool: the tool whose environment the program needs, when the program is not the tool itself (a
+    model compiled by Verilator runs with the libraries of the compiler that made it)"""
     try:
         r = subprocess.run([str(a) for a in args], cwd=cwd, capture_output=True, text=True, encoding="utf-8",
-                           errors="replace", env=tools.environment(args[0]), timeout=timeout)
+                           errors="replace", env=tools.environment(tool or args[0]), timeout=timeout)
     except subprocess.TimeoutExpired:
         raise SienaError("%s took more than %d s, in %s" % (what, timeout, mostra(cwd))) from None
     except OSError as e:
@@ -106,10 +108,14 @@ def simulate(folder, wave=False):
     build.mkdir(exist_ok=True)
     engine = engine_for(folder, wave)
     if engine == "verilator":
-        obj = build / "verilator"
-        run([tools.find("verilator")] + VERILATOR_FLAGS + ["-I" + str(folder), "--top-module", top, "-Mdir", obj]
-            + library + files, folder, "verilator (compiling %s)" % tb)
-        return engine, run([obj / ("V" + top + tools.EXE)], folder, "the simulation of %s" % tb, check=False)
+        verilator = tools.find("verilator")
+        # the folder of the model relative to this one: Verilator hands it to make as it is written
+        obj = BUILD + "/verilator"
+        run([verilator] + VERILATOR_FLAGS + tools.verilator_flags(verilator)
+            + ["-I" + str(folder), "--top-module", top, "-Mdir", obj] + library + files,
+            folder, "verilator (compiling %s)" % tb)
+        return engine, run([folder / obj / ("V" + top + tools.EXE)], folder, "the simulation of %s" % tb,
+                           check=False, tool=verilator)
     vvp_file = build / (top + ".vvp")
     run([tools.find("iverilog"), "-grelative-include", "-I", folder, "-s", top, "-o", vvp_file] + library + files,
         folder, "iverilog (compiling %s)" % tb)
