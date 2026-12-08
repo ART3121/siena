@@ -1,8 +1,8 @@
 """Passa para ponto fixo uma rede de regressão sobre janelas de amostras e grava PASTA/rede_fixa.json.
 
-Uso, da raiz do projeto (precisa de numpy):
+Uso, da raiz do projeto:
 
-    python3 tools/quantiza_janelas.py PASTA [FW FA]
+    uv run --no-project --python 3.12 --with numpy python tools/quantiza_janelas.py PASTA [FW FA]
 
 Lê PASTA/rede.json (de exporta_keras.py) e PASTA/janelas.json, que traz
 janelas de verdade na unidade em que a rede foi treinada:

@@ -1,6 +1,6 @@
 """Writes the top of an NPU: module npu, with only the blocks the networks use.
 
-The NPU is assembled by the compiler, not by `generate`: compila_npu.py
+The NPU is assembled by the compiler, not by `generate`: npu_compiler.py
 decides which blocks exist (conv1D window, padding, per-position bias,
 variable shift, ReLU, sparse form) and this file writes a top that
 instantiates only those, from hardware/modules/. Every number is fixed here;

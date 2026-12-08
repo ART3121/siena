@@ -1,47 +1,44 @@
-"""A rede em C±, para rodar em um processador SAPHO: o ponto de partida da comparação.
+"""The network in C±, to run on a SAPHO processor: the starting point of the comparison.
 
-Uso, da raiz do projeto:
+siena uses it in mode sapho: target.program is the form of the sum of
+products and target.word_bits the processor word (#NUBITS). The network must
+have dense layers only. The program makes the same computation as the
+reference model (siena/reference.py) with the SAPHO int: sum of products,
+bias, arithmetic shift (>>>), ReLU (pset) and saturation. The two forms
+(the C± program keeps its Portuguese names, as the SAPHO code does):
 
-    python3 siena/sapho.py PASTA [--forma laco|dirac] [--bits B] [--jatos N]
+  laco   ("loop") two for loops per layer, one weight per turn. The program
+         does not grow with the network; each product costs the
+         instructions of one turn of the loop.
+  dirac  the C± Dirac notation, a # |W|x⟩, one line per layer. YANC 9.1
+         unrolls the computation: three instructions per product, and the
+         program grows with the number of weights.
 
-PASTA tem um rede_fixa.json (de quantiza_rede.py), só com camadas densas. O
-programa faz a mesma conta do modelo de referência (siena/reference.py) com o
-int do SAPHO: soma dos produtos, viés, deslocamento aritmético (>>>), ReLU
-(pset) e saturação. Há duas formas de escrever a soma dos produtos:
+The processor is named NAME_FORM (NAME is the network folder's), with _bB at
+the end when the word is not 32 bits. The output folder, an AURORA project
+of its own, holds:
 
-  laco   dois laços for por camada, um peso por volta. O programa não cresce
-         com a rede; cada produto custa as instruções de uma volta do laço.
-  dirac  a notação de Dirac do C±, a # |W|x⟩, uma linha por camada. O YANC
-         9.1 desenrola a conta: três instruções por produto, e o programa
-         cresce com o número de pesos.
+  NAME_FORM/NAME_FORM.cmm     the processor: the program
+  NAME_FORM/wL.txt, bL.txt    the weights and biases of layer L, one per line
+  NAME_FORM/input_0.txt       the inputs of the test samples, for YANC's own
+                              testbench (aurora sim -p)
+  sapho_tb.v, x.hex, y.hex    the testbench that checks the outputs and
+                              counts the cycles
 
-O processador se chama NOME_FORMA (NOME é o da pasta da rede), com _bB no
-fim se a palavra não for de 32 bits. Tudo fica em build/sapho_NOME_FORMA/,
-um projeto da AURORA só dele (sapho_NOME_FORMA.spf):
+After the test samples the testbench feeds corner vectors: every input at the
+largest value, every input at the smallest, and inputs with the sign of the
+weights of the first two neurons. They exercise saturation, which is a
+branch in the program that the test samples may never take.
 
-  NOME_FORMA/NOME_FORMA.cmm   o processador: o programa
-  NOME_FORMA/wL.txt, bL.txt   os pesos e os vieses da camada L, um por linha
-  NOME_FORMA/input_0.txt      as entradas dos jatos de teste, para o
-                              testbench do próprio YANC (aurora sim -p)
-  sapho_tb.v, x.hex, y.hex    o testbench que confere as saídas e conta os
-                              ciclos
+The SAPHO int has up to 32 bits and a sum wraps around silently, as in any
+two's complement. So the generator computes, for each neuron, the largest
+value the sum with the bias can reach (the sum of the absolute weights times
+the largest input, plus the absolute bias) and stops if it does not fit the
+word: when the final result fits, the wraps in the middle of the sum change
+nothing.
 
-Depois dos jatos de teste o testbench passa vetores de canto: todas as
-entradas no maior valor, todas no menor, e as entradas com o sinal dos pesos
-dos dois primeiros neurônios. Servem para a saturação, que é um desvio no
-programa e que os jatos de teste podem nunca tomar.
-
-e confere com, em build/sapho_NOME_FORMA/:  aurora sim
-
-O int do SAPHO tem até 32 bits e a soma dá a volta em silêncio, como em
-qualquer complemento de dois. Por isso o gerador calcula, para cada neurônio,
-o maior valor que a soma com o viés pode ter (soma dos módulos dos pesos
-vezes a maior entrada, mais o módulo do viés) e para se ele não couber na
-palavra: cabendo o resultado final, as voltas no meio da soma não mudam nada.
---bits escolhe a palavra (#NUBITS); sem ele, 32.
-
-A sintaxe é a do YANC 9.1, o do bundle da AURORA 1.1.0: vetor inicializado
-só por arquivo, sem += e sem lista entre chaves.
+The syntax is that of YANC 9.1, the one in the AURORA 1.1.0 bundle: arrays
+initialized only from a file, no += and no list between braces.
 """
 import json
 import pathlib

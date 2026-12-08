@@ -1,55 +1,53 @@
-"""O SAPHO com a NPU ao lado: o processador entrega a janela pelo link e pega as saídas.
+"""SAPHO with the NPU beside it: the processor hands the window over the link and takes the outputs.
 
-Uso, da raiz do projeto:
+siena uses it in mode sapho_npu: target.macs, target.program and
+target.word_bits. The network (dense or conv1D layers) becomes the serial
+dedicated circuit of dedicated.py, with M MACs, on link 0 of a SAPHO
+processor, behind hardware/modules/sys/link_sapho.v. The processor's program
+does none of the network's computation: it reads the inputs on port 0,
+hands each one over with toma_sync, takes the outputs with cade_sync and
+writes them on port 0. YANC and the processor are the ones of the AURORA
+bundle, unchanged.
 
-    python3 siena/sapho_npu.py PASTA [--mult M] [--sem-laco] [--bits B] [--jatos N]
+The program has two forms. By default ("loop"), one loop for the inputs and
+another for the outputs: the program does not grow with the network, and
+each word costs the instructions of one turn of the loop. With "unrolled"
+(sem_laco), one toma_sync line per input and one cade_sync line per output:
+two instructions per word, fewer cycles, and the program grows with the
+number of inputs and outputs.
 
-PASTA tem um rede_fixa.json (de quantiza_rede.py), com camadas densas ou
-conv1D. A rede vira o circuito dedicado em série de gera_dedicado.py, com M
-MACs, e fica no link 0 de um processador SAPHO, atrás de
-hardware/modules/sys/link_sapho.v. O programa do processador não faz conta da rede:
-lê as entradas na porta 0, entrega cada uma com toma_sync, pega as saídas
-com cade_sync e escreve na porta 0. O YANC e o processador são os do bundle
-da AURORA, sem mudança.
+The processor is named NAME_link (NAME is the network folder's), or
+NAME_link_semlaco, with _bB at the end when word_bits asks a word other than
+the smallest. The system is named sapho_PROCESSOR_mM. The output folder, an
+AURORA project of its own with a copy in modules/ of the modules of
+hardware/modules/ it uses, holds:
 
-O programa tem duas formas. Na padrão, um laço para as entradas e outro para
-as saídas: o programa não cresce com a rede, e cada palavra custa as
-instruções de uma volta do laço. Com --sem-laco, uma linha de toma_sync por
-entrada e uma de cade_sync por saída: duas instruções por palavra, menos
-ciclos, e o programa cresce com o número de entradas e de saídas.
+  PROCESSOR/PROCESSOR.cmm      the program
+  PROCESSOR/input_0.txt        the inputs of the test vectors and
+  PROCESSOR/cade_0.txt         the right outputs, for YANC's own testbench
+                               to play the NPU (aurora sim -p)
+  net/                         the serial network, from dedicated.py,
+                               written again each time (net.v, npu.v, memories)
+  system.v                     the processor, the adapter and the network
+                               connected, with the ports of a processor (in,
+                               out, req_in, out_en)
+  sapho_npu_tb.v, x.hex, y.hex the testbench that checks the outputs and
+                               counts the cycles
 
-O processador se chama NOME_link (NOME é o da pasta da rede), ou
-NOME_link_semlaco, com _bB no fim se --bits pedir uma palavra diferente da
-menor possível. O conjunto se chama sapho_PROCESSADOR_mM, e tudo fica em
-build/sapho_PROCESSADOR_mM/, um projeto da AURORA só dele, com uma cópia em
-modules/ dos módulos de hardware/modules/ que ele usa:
+The word crosses the link as it is: the processor hands the activations over
+as fixed-point integers, in the scale of the network input, and receives the
+outputs in the scale of the output. The adapter keeps the low XB bits of the
+word that arrives and extends the sign of the one that returns. The smallest
+processor word is therefore XB, the bits of one NPU activation, and it is
+the one used when word_bits is not given: the sum of products, which in the
+C± program needed 27 bits for the jet tagger, is now done on the other side
+of the link.
 
-  PROCESSADOR/PROCESSADOR.cmm  o programa
-  PROCESSADOR/input_0.txt      as entradas dos vetores de teste e
-  PROCESSADOR/cade_0.txt       as saídas certas, para o testbench do próprio
-                               YANC fazer o papel da NPU (aurora sim -p)
-  net/                         a rede em série, de gera_dedicado.py, escrita
-                               de novo a cada vez (net.v, npu.v, memórias)
-  system.v                     o processador, o adaptador e a rede ligados,
-                               com as portas de um processador (in, out,
-                               req_in, out_en)
-  sapho_npu_tb.v, x.hex, y.hex o testbench que confere as saídas e conta os
-                               ciclos
-
-e confere com, em build/sapho_PROCESSADOR_mM/:  aurora sim
-
-A palavra cruza o link como está: o processador entrega as ativações em
-inteiro de ponto fixo, na escala da entrada da rede, e recebe as saídas na
-escala da saída. O adaptador fica com os XB bits de baixo da palavra que
-chega e estende o sinal da que volta. A menor palavra do processador é
-portanto XB, os bits de uma ativação da NPU, e é a que o gerador usa sem
---bits: a soma dos produtos, que no programa em C± pedia 27 bits no jet
-tagger, agora é feita do outro lado do link.
-
-As saídas certas são as do modelo de referência com todas as ativações em
-XB bits, que é a conta da NPU em série (a NPU de escreve_npu.py). Depois dos vetores de
-teste vão dois de canto, com todas as entradas no maior e no menor valor da
-faixa: no do menor, toda palavra entregue à NPU tem o bit de sinal.
+The right outputs are those of the reference model with every activation in
+XB bits, which is the computation of the serial NPU. After the test vectors
+come two corner ones, with every input at the largest and at the smallest
+value of the range: in the smallest, every word handed to the NPU has its
+sign bit set.
 """
 import json
 import pathlib

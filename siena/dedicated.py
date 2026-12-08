@@ -1,56 +1,51 @@
-"""O gerador: escreve o circuito dedicado de uma rede, com o número de multiplicadores pedido.
+"""The dedicated circuit of one network, with the number of multipliers asked.
 
-Uso, da raiz do projeto:
+siena uses it in mode dedicated: target.multipliers is the knob (how many
+multipliers the whole circuit may have), target.form chooses between the two
+forms, and target.skip_zeros applies to the serial one.
 
-    python3 siena/dedicated.py PASTA [--mult M] [--forma camadas|serie] [--esparsa] [--jatos N]
+  layers   gera(): one hardware/modules/sys/dense.v per layer, each with its
+           own multipliers, chained; the activations stay in registers.
+           Dense layers only. From one multiplier per layer to the number of
+           products of the network.
+  serial   gera_serie(): the layers one after the other on the same
+           hardware: the NPU (npu_writer.py) with the commands, weights and
+           biases fixed in memory and no load port; the activations stay in
+           memory. M MACs, a power of 2 (an M that is not one is rounded
+           down). Takes conv1D. With skip_zeros it skips the zero weights
+           (only with M = 1 and no conv1D).
 
-PASTA tem um rede_fixa.json (de quantiza_rede.py). M é o botão: quantos
-multiplicadores o circuito inteiro pode ter. O gerador tem duas formas:
+Each folder written is an AURORA project of that circuit only, with a copy in
+modules/ of the modules of hardware/modules/ it uses: the folder goes alone
+to another machine.
 
-  camadas  uma hardware/modules/sys/dense.v por camada, cada uma com os seus multiplicadores,
-           ligadas em cadeia; as ativações ficam em registros. Só camadas
-           densas. De um multiplicador por camada ao número de produtos da
-           rede. Escreve em build/NOME_mM/.
-  serie    as camadas uma depois da outra no mesmo hardware: a NPU (escreve_npu.py) com os
-           comandos, os pesos e os vieses fixos em memória e sem porta de
-           carga; as ativações ficam em memória. M MACs, potência de 2 (um M
-           que não seja é arredondado para baixo). Faz conv1D. Com --esparsa
-           pula os pesos nulos (só com M = 1 e sem conv1D). Escreve em
-           build/NOME_serie_mM/ (ou ..._esparsa/).
+With form "auto", escolhe_forma() predicts the latency of both forms with M
+multipliers and keeps the lower one (on a tie, the serial one, which takes
+fewer registers); a network with conv1D, or skip_zeros, only has the serial
+form. The choice looks at latency only: the size of each form is in
+results/sintese.md. In the serial form, more MACs than outputs in the
+largest layer do not help, and in a conv1D the number of MACs must divide
+the filters: M is limited to that. The layers form writes:
 
-Cada pasta escrita é um projeto da AURORA só daquele circuito
-(build/PASTA/PASTA.spf), com uma cópia em modules/ dos módulos de
-hardware/modules/ que ele usa: a pasta vai sozinha para outra máquina.
+  net.v                 the circuit: module net_NAME, one dense per layer,
+                        linked by data, valid and ready
+  camadaL_pesos.hex     the memories of layer L, in the format of
+  camadaL_vies.hex      hardware/modules/sys/dense.v
+  net_tb.v              the testbench: the first N test samples of the
+  net_x.hex, net_y.hex  network (all, when N is not given) and the outputs
+                        the reference model gives for them
 
-Sem --forma, o gerador prevê a latência das duas com M multiplicadores e
-fica com a menor (no empate, a série, que gasta menos registros); uma rede
-com conv1D, ou --esparsa, só tem a série. A escolha olha só a latência: o
-tamanho de cada forma está em results/sintese.md. Sem --mult, um
-multiplicador. Na série, mais MACs que saídas na maior camada não adiantam,
-e numa conv1D o número de MACs tem que dividir os filtros: M é limitado a
-isso. Na forma camadas:
+The planner splits the M multipliers among the layers for the lowest
+latency. A layer has NM MACs (outputs in parallel) of NP products per cycle
+(inputs in parallel): NM * NP multipliers and
+ceil(inputs / NP) * ceil(outputs / NM) cycles, plus 3. For each layer only
+the shapes where more multipliers give fewer cycles matter; at each step the
+planner advances the layer where each extra multiplier saves the most
+cycles, while it fits in M. The M that uses everything is the number of
+products of the network: each layer in one cycle.
 
-  net.v                 o circuito: módulo net_NOME, uma hardware/modules/sys/dense.v por
-                         camada, ligadas por dado, válido e pronto
-  camadaL_pesos.hex      as memórias de cada camada, no formato de hardware/modules/sys/dense.v
-  camadaL_vies.hex
-  net_tb.v              o testbench: os N primeiros jatos de teste da rede
-  net_x.hex, net_y.hex (sem --jatos, todos) e as saídas que o modelo de
-                         referência dá para eles
-
-e confere com, em build/NOME_mM/:  aurora sim
-
-O planejador reparte os M multiplicadores entre as camadas para a menor
-latência. Uma camada tem NM MACs (saídas em paralelo) de NP produtos por
-ciclo (entradas em paralelo): NM * NP multiplicadores e
-teto(entradas / NP) * teto(saídas / NM) ciclos, mais 3. Para cada camada só
-interessam as formas em que mais multiplicadores dão menos ciclos; a cada
-passo o planejador avança a camada onde cada multiplicador a mais tira mais
-ciclos, enquanto couber em M. O M que aproveita tudo é o número de produtos
-da rede: cada camada em um ciclo.
-
-Os caminhos dos .hex dentro de net.v são relativos à pasta do circuito, de
-onde a simulação e a síntese rodam.
+The .hex paths inside net.v are relative to the circuit's folder, where
+simulation and synthesis run.
 """
 import json
 import pathlib

@@ -1,87 +1,81 @@
-"""Compila redes em ponto fixo para a NPU, dimensiona a NPU para elas e escreve a NPU.
+"""The NPU compiler: sizes an NPU for a set of networks in fixed point and writes it.
 
-Uso, da raiz do projeto:
+siena uses it in mode family (target.macs, target.networks,
+target.skip_zeros), and the serial dedicated circuit uses its sizing.
+compila(folders, samples, macs, skip_zeros, output) writes, into the output
+folder (an AURORA project of its own, with a copy in modules/ of the modules
+of hardware/modules/ the NPU uses):
 
-    python3 siena/npu_compiler.py [--jatos N] [--mult NM] [--esparsa] [PASTA ...]
+  npu.v            the NPU top, with only the blocks the networks use
+                   (npu_writer.py)
+  npu_param.vh     the NPU parameters: the smallest that serve every network
+                   given, and the blocks they use
+  npu_script.hex   the testbench script, one record per line: for each
+                   network, the load (commands, weights, biases) and, for
+                   each test sample, the inputs and the expected outputs
+  npu_tb.v         the testbench (templates/npu_tb.v.template)
 
-Sem pastas, as duas primeiras redes da demonstração. Cada PASTA tem um
-rede_fixa.json (de quantiza_rede.py). Escreve em build/npu_REDES_mNM/, um
-projeto da AURORA só desta NPU (npu_REDES_mNM.spf), com uma cópia em modules/
-dos módulos de hardware/modules/ que ela usa:
+What the compiler decides from the networks:
+  XB, WB, AB       the widest activation and weight, and the accumulator that
+                   holds the largest sum
+  AMAX             the most activations between two layers
+  WMAX, BMAX, LMAX the size of the weight, bias and command memories
+  HAS_RELU         0 if no layer has ReLU: the block is not generated
+  FIXED_SHIFT      the shift, if every layer has the same one: the variable
+                   shifter is not generated; otherwise -1
+  HAS_CONV         0 if no layer is conv1D: the block is not generated
+  HAS_PAD          1 if some conv1D pads its ends: the block that reads zero
+                   outside the sequence
+  HAS_POS_BIAS     1 if some conv1D has one bias per position
 
-  npu.v            o topo da NPU, só com os blocos que as redes usam
-                   (escreve_npu.py), feito dos módulos de hardware/modules/
-  npu_param.vh     os parâmetros da NPU: os menores que servem a todas as
-                   redes dadas, e os blocos que elas usam
-  npu_script.hex   o roteiro do testbench, um registro por linha: para cada
-                   rede, a carga (comandos, pesos, vieses) e, para cada jato
-                   de teste (os N primeiros de cada rede; sem --jatos, todos),
-                   as entradas e as saídas esperadas
-  npu_tb.v         o testbench (siena/templates/npu_tb.v.template)
+And what is asked:
+  macs (NM)        MACs in parallel, a power of 2 (the NPU's multiplier
+                   knob). Each MAC makes the sum of one output, and the
+                   outputs of a layer leave in groups of NM. In a conv1D, NM
+                   must divide the number of filters.
+  skip_zeros       skips the zero weights: only with NM = 1 and no conv1D
 
-e confere com, em build/npu_REDES_mNM/:  aurora sim
+Every layer saturates at XB bits in the NPU, and the reference model computes
+the expected outputs here with that rule.
 
-O que o compilador decide olhando as redes:
-  XB, WB, AB       a maior largura de ativação e de peso, e o acumulador que
-                   cabe a maior soma
-  AMAX             o maior número de ativações entre duas camadas
-  WMAX, BMAX, LMAX o tamanho das memórias de pesos, de vieses e de comandos
-  HAS_RELU         0 se nenhuma camada tem ReLU: o bloco não é gerado
-  FIXED_SHIFT     o deslocamento, se for o mesmo em todas as camadas: o
-                   deslocador variável não é gerado; senão -1
-  HAS_CONV         0 se nenhuma camada é conv1D: o bloco não é gerado
-  HAS_PAD     1 se alguma conv1D tem preenchimento nas pontas: o bloco
-                   que lê zero fora da sequência
-  HAS_POS_BIAS     1 se alguma conv1D tem um viés por posição
+One command per layer, in one word, from bit 0 up:
+  KB bits    inputs - 1            (KB = log2 of AMAX; in a conv1D, the window)
+  KB bits    groups - 1            (groups of NM outputs)
+  KB bits    positions - 1         (only with HAS_CONV = 1; a dense layer has 1)
+  KB bits    window step           (only with HAS_CONV = 1)
+  KB bits    padding               (only with HAS_PAD = 1: zero activations
+                                   before the sequence)
+  KB+1 bits  padding plus the activations read (only with HAS_PAD = 1: where
+                                   the sequence ends, counting from the
+                                   start of the padding)
+  1 bit      per-position bias     (only with HAS_POS_BIAS = 1)
+  SB bits    shift                 (only with FIXED_SHIFT = -1)
+  1 bit      ReLU                  (only with HAS_RELU = 1)
+  1 bit      last layer
 
-E o que se pede:
-  --mult NM        MACs em paralelo, potência de 2 (o botão de multiplicadores
-                   da NPU). Cada MAC faz a soma de uma saída, e as saídas de
-                   uma camada saem em grupos de NM. Numa conv1D, NM tem que
-                   dividir o número de filtros.
-  --esparsa        pula os pesos nulos: só com NM = 1 e sem conv1D
+The weight memory has NM lanes per word, and the load address of a weight is
+word * NM + lane. The words of every layer follow each other in the order the
+NPU uses them, so a command carries no address: group by group, and in a
+group input by input, with the weight of output group * NM + m in lane m
+(zero where there is no output). The weights of a conv1D are stored once and
+used at every position. The bias memory has one word per group, with the
+same lanes; in a conv1D with per-position bias, the groups of one position
+after those of the other.
 
-Toda camada satura em XB bits na NPU, e é com essa regra que o modelo de
-referência calcula as saídas esperadas daqui.
+The command of an NPU with padding may be wider than the load port (AB bits):
+then the network only fits fixed in memory, in the serial dedicated circuit,
+and compila() refuses it.
 
-Um comando por camada, em uma palavra, do bit 0 para cima:
-  KB bits    entradas - 1          (KB = log2 de AMAX; na conv1D, a janela)
-  KB bits    grupos - 1            (grupos de NM saídas)
-  KB bits    posições - 1          (só com HAS_CONV = 1; a densa tem 1 posição)
-  KB bits    passo da janela       (só com HAS_CONV = 1)
-  KB bits    preenchimento         (só com HAS_PAD = 1: ativações nulas
-                                   antes da sequência)
-  KB+1 bits  preenchimento mais as ativações lidas (só com HAS_PAD = 1:
-                                   onde a sequência acaba, contando do
-                                   começo do preenchimento)
-  1 bit      viés por posição      (só com HAS_POS_BIAS = 1)
-  SB bits    deslocamento          (só com FIXED_SHIFT = -1)
-  1 bit      ReLU                  (só com HAS_RELU = 1)
-  1 bit      última camada
+With skip_zeros the weight memory holds only the nonzero weights, output by
+output. Each word carries the weight (WB bits), the activation index (KB
+bits) and a bit that marks the output's last weight. An output with no weight
+at all takes one word of weight zero.
 
-A memória de pesos tem NM faixas por palavra, e o endereço de carga de um
-peso é palavra * NM + faixa. As palavras de todas as camadas ficam em
-sequência, na ordem em que a NPU as consome, então o comando não leva
-endereço: grupo por grupo, e dentro do grupo entrada por entrada, com o peso
-da saída grupo * NM + m na faixa m (zero onde não há saída). Os pesos de uma
-conv1D são gravados uma vez e usados em todas as posições. A memória de
-vieses tem uma palavra por grupo, com as mesmas faixas; na conv1D com viés
-por posição, os grupos de uma posição depois dos da outra.
+With HAS_CONV = 1, the load also carries the number of inputs of the network,
+which is no longer that of the first layer.
 
-O comando de uma NPU com preenchimento pode passar da largura da porta de
-carga (AB bits): nesse caso a rede só entra fixa em memória, pelo
-gera_dedicado.py, e compila() recusa.
-
-Com --esparsa a memória de pesos só tem os pesos não nulos, saída por saída.
-Cada palavra leva o peso (WB bits), o índice da ativação (KB bits) e um bit
-que marca o último peso da saída. Uma saída sem peso nenhum leva uma palavra
-de peso zero.
-
-Com HAS_CONV = 1, a carga leva também o número de entradas da rede, que
-deixa de ser o da primeira camada.
-
-Um registro do roteiro tem 72 bits: operação [71:68], endereço [67:44],
-dado [43:0] (complemento de dois).
+A script record has 72 bits: operation [71:68], address [67:44], data [43:0]
+(two's complement).
 """
 import hashlib
 import json

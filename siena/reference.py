@@ -1,26 +1,31 @@
-"""Modelo de referência em ponto fixo.
+"""The reference model in fixed point.
 
-Só inteiros do Python, sem ponto flutuante: o que estas funções devolvem é a
-resposta certa, e o Verilog tem que dar os mesmos bits. A aritmética está
-descrita no README, seção "Aritmética".
+Python integers only, no floating point: what these functions return is the
+right answer, and the Verilog must give the same bits. The arithmetic is
+described in docs/notes/pre_projeto.md, section "Aritmética".
 
-Uma camada de rede_fixa.json passa por `camada`. A densa é uma conta só. A
-conv1D é a mesma conta repetida: os mesmos pesos sobre uma janela de
-`entradas` ativações que anda `passo` ativações por posição, `posicoes`
-vezes. As ativações de uma sequência ficam posição por posição, com os
-canais de cada posição juntos, então a janela é um trecho contíguo.
+A layer of rede_fixa.json goes through `camada`. A dense layer is one
+computation. A conv1D is the same computation repeated: the same weights over
+a window of `entradas` activations that moves `passo` activations per
+position, `posicoes` times. The activations of a sequence are stored position
+by position, with the channels of each position together, so the window is a
+contiguous stretch.
 
-Duas coisas a mais numa conv1D, as duas opcionais:
+Two more things in a conv1D, both optional:
 
-  preenche          ativações nulas postas antes e depois das ativações da
-                    camada (o preenchimento "same" do Keras: núcleo // 2
-                    posições de cada lado, vezes os canais). A janela anda
-                    sobre a sequência preenchida.
-  vies_por_posicao  o viés é uma lista por posição, [posicoes][saidas], e não
-                    uma só. É o que sobra de uma normalização em lote dobrada
-                    na conv1D seguinte quando ela tem preenchimento: nas
-                    pontas, a parte da janela que cai no preenchimento não
-                    leva o termo da normalização.
+  preenche          zero activations put before and after the layer's
+                    activations (Keras "same" padding: kernel // 2 positions
+                    on each side, times the channels). The window moves over
+                    the padded sequence.
+  vies_por_posicao  the bias is one list per position, [posicoes][saidas],
+                    and not a single one. It is what is left of a batch
+                    normalization folded into the next conv1D when that one
+                    pads: at the ends, the part of the window that falls in
+                    the padding does not take the normalization term.
+
+The keys of rede_fixa.json (camadas, entradas, saidas, pesos, vies, ...) are
+still in Portuguese: the file format is shared with the preparation scripts
+of tools/.
 """
 
 
