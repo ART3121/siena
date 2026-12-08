@@ -358,7 +358,9 @@ hardware, so:
   reads the inputs, hands them to the NPU and writes the outputs. YANC and
   the processor are used unchanged.
 
-**Dataflow** (`architecture = "dataflow"`). Each layer is its own block of
+**Dataflow** (`architecture = "dataflow"`), the name the literature gives
+this architecture (hls4ml and FINN generate it too): the data flows through a
+chain of layers, like an assembly line. Each layer is its own block of
 hardware, with its own multipliers and its weights fixed at synthesis, and
 the blocks are chained. While layer 2 works on one sample, layer 1 already
 works on the next one, so the accelerator takes a new sample as soon as its
