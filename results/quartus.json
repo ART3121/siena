@@ -1,91 +1,91 @@
 {
  "tile_cnn_serie_m1": {
-  "alms": 241,
-  "registros": 206,
+  "alms": 234,
+  "registros": 203,
   "bits_memoria": 343744,
   "m10k": 43,
   "dsps": 1,
-  "fmax": 72.97,
+  "fmax": 70.29,
   "fmax_por_modelo": {
-   "Slow 1100mV 100C": 75.28,
-   "Slow 1100mV -40C": 72.97
+   "Slow 1100mV 100C": 72.24,
+   "Slow 1100mV -40C": 70.29
   },
-  "topo": "rede_tile_cnn",
+  "topo": "net_tile_cnn",
   "periodo": 10.0,
   "dispositivo": "5CSEBA6U23I7",
-  "segundos": 966,
+  "segundos": 608,
   "avisos_readmem": 0,
   "latencia": 21147
  },
  "tile_cnn_serie_m2": {
-  "alms": 473,
-  "registros": 313,
+  "alms": 467,
+  "registros": 322,
   "bits_memoria": 328904,
   "m10k": 42,
   "dsps": 2,
-  "fmax": 71.01,
+  "fmax": 72.4,
   "fmax_por_modelo": {
-   "Slow 1100mV 100C": 73.1,
-   "Slow 1100mV -40C": 71.01
+   "Slow 1100mV 100C": 75.01,
+   "Slow 1100mV -40C": 72.4
   },
-  "topo": "rede_tile_cnn",
+  "topo": "net_tile_cnn",
   "periodo": 10.0,
   "dispositivo": "5CSEBA6U23I7",
-  "segundos": 650,
+  "segundos": 435,
   "avisos_readmem": 0,
   "latencia": 10603
  },
  "tile_cnn_serie_m4": {
-  "alms": 690,
-  "registros": 510,
+  "alms": 685,
+  "registros": 502,
   "bits_memoria": 324816,
   "m10k": 44,
   "dsps": 4,
-  "fmax": 67.66,
+  "fmax": 70.24,
   "fmax_por_modelo": {
-   "Slow 1100mV 100C": 71.18,
-   "Slow 1100mV -40C": 67.66
+   "Slow 1100mV 100C": 72.95,
+   "Slow 1100mV -40C": 70.24
   },
-  "topo": "rede_tile_cnn",
+  "topo": "net_tile_cnn",
   "periodo": 10.0,
   "dispositivo": "5CSEBA6U23I7",
-  "segundos": 445,
+  "segundos": 301,
   "avisos_readmem": 0,
   "latencia": 5331
  },
  "tile_cnn_serie_m8": {
-  "alms": 1177,
-  "registros": 886,
+  "alms": 1171,
+  "registros": 911,
   "bits_memoria": 322776,
   "m10k": 40,
   "dsps": 8,
-  "fmax": 64.47,
+  "fmax": 63.22,
   "fmax_por_modelo": {
-   "Slow 1100mV 100C": 66.68,
-   "Slow 1100mV -40C": 64.47
+   "Slow 1100mV 100C": 65.55,
+   "Slow 1100mV -40C": 63.22
   },
-  "topo": "rede_tile_cnn",
+  "topo": "net_tile_cnn",
   "periodo": 10.0,
   "dispositivo": "5CSEBA6U23I7",
-  "segundos": 467,
+  "segundos": 275,
   "avisos_readmem": 0,
   "latencia": 2695
  },
  "tile_cnn_serie_m16": {
-  "alms": 2281,
-  "registros": 1648,
+  "alms": 2279,
+  "registros": 1646,
   "bits_memoria": 315616,
   "m10k": 47,
   "dsps": 16,
-  "fmax": 53.55,
+  "fmax": 53.39,
   "fmax_por_modelo": {
-   "Slow 1100mV 100C": 55.49,
-   "Slow 1100mV -40C": 53.55
+   "Slow 1100mV 100C": 55.12,
+   "Slow 1100mV -40C": 53.39
   },
-  "topo": "rede_tile_cnn",
+  "topo": "net_tile_cnn",
   "periodo": 10.0,
   "dispositivo": "5CSEBA6U23I7",
-  "segundos": 507,
+  "segundos": 296,
   "avisos_readmem": 0,
   "latencia": 1377
  },
@@ -108,21 +108,21 @@
   "latencia": 4288
  },
  "sapho_cnn_sapho": {
-  "alms": 2385,
-  "registros": 2543,
+  "alms": 2521,
+  "registros": 2560,
   "bits_memoria": 382292,
   "m10k": 50,
   "dsps": 3,
-  "fmax": 37.34,
+  "fmax": 32.87,
   "fmax_por_modelo": {
-   "Slow 1100mV 100C": 38.31,
-   "Slow 1100mV -40C": 37.34
+   "Slow 1100mV 100C": 32.87,
+   "Slow 1100mV -40C": 32.93
   },
   "topo": "cnn_sapho",
   "periodo": 10.0,
   "dispositivo": "5CSEBA6U23I7",
-  "segundos": 303,
+  "segundos": 206,
   "avisos_readmem": 0,
-  "latencia": 432677
+  "latencia": 432695
  }
 }
