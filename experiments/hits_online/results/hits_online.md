@@ -3,7 +3,8 @@
 Escrito por experiments/hits_online/hits_online.py. Um circuito só, num relógio só (um ciclo por
 cruzamento, 40 MHz): o HITS gera as amostras de um canal, o gatilho (máximo local acima do limiar)
 põe a janela de 7 amostras numa fila, o SAPHO a tira pelo link 1 e entrega à NPU no link 0, e a
-amplitude sai na porta 0. Tudo em simulação; nada disto passou pelo Quartus.
+amplitude sai na porta 0. Tudo em simulação; a área e a frequência deste circuito no Quartus estão
+em hits_quartus.md.
 
 Ocupação em 1/65536 dos cruzamentos cheios (a máscara tem 2340 de 3564). Erro da amplitude em
 contagens do ADC, contra a energia do acerto do HITS, só nas janelas com acerto no centro.

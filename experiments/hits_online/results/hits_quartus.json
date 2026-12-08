@@ -1,0 +1,1028 @@
+{
+ "online_m16": {
+  "alms": [
+   3979,
+   41910
+  ],
+  "registros": 3424,
+  "bits_memoria": 367540,
+  "m10k": [
+   58,
+   553
+  ],
+  "dsps": [
+   19,
+   112
+  ],
+  "dsp_modos": {
+   "Two Independent 18x18": 1,
+   "Independent 27x27": 18,
+   "Total number of DSP blocks": 19,
+   "Fixed Point Signed Multiplier": 16,
+   "Fixed Point Mixed Sign Multiplier": 4
+  },
+  "fmax": {
+   "clk": 50.3
+  },
+  "fmax_sem_restricao": {
+   "clk": 50.3
+  },
+  "fmax_por_modelo": {
+   "clk": {
+    "Slow 1100mV 100C": {
+     "fmax": 51.28,
+     "restrita": 51.28
+    },
+    "Slow 1100mV -40C": {
+     "fmax": 50.3,
+     "restrita": 50.3
+    }
+   }
+  },
+  "folga_setup": {
+   "clk": 5.118
+  },
+  "folga_hold": {
+   "clk": 0.124
+  },
+  "o_que": "arranjo A inteiro: HITS, gatilho, fila, SAPHO e NPU de 16 MACs",
+  "topo": "hits_online_m16",
+  "dispositivo": "5CSEBA6U23I7",
+  "periodos": {
+   "clk": 25.0
+  },
+  "segundos": 432,
+  "repetidos": [],
+  "avisos_readmem": 0,
+  "macs": 16,
+  "ciclos_npu": 1377,
+  "hits_commit": "3802881",
+  "entidades": {
+   "topo": {
+    "alms": 3978.5,
+    "registros": 3424.0,
+    "m10k": 58.0,
+    "dsps": 19.0,
+    "alms_proprios": 103.0
+   },
+   "hits:u_hits": {
+    "alms": 1666.5,
+    "registros": 1768.0,
+    "m10k": 7.0,
+    "dsps": 3.0,
+    "alms_proprios": 0.0
+   },
+   "link_sapho:u_link": {
+    "alms": 8.3,
+    "registros": 22.0,
+    "m10k": 0.0,
+    "dsps": 0.0,
+    "alms_proprios": 0.0
+   },
+   "net_tile_cnn:u_net": {
+    "alms": 1964.3,
+    "registros": 1384.0,
+    "m10k": 47.0,
+    "dsps": 16.0,
+    "alms_proprios": 0.0
+   },
+   "tile_cnn_online:u_sapho": {
+    "alms": 136.2,
+    "registros": 62.0,
+    "m10k": 1.0,
+    "dsps": 0.0,
+    "alms_proprios": 0.0
+   },
+   "win_fifo:u_fifo": {
+    "alms": 31.7,
+    "registros": 99.0,
+    "m10k": 3.0,
+    "dsps": 0.0,
+    "alms_proprios": 31.7
+   },
+   "win_link:u_win_link": {
+    "alms": 35.5,
+    "registros": 5.0,
+    "m10k": 0.0,
+    "dsps": 0.0,
+    "alms_proprios": 35.5
+   },
+   "win_select:u_select": {
+    "alms": 33.0,
+    "registros": 84.0,
+    "m10k": 0.0,
+    "dsps": 0.0,
+    "alms_proprios": 33.0
+   }
+  },
+  "criticos": {
+   "127002": 1,
+   "127005": 1,
+   "169085": 1
+  },
+  "limites": [
+   {
+    "relogio": "clk",
+    "de": "ram:u_ram|ram_block*~PORT_B_WRITE_ENABLE_REG",
+    "para": "mac:g_mac[*].u_mac|acc[*]",
+    "folga": 5.118,
+    "atraso": 17.324,
+    "chegadas": 237
+   }
+  ],
+  "travessias": null,
+  "memoria_comandos": {
+   "arquivo": "net/comandos.hex",
+   "bits": 52,
+   "palavras": 8,
+   "colunas_nulas": 28,
+   "colunas_em_ram": 28,
+   "avisos_127002": 1,
+   "bits_em_logica": 192,
+   "iguais": 192,
+   "diferentes": 0,
+   "sem_valor_fora_das_colunas_nulas": 0
+  }
+ },
+ "online_m16_10ns": {
+  "alms": [
+   3982,
+   41910
+  ],
+  "registros": 3416,
+  "bits_memoria": 367540,
+  "m10k": [
+   58,
+   553
+  ],
+  "dsps": [
+   19,
+   112
+  ],
+  "dsp_modos": {
+   "Two Independent 18x18": 1,
+   "Independent 27x27": 18,
+   "Total number of DSP blocks": 19,
+   "Fixed Point Signed Multiplier": 16,
+   "Fixed Point Mixed Sign Multiplier": 4
+  },
+  "fmax": {
+   "clk": 54.22
+  },
+  "fmax_sem_restricao": {
+   "clk": 54.22
+  },
+  "fmax_por_modelo": {
+   "clk": {
+    "Slow 1100mV 100C": {
+     "fmax": 55.97,
+     "restrita": 55.97
+    },
+    "Slow 1100mV -40C": {
+     "fmax": 54.22,
+     "restrita": 54.22
+    }
+   }
+  },
+  "folga_setup": {
+   "clk": -8.442
+  },
+  "folga_hold": {
+   "clk": 0.157
+  },
+  "o_que": "arranjo A inteiro: HITS, gatilho, fila, SAPHO e NPU de 16 MACs",
+  "topo": "hits_online_m16",
+  "dispositivo": "5CSEBA6U23I7",
+  "periodos": {
+   "clk": 10.0
+  },
+  "segundos": 430,
+  "repetidos": [],
+  "avisos_readmem": 0,
+  "macs": 16,
+  "ciclos_npu": 1377,
+  "hits_commit": "3802881",
+  "entidades": {
+   "topo": {
+    "alms": 3981.5,
+    "registros": 3416.0,
+    "m10k": 58.0,
+    "dsps": 19.0,
+    "alms_proprios": 103.0
+   },
+   "hits:u_hits": {
+    "alms": 1667.2,
+    "registros": 1804.0,
+    "m10k": 7.0,
+    "dsps": 3.0,
+    "alms_proprios": 0.0
+   },
+   "link_sapho:u_link": {
+    "alms": 8.5,
+    "registros": 22.0,
+    "m10k": 0.0,
+    "dsps": 0.0,
+    "alms_proprios": 0.0
+   },
+   "net_tile_cnn:u_net": {
+    "alms": 1964.7,
+    "registros": 1340.0,
+    "m10k": 47.0,
+    "dsps": 16.0,
+    "alms_proprios": 0.0
+   },
+   "tile_cnn_online:u_sapho": {
+    "alms": 130.2,
+    "registros": 62.0,
+    "m10k": 1.0,
+    "dsps": 0.0,
+    "alms_proprios": 0.0
+   },
+   "win_fifo:u_fifo": {
+    "alms": 36.5,
+    "registros": 99.0,
+    "m10k": 3.0,
+    "dsps": 0.0,
+    "alms_proprios": 36.5
+   },
+   "win_link:u_win_link": {
+    "alms": 35.1,
+    "registros": 5.0,
+    "m10k": 0.0,
+    "dsps": 0.0,
+    "alms_proprios": 35.1
+   },
+   "win_select:u_select": {
+    "alms": 36.3,
+    "registros": 84.0,
+    "m10k": 0.0,
+    "dsps": 0.0,
+    "alms_proprios": 36.3
+   }
+  },
+  "criticos": {
+   "127002": 1,
+   "127005": 1,
+   "169085": 1,
+   "332148": 2
+  },
+  "limites": [
+   {
+    "relogio": "clk",
+    "de": "ram:u_ram|ram_block*~PORT_B_WRITE_ENABLE_REG",
+    "para": "mac:g_mac[*].u_mac|acc[*]",
+    "folga": -8.442,
+    "atraso": 15.686,
+    "chegadas": 160
+   }
+  ],
+  "travessias": null,
+  "memoria_comandos": {
+   "arquivo": "net/comandos.hex",
+   "bits": 52,
+   "palavras": 8,
+   "colunas_nulas": 28,
+   "colunas_em_ram": 28,
+   "avisos_127002": 1,
+   "bits_em_logica": 192,
+   "iguais": 192,
+   "diferentes": 0,
+   "sem_valor_fora_das_colunas_nulas": 0
+  }
+ },
+ "frente_k5": {
+  "alms": [
+   14492,
+   113560
+  ],
+  "registros": 17674,
+  "bits_memoria": 51180,
+  "m10k": [
+   7,
+   1220
+  ],
+  "dsps": [
+   227,
+   342
+  ],
+  "dsp_modos": {
+   "Two Independent 18x18": 225,
+   "Independent 27x27": 2,
+   "Total number of DSP blocks": 227,
+   "Fixed Point Signed Multiplier": 224,
+   "Fixed Point Mixed Sign Multiplier": 4
+  },
+  "fmax": {
+   "clk40": 83.26,
+   "clk_f": 147.25
+  },
+  "fmax_sem_restricao": {
+   "clk40": 83.26,
+   "clk_f": 147.25
+  },
+  "fmax_por_modelo": {
+   "clk40": {
+    "Slow 1100mV 85C": {
+     "fmax": 85.32,
+     "restrita": 85.32
+    },
+    "Slow 1100mV 0C": {
+     "fmax": 83.26,
+     "restrita": 83.26
+    }
+   },
+   "clk_f": {
+    "Slow 1100mV 85C": {
+     "fmax": 147.25,
+     "restrita": 147.25
+    },
+    "Slow 1100mV 0C": {
+     "fmax": 152.05,
+     "restrita": 152.05
+    }
+   }
+  },
+  "folga_setup": {
+   "clk_f": -1.791,
+   "clk40": 12.99
+  },
+  "folga_hold": {
+   "clk_f": 0.119,
+   "clk40": 0.168
+  },
+  "o_que": "frente do arranjo B: HITS e sample_scale a 40 MHz, cross_sample, janela e camada 1 inteira",
+  "topo": "hits_stream_k5",
+  "dispositivo": "5CGTFD9E5F35C7",
+  "periodos": {
+   "clk40": 25.0,
+   "clk_f": 5.0
+  },
+  "segundos": 543,
+  "repetidos": [],
+  "avisos_readmem": 0,
+  "K": 5,
+  "multiplicadores": 224,
+  "plano": "224x1",
+  "hits_commit": "3802881",
+  "entidades": {
+   "topo": {
+    "alms": 14425.5,
+    "registros": 17674.0,
+    "m10k": 7.0,
+    "dsps": 227.0,
+    "alms_proprios": 2055.5
+   },
+   "cross_sample:u_cross": {
+    "alms": 7.3,
+    "registros": 29.0,
+    "m10k": 0.0,
+    "dsps": 0.0,
+    "alms_proprios": 7.3
+   },
+   "hits:u_hits": {
+    "alms": 1692.5,
+    "registros": 1768.0,
+    "m10k": 7.0,
+    "dsps": 3.0,
+    "alms_proprios": 0.0
+   },
+   "net_tile_cnn:u_net": {
+    "alms": 10664.5,
+    "registros": 15877.0,
+    "m10k": 0.0,
+    "dsps": 224.0,
+    "alms_proprios": 0.0
+   },
+   "sample_scale:u_scale": {
+    "alms": 5.7,
+    "registros": 0.0,
+    "m10k": 0.0,
+    "dsps": 0.0,
+    "alms_proprios": 5.7
+   }
+  },
+  "criticos": {
+   "127005": 1,
+   "169085": 1,
+   "332148": 2
+  },
+  "limites": [
+   {
+    "relogio": "clk40",
+    "de": "noise_gauss:gauss.noise_dist|noise_out[*]",
+    "para": "adc:clip|out[*]",
+    "folga": 12.99,
+    "atraso": 11.802,
+    "chegadas": 13
+   },
+   {
+    "relogio": "clk_f",
+    "de": "rom:g_wmem.u_weights|data[*]",
+    "para": "mac_tree:g_lane[*].u_mac|tree[*]",
+    "folga": -1.791,
+    "atraso": 6.802,
+    "chegadas": 3740
+   },
+   {
+    "relogio": "clk_f",
+    "de": "stream_seq:u_seq|e[*]",
+    "para": "stream_sel:u_sel|x_lanes[*]",
+    "folga": -1.725,
+    "atraso": 6.712,
+    "chegadas": 196
+   },
+   {
+    "relogio": "clk_f",
+    "de": "stream_sel:u_sel|x_lanes[*]",
+    "para": "mac_tree:g_lane[*].u_mac|tree[*]",
+    "folga": -1.349,
+    "atraso": 6.385,
+    "chegadas": 306
+   },
+   {
+    "relogio": "clk_f",
+    "de": "stream_sel:u_sel|x_reg[*]",
+    "para": "stream_sel:u_sel|x_lanes[*]",
+    "folga": -1.104,
+    "atraso": 5.78,
+    "chegadas": 7
+   },
+   {
+    "relogio": "clk_f",
+    "de": "stream_seq:u_seq|e[*]",
+    "para": "mac_tree:g_lane[*].u_mac|Mult*~*",
+    "folga": -0.999,
+    "atraso": 5.986,
+    "chegadas": 4
+   },
+   {
+    "relogio": "clk_f",
+    "de": "delay:u_tags|g_regs.chain[*]",
+    "para": "mac_tree:g_lane[*].u_mac|acc[*]",
+    "folga": -0.996,
+    "atraso": 5.668,
+    "chegadas": 90
+   },
+   {
+    "relogio": "clk_f",
+    "de": "stream_seq:u_seq|e[*]",
+    "para": "Mult*~*|ENA_DFF*",
+    "folga": -0.834,
+    "atraso": 5.846,
+    "chegadas": 1
+   },
+   {
+    "relogio": "clk_f",
+    "de": "mac_tree:g_lane[*].u_mac|tree[*]",
+    "para": "mac_tree:g_lane[*].u_mac|acc[*]",
+    "folga": -0.795,
+    "atraso": 5.05,
+    "chegadas": 1
+   }
+  ],
+  "travessias": [
+   {
+    "de": "clk40",
+    "para": "clk_f",
+    "analise": "setup",
+    "folga": 1.743,
+    "partida": "cross_sample:u_cross|word[7]",
+    "chegada": "cross_sample:u_cross|x_dst[7]",
+    "relacao": 5.0,
+    "modelo": "7_H5_slow_1100mv_85c"
+   },
+   {
+    "de": "clk40",
+    "para": "clk_f",
+    "analise": "hold",
+    "folga": 0.207,
+    "partida": "cross_sample:u_cross|tick",
+    "chegada": "cross_sample:u_cross|sync[0]",
+    "relacao": 0.0,
+    "modelo": "MIN_fast_1100mv_0c"
+   }
+  ],
+  "memoria_comandos": null
+ },
+ "camada2_k5": {
+  "alms": [
+   13648,
+   113560
+  ],
+  "registros": 37167,
+  "bits_memoria": 0,
+  "m10k": [
+   0,
+   1220
+  ],
+  "dsps": [
+   288,
+   342
+  ],
+  "dsp_modos": {
+   "Sum of two 18x18": 288,
+   "Total number of DSP blocks": 288,
+   "Fixed Point Signed Multiplier": 576
+  },
+  "entidades": {
+   "topo": {
+    "alms": 13647.5,
+    "registros": 37167.0,
+    "m10k": 0.0,
+    "dsps": 288.0,
+    "alms_proprios": 472.0
+   },
+   "stream_layer:u_layer1": {
+    "alms": 12362.4,
+    "registros": 33134.0,
+    "m10k": 0.0,
+    "dsps": 288.0,
+    "alms_proprios": 0.3
+   },
+   "stream_window:u_window": {
+    "alms": 813.2,
+    "registros": 4033.0,
+    "m10k": 0.0,
+    "dsps": 0.0,
+    "alms_proprios": 813.2
+   }
+  },
+  "fmax": {
+   "clk": 117.48
+  },
+  "fmax_sem_restricao": {
+   "clk": 117.48
+  },
+  "fmax_por_modelo": {
+   "clk": {
+    "Slow 1100mV 85C": {
+     "fmax": 117.48,
+     "restrita": 117.48
+    },
+    "Slow 1100mV 0C": {
+     "fmax": 120.26,
+     "restrita": 120.26
+    }
+   }
+  },
+  "folga_setup": {
+   "clk": -3.512
+  },
+  "folga_hold": {
+   "clk": 0.129
+  },
+  "avisos_readmem": 0,
+  "criticos": {
+   "127005": 2,
+   "169085": 1,
+   "332148": 3
+  },
+  "o_que": "camada 2 do circuito de fluxo (conv1d_1), 6 de 23 faixas",
+  "topo": "net_tile_cnn_c2",
+  "dispositivo": "5CGTFD9E5F35C7",
+  "periodos": {
+   "clk": 5.0
+  },
+  "segundos": 1215,
+  "repetidos": [],
+  "K": 5,
+  "camada": "conv1d_1",
+  "faixas": 6,
+  "faixas_da_camada": 23,
+  "produtos_por_faixa": 96,
+  "multiplicadores": 576,
+  "multiplicadores_da_camada": 2208,
+  "bits": [
+   18,
+   18,
+   44
+  ],
+  "latencia": 17,
+  "teste": "stream_tb: PASSED, 700 samples, one every 5 cycles, latency of 17 cycles",
+  "limites": [
+   {
+    "relogio": "clk",
+    "de": "rom:g_wmem.u_weights|data[*]",
+    "para": "mac_tree:g_lane[*].u_mac|Add*~mac_pl[*][*]",
+    "folga": -3.512,
+    "atraso": 8.534,
+    "chegadas": 912
+   },
+   {
+    "relogio": "clk",
+    "de": "stream_seq:u_seq|e[*]",
+    "para": "stream_sel:u_sel|x_lanes[*]",
+    "folga": -3.119,
+    "atraso": 7.856,
+    "chegadas": 65
+   },
+   {
+    "relogio": "clk",
+    "de": "stream_sel:u_sel|x_lanes[*]",
+    "para": "mac_tree:g_lane[*].u_mac|Add*~mac_pl[*][*]",
+    "folga": -2.927,
+    "atraso": 7.93,
+    "chegadas": 532
+   }
+  ],
+  "travessias": null,
+  "memoria_comandos": null
+ },
+ "camada3_k5": {
+  "alms": [
+   9045,
+   113560
+  ],
+  "registros": 24346,
+  "bits_memoria": 0,
+  "m10k": [
+   0,
+   1220
+  ],
+  "dsps": [
+   280,
+   342
+  ],
+  "dsp_modos": {
+   "Sum of two 18x18": 280,
+   "Total number of DSP blocks": 280,
+   "Fixed Point Signed Multiplier": 560
+  },
+  "entidades": {
+   "topo": {
+    "alms": 9045.0,
+    "registros": 24346.0,
+    "m10k": 0.0,
+    "dsps": 280.0,
+    "alms_proprios": 892.5
+   },
+   "stream_layer:u_layer1": {
+    "alms": 7969.7,
+    "registros": 22889.0,
+    "m10k": 0.0,
+    "dsps": 280.0,
+    "alms_proprios": 0.2
+   },
+   "stream_window:u_window": {
+    "alms": 182.8,
+    "registros": 1457.0,
+    "m10k": 0.0,
+    "dsps": 0.0,
+    "alms_proprios": 182.8
+   }
+  },
+  "fmax": {
+   "clk": 125.75
+  },
+  "fmax_sem_restricao": {
+   "clk": 125.75
+  },
+  "fmax_por_modelo": {
+   "clk": {
+    "Slow 1100mV 85C": {
+     "fmax": 125.75,
+     "restrita": 125.75
+    },
+    "Slow 1100mV 0C": {
+     "fmax": 128.52,
+     "restrita": 128.52
+    }
+   }
+  },
+  "folga_setup": {
+   "clk": -2.952
+  },
+  "folga_hold": {
+   "clk": 0.05
+  },
+  "avisos_readmem": 0,
+  "criticos": {
+   "127005": 2,
+   "169085": 1,
+   "332148": 3
+  },
+  "o_que": "camada 3 do circuito de fluxo (dense), 5 de 13 faixas",
+  "topo": "net_tile_cnn_c3",
+  "dispositivo": "5CGTFD9E5F35C7",
+  "periodos": {
+   "clk": 5.0
+  },
+  "segundos": 994,
+  "repetidos": [],
+  "K": 5,
+  "camada": "dense",
+  "faixas": 5,
+  "faixas_da_camada": 13,
+  "produtos_por_faixa": 112,
+  "multiplicadores": 560,
+  "multiplicadores_da_camada": 1456,
+  "bits": [
+   13,
+   16,
+   37
+  ],
+  "latencia": 17,
+  "teste": "stream_tb: PASSED, 100 samples, one every 5 cycles, latency of 17 cycles",
+  "limites": [
+   {
+    "relogio": "clk",
+    "de": "rom:g_wmem.u_weights|data[*]",
+    "para": "mac_tree:g_lane[*].u_mac|Add*~mac_pl[*][*]",
+    "folga": -2.952,
+    "atraso": 7.976,
+    "chegadas": 5402
+   },
+   {
+    "relogio": "clk",
+    "de": "stream_sel:u_sel|x_reg[*]",
+    "para": "stream_sel:u_sel|x_lanes[*]",
+    "folga": -2.873,
+    "atraso": 7.886,
+    "chegadas": 14
+   },
+   {
+    "relogio": "clk",
+    "de": "stream_sel:u_sel|x_reg[*]",
+    "para": "mac_tree:g_lane[*].u_mac|Add*~*",
+    "folga": -2.183,
+    "atraso": 7.199,
+    "chegadas": 5
+   }
+  ],
+  "travessias": null,
+  "memoria_comandos": null
+ },
+ "camada4_k5": {
+  "alms": [
+   5928,
+   113560
+  ],
+  "registros": 12937,
+  "bits_memoria": 0,
+  "m10k": [
+   0,
+   1220
+  ],
+  "dsps": [
+   260,
+   342
+  ],
+  "dsp_modos": {
+   "Independent 27x27": 260,
+   "Total number of DSP blocks": 260,
+   "Fixed Point Signed Multiplier": 260
+  },
+  "fmax": {
+   "clk": 132.91
+  },
+  "fmax_sem_restricao": {
+   "clk": 132.91
+  },
+  "fmax_por_modelo": {
+   "clk": {
+    "Slow 1100mV 85C": {
+     "fmax": 132.91,
+     "restrita": 132.91
+    },
+    "Slow 1100mV 0C": {
+     "fmax": 137.12,
+     "restrita": 137.12
+    }
+   }
+  },
+  "folga_setup": {
+   "clk": -2.524
+  },
+  "folga_hold": {
+   "clk": 0.128
+  },
+  "avisos_readmem": 0,
+  "criticos": {
+   "127005": 1,
+   "169085": 1,
+   "332148": 2
+  },
+  "o_que": "camada 4 do circuito de fluxo (dense_1), 20 de 32 faixas",
+  "topo": "net_tile_cnn_c4",
+  "dispositivo": "5CGTFD9E5F35C7",
+  "periodos": {
+   "clk": 5.0
+  },
+  "segundos": 573,
+  "repetidos": [],
+  "K": 5,
+  "camada": "dense_1",
+  "faixas": 20,
+  "faixas_da_camada": 32,
+  "produtos_por_faixa": 13,
+  "multiplicadores": 260,
+  "multiplicadores_da_camada": 416,
+  "bits": [
+   13,
+   20,
+   40
+  ],
+  "latencia": 14,
+  "teste": "stream_tb: PASSED, 100 samples, one every 5 cycles, latency of 14 cycles",
+  "entidades": {
+   "topo": {
+    "alms": 5928.0,
+    "registros": 12937.0,
+    "m10k": 0.0,
+    "dsps": 260.0,
+    "alms_proprios": 558.0
+   },
+   "stream_layer:u_layer1": {
+    "alms": 5367.8,
+    "registros": 12104.0,
+    "m10k": 0.0,
+    "dsps": 260.0,
+    "alms_proprios": 0.2
+   },
+   "stream_window:u_window": {
+    "alms": 2.2,
+    "registros": 833.0,
+    "m10k": 0.0,
+    "dsps": 0.0,
+    "alms_proprios": 2.2
+   }
+  },
+  "limites": [
+   {
+    "relogio": "clk",
+    "de": "rom:g_wmem.u_weights|data[*]",
+    "para": "mac_tree:g_lane[*].u_mac|tree[*]",
+    "folga": -2.524,
+    "atraso": 7.566,
+    "chegadas": 3300
+   },
+   {
+    "relogio": "clk",
+    "de": "stream_seq:u_seq|e[*]",
+    "para": "stream_sel:u_sel|x_lanes[*]",
+    "folga": -2.027,
+    "atraso": 7.05,
+    "chegadas": 22
+   },
+   {
+    "relogio": "clk",
+    "de": "mac_tree:g_lane[*].u_mac|tree[*]",
+    "para": "mac_tree:g_lane[*].u_mac|tree[*]",
+    "folga": -1.789,
+    "atraso": 6.107,
+    "chegadas": 5
+   },
+   {
+    "relogio": "clk",
+    "de": "stream_sel:u_sel|x_lanes[*]",
+    "para": "mac_tree:g_lane[*].u_mac|tree[*]",
+    "folga": -1.771,
+    "atraso": 6.788,
+    "chegadas": 132
+   },
+   {
+    "relogio": "clk",
+    "de": "stream_sel:u_sel|x_reg[*]",
+    "para": "stream_sel:u_sel|x_lanes[*]",
+    "folga": -1.668,
+    "atraso": 6.706,
+    "chegadas": 4
+   }
+  ],
+  "travessias": null,
+  "memoria_comandos": null
+ },
+ "camada5_k5": {
+  "alms": [
+   582,
+   113560
+  ],
+  "registros": 1297,
+  "bits_memoria": 0,
+  "m10k": [
+   0,
+   1220
+  ],
+  "dsps": [
+   4,
+   342
+  ],
+  "dsp_modos": {
+   "Two Independent 18x18": 1,
+   "Sum of two 18x18": 3,
+   "Total number of DSP blocks": 4,
+   "Fixed Point Signed Multiplier": 7
+  },
+  "entidades": {
+   "topo": {
+    "alms": 581.5,
+    "registros": 1297.0,
+    "m10k": 0.0,
+    "dsps": 4.0,
+    "alms_proprios": 234.5
+   },
+   "stream_layer:u_layer1": {
+    "alms": 307.9,
+    "registros": 848.0,
+    "m10k": 0.0,
+    "dsps": 4.0,
+    "alms_proprios": 0.2
+   },
+   "stream_window:u_window": {
+    "alms": 39.1,
+    "registros": 449.0,
+    "m10k": 0.0,
+    "dsps": 0.0,
+    "alms_proprios": 39.1
+   }
+  },
+  "fmax": {
+   "clk": 185.36
+  },
+  "fmax_sem_restricao": {
+   "clk": 185.36
+  },
+  "fmax_por_modelo": {
+   "clk": {
+    "Slow 1100mV 85C": {
+     "fmax": 192.94,
+     "restrita": 192.94
+    },
+    "Slow 1100mV 0C": {
+     "fmax": 185.36,
+     "restrita": 185.36
+    }
+   }
+  },
+  "folga_setup": {
+   "clk": -0.395
+  },
+  "folga_hold": {
+   "clk": 0.129
+  },
+  "avisos_readmem": 0,
+  "criticos": {
+   "127005": 1,
+   "169085": 1,
+   "332148": 2
+  },
+  "o_que": "camada 5 do circuito de fluxo (dense_2), inteira",
+  "topo": "net_tile_cnn_c5",
+  "dispositivo": "5CGTFD9E5F35C7",
+  "periodos": {
+   "clk": 5.0
+  },
+  "segundos": 103,
+  "repetidos": [],
+  "limites": [
+   {
+    "relogio": "clk",
+    "de": "mac_tree:g_lane[*].u_mac|acc[*]",
+    "para": "stream_out:u_out|y[*]",
+    "folga": -0.395,
+    "atraso": 5.17,
+    "chegadas": 16
+   },
+   {
+    "relogio": "clk",
+    "de": "stream_seq:u_seq|e[*]",
+    "para": "rom:g_wmem.u_weights|data[*]",
+    "folga": 0.401,
+    "atraso": 4.707,
+    "chegadas": 3
+   },
+   {
+    "relogio": "clk",
+    "de": "stream_seq:u_seq|e[*]",
+    "para": "stream_sel:u_sel|x_lanes[*]",
+    "folga": 0.455,
+    "atraso": 4.313,
+    "chegadas": 3
+   },
+   {
+    "relogio": "clk",
+    "de": "stream_seq:u_seq|e[*]",
+    "para": "Add*~*|ENA_DFF*",
+    "folga": 0.575,
+    "atraso": 4.531,
+    "chegadas": 1
+   }
+  ],
+  "travessias": null,
+  "memoria_comandos": null,
+  "K": 5,
+  "camada": "dense_2",
+  "faixas": 1,
+  "faixas_da_camada": 1,
+  "produtos_por_faixa": 7,
+  "multiplicadores": 7,
+  "multiplicadores_da_camada": 7,
+  "bits": [
+   14,
+   17,
+   37
+  ],
+  "latencia": 13,
+  "teste": "stream_tb: PASSED, 100 samples, one every 5 cycles, latency of 13 cycles"
+ }
+}

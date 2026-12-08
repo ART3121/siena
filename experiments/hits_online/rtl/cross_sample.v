@@ -21,9 +21,18 @@
 //              interval would be K - 1 or K + 1 now and then, and a circuit
 //              made for K cycles per input could not take K - 1.
 //
-//              Timing constraints the crossing needs (not written here): a
-//              false path (or set_max_delay) into the first flip-flop of
-//              tick, and a set_max_delay of about one fast period on word.
+//              Timing constraints: none of its own. The two clocks are
+//              declared as they are, related (two outputs of one PLL), and
+//              the crossing stays an ordinary synchronous path, with no
+//              false path and no set_max_delay: the setup check of one fast
+//              period and the hold check, on tick and on word, are what
+//              keeps tick seen the same number of cycles after every flip.
+//              With a false path the tool could give tick any delay, and
+//              the interval could change with voltage and temperature.
+//              Checked in Quartus with K = 5 on a Cyclone V (hits_quartus.py,
+//              item frente): the crossing has 1.7 ns of setup slack in the
+//              5 ns and 0.2 ns of hold slack, the worst of the four timing
+//              models.
 //              Synchronous reset on each side.
 // ======================================================================== //
 module cross_sample #(

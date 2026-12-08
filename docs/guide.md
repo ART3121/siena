@@ -438,7 +438,7 @@ rate_mhz = 40
 multiply = "dsp"         # or "lut": the products in logic
 
 [measure]
-fpga = "kintex_ultrascale"
+fpga = "cyclone_v"       # the family of the area estimate
 ```
 
 | tile_cnn, stream | K | multipliers |
@@ -465,11 +465,15 @@ in between mix two of them; each one is checked against the model all the
 same.
 
 **The clock is not checked.** `siena measure` gives the area for the chosen
-FPGA; whether the accelerator closes timing at `clock_mhz` takes placement
-and routing (Vivado, for Kintex UltraScale), which SIENA does not run. The
-latency in nanoseconds in the report assumes it does. The multipliers and
-the adder trees are pipelined for a fast clock, but no clock has been
-measured yet.
+FPGA family; whether the accelerator closes timing at `clock_mhz` takes
+placement and routing, which SIENA does not run. The latency in nanoseconds
+in the report assumes it does. The multipliers and the adder trees are
+pipelined for a fast clock, and one case has been measured: `tile_cnn` at
+200 MHz, in Quartus, cut in pieces that fit a Cyclone V
+(`experiments/hits_online/resultados.md`). No piece reached 200 MHz there:
+they close between 117 and 185 MHz. The path that limits most of them goes
+from the weight ROM, through the multiplier, to the product register:
+`mac_tree` registers the product, not the operands.
 
 ## 8. When something goes wrong
 
@@ -496,22 +500,32 @@ measured yet.
 - **`siena prepare`.** Export and quantization are the scripts of section 3,
   each quantizer made for one kind of data. The plan is one command that
   takes the model, a data file and the fraction bits from `siena.toml`.
-- **Vivado, for the stream input.** Not run yet. To check there: whether the
-  accelerator closes timing at `clock_mhz` (and so whether the latency in ns
-  holds), the area against the Yosys estimate, whether `multiply = "lut"`
-  turns the constant weights (one cycle per sample) into fewer LUTs than
-  Yosys does (about 60 per product in `jet_linear`), and whether Vivado
-  honors the `use_dsp = "no"` attribute on the instances. It needs the part
-  number of the Phase II FPGA; Kintex UltraScale is taken from a note, not
-  confirmed.
+- **The clock of the stream input.** Measured once, in Quartus, for
+  `tile_cnn` at 200 MHz cut in pieces that fit a Cyclone V
+  (`experiments/hits_online/hits_quartus.py`): the pieces close between 117
+  and 185 MHz, not 200, so the latency in ns does not hold there. To do:
+  register the operands next to the multiplier in `mac_tree` and measure
+  again, and compile the whole accelerator. That takes a part with more DSP
+  blocks than any Cyclone V has: on the Altera side a Stratix 10 GX, which
+  only Quartus Prime Pro compiles, with a paid license. Nothing has run in
+  Vivado; Kintex UltraScale stays in `siena measure` as a family for the
+  area estimate.
+- **`multiply = "lut"`.** Not measured outside Yosys: whether a
+  place-and-route tool turns the constant weights (one cycle per sample)
+  into fewer LUTs than Yosys does (about 60 per product in `jet_linear`),
+  and whether it honors the attributes on the instances (`use_dsp = "no"`
+  for Vivado, `multstyle = "logic"` for Quartus).
 - **The area of large stream accelerators.** `tile_cnn` at 200 MHz (4311
   multipliers) passed the test, but Yosys ran out of memory on a machine with
-  7 GB after 26 minutes, so it has no area yet. Synthesize it on a larger
-  machine, or in Vivado.
+  7 GB after 26 minutes, so `siena measure` has no area for it. Quartus has
+  it by pieces: about 88,000 ALMs and 2,500 DSP blocks for the five layers,
+  the sum of the compiled slices scaled to the whole layers
+  (`experiments/hits_online/results/hits_quartus.md`).
 - **Quartus.** `siena measure` uses Yosys only. Quartus area and maximum
-  frequency come from `experiments/quartus.py`, a research script, not run
-  on this machine since the reorganization. The `multstyle = "logic"`
-  attribute of the stream input has not been checked in Quartus either.
+  frequency come from two research scripts: `experiments/quartus.py`, not
+  run since the reorganization (`results/quartus.md` is from before it), and
+  `experiments/hits_online/hits_quartus.py`, run on 2026-12-08 with Quartus
+  Prime Lite 25.1.
 - **A board.** Everything is checked in simulation; nothing has run on an
   FPGA yet.
 

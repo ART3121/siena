@@ -15,7 +15,10 @@ multiply = "dsp"                # stream: dsp (DSP blocks) | lut (logic)
 # samples = 30                  # test vectors; default: all of rede_fixa.json
 
 [measure]
-fpga = "kintex_ultrascale"      # cyclone_v | kintex_ultrascale (for siena measure)
+# The family of the area estimate (Yosys), not the board. At 200 MHz this accelerator has 4311 products
+# and the largest Cyclone V has 342 DSP blocks: the Altera part that holds all of it is a Stratix 10 GX
+# (experiments/hits_online/resultados.md, the section on Quartus).
+fpga = "cyclone_v"              # cyclone_v | kintex_ultrascale (for siena measure)
 
 # [output]
 # dir = "../../build/tile_cnn_stream"  # relative to this file; default: build/tile_cnn_stream in the current folder

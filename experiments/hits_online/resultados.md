@@ -1,8 +1,9 @@
 # HITS → tile_cnn: resultados
 
 Resultados das rodadas de `hits_online.py` (arranjo A) e `hits_stream.py`
-(arranjo B), 2026-12-07/08. Tudo em simulação: Icarus no arranjo A,
-Verilator no B. Nenhum dos dois arranjos foi sintetizado nem rodou em placa.
+(arranjo B), 2026-12-07/08, em simulação: Icarus no arranjo A, Verilator no
+B. A área e a frequência máxima vêm do Quartus (`hits_quartus.py`,
+2026-12-08), sem placa: nada rodou numa FPGA.
 Base: SIENA `f2d83e7` (com o modo `stream`) mais esta pasta, fora do git;
 HITS `3802881`. Dados completos em `results/*.json`.
 
@@ -101,7 +102,9 @@ Restrições de `cross_sample`:
 
 - os dois relógios têm de sair do mesmo PLL, com razão inteira K ≥ 3;
 - K = 2 (80 MHz) exige outra travessia;
-- as restrições de tempo da travessia não foram escritas.
+- a travessia não leva exceção de tempo: os dois relógios são declarados
+  relacionados e ela é conferida como um caminho síncrono comum (medida na
+  seção do Quartus).
 
 Plano de `stream.plan` por K. Só K = 5 e K = 8 foram simulados; as outras
 linhas saem só do planejador [D].
@@ -115,8 +118,9 @@ linhas saem só do planejador [D].
 | 200 MHz | 5 | 224x1 + 23x96 + 13x112 + 32x13 + 1x7 | 4311 | 67 | 335 |
 | 320 MHz | 8 | 28x5 + 112x12 + 64x14 + 32x8 + 1x4 | 2640 | 77 | 241 |
 
-A latência em ns supõe que o relógio feche. Ela vai de in_valid a out_valid e
-não inclui a travessia, que soma cerca de 1 BC mais 3 ciclos rápidos [D].
+A latência em ns supõe que o relógio feche; a 200 MHz, numa Cyclone V, ele
+não fecha (seção do Quartus). Ela vai de in_valid a out_valid e não inclui a
+travessia, que soma cerca de 1 BC mais 3 ciclos rápidos [D].
 
 Verificação [M]:
 
@@ -180,6 +184,101 @@ Linha de base a 10% [M]:
 Hipótese: o pulso tem área líquida negativa, e o empilhamento desloca a linha
 de base [D]. Não foi investigada.
 
+## No Quartus
+
+`hits_quartus.py`, 2026-12-08, Quartus Prime Lite 25.1 no Windows. Cada
+circuito é o topo sozinho, com as portas em pinos virtuais, por quartus_map,
+quartus_fit e quartus_sta, com uma semente e `derive_clock_uncertainty`. A
+Fmax é a Restricted Fmax, a menor entre os modelos lentos; as folgas são as
+piores entre os quatro modelos, no período pedido. A área por bloco, os modos
+dos blocos DSP, os caminhos que limitam cada relógio e os avisos estão em
+`results/hits_quartus.md`.
+
+### Arranjo A, inteiro
+
+Na Cyclone V da DE10-Nano (5CSEBA6U23I7), onde o HITS já roda [M]:
+
+| período pedido | ALMs | registros | blocos DSP | M10K | Fmax | folga de setup | folga de hold |
+|---|---|---|---|---|---|---|---|
+| 25 ns | 3979 de 41910 | 3424 | 19 de 112 | 58 de 553 | 50.3 MHz | +5.12 ns | +0.12 ns |
+| 10 ns | 3982 de 41910 | 3416 | 19 de 112 | 58 de 553 | 54.2 MHz | -8.44 ns | +0.16 ns |
+
+- Os 40 MHz fecham com 5.1 ns de folga. Com 10 ns pedidos o Quartus chega a
+  54.2 MHz, que é o quanto o circuito dá nesta peça, com uma semente.
+- Por bloco, a 25 ns: NPU 1964 ALMs, HITS 1666, SAPHO 136, gatilho, fila e
+  links 109. Outros 103 são dos pinos virtuais.
+- O caminho que limita é da NPU: da memória de ativações, pelo multiplicador,
+  ao acumulador do MAC, 17.3 ns. A NPU sozinha dava 53.5 MHz (tabela de
+  baixo).
+- O aviso crítico 127002 do Quartus, na memória de comandos da NPU, não muda
+  o circuito. Ele diz que não leu o `.hex` e que zerou a memória, mas só põe
+  em bloco de RAM as 28 colunas de bits que valem zero no arquivo. As outras
+  24 ficam em lógica, e os 192 bits delas saem iguais aos do arquivo.
+
+### Arranjo B, em pedaços
+
+A K = 5 o circuito de fluxo tem 4311 produtos, e a maior Cyclone V
+(5CGTFD9E5F35C7, a do kit Cyclone V GT) tem 342 blocos DSP. Nenhuma família
+do Quartus Prime Lite tem mais, então o circuito inteiro não passa por ele.
+Foram compilados os pedaços que cabem: a frente, com os dois relógios e a
+travessia, e cada camada atrás do registro que guarda a entrada dela. As
+camadas 2, 3 e 4 vão com parte das faixas, iguais às da camada inteira, e
+cada fatia passa antes pelo testbench do siena, bit a bit. clk_f pedido a
+5 ns e clk40 a 25 ns [M]:
+
+| pedaço | produtos | ALMs | registros | blocos DSP | Fmax (MHz) | folga de setup (ns) | folga de hold (ns) |
+|---|---|---|---|---|---|---|---|
+| frente: HITS, `sample_scale`, `cross_sample`, janela e camada 1 inteira | 224, e os 4 do HITS | 14492 | 17674 | 227 | clk40 83.3, clk_f 147.2 | +12.99, -1.79 | +0.17, +0.12 |
+| camada 2 (`conv1d_1`), 6 de 23 faixas | 576 | 13648 | 37167 | 288 | 117.5 | -3.51 | +0.13 |
+| camada 3 (`dense`), 5 de 13 faixas | 560 | 9045 | 24346 | 280 | 125.8 | -2.95 | +0.05 |
+| camada 4 (`dense_1`), 20 de 32 faixas | 260 | 5928 | 12937 | 260 | 132.9 | -2.52 | +0.13 |
+| camada 5 (`dense_2`), inteira | 7 | 582 | 1297 | 4 | 185.4 | -0.40 | +0.13 |
+
+- Nenhum pedaço fecha os 200 MHz nesta peça, de grau de velocidade C7: o lado
+  rápido vai de 117.5 MHz (camada 2) a 185.4 MHz (camada 5). O lado de
+  40 MHz fecha com 13.0 ns de folga.
+- O caminho que mais limita, nas camadas 1 a 4, vai da ROM dos pesos ao
+  registro do produto: de 6.8 a 8.5 ns, para um período de 5 ns. `mac_tree`
+  registra o produto, não os operandos, e eles chegam ao multiplicador
+  vindos de registros de fora do bloco DSP.
+- Logo atrás vem a escolha das entradas de cada faixa (`stream_sel`), em que
+  o contador de ciclos e as entradas guardadas alimentam todas as faixas. Na
+  camada 5, de uma faixa só, o que limita é a requantização, entre o
+  acumulador e o registro de saída.
+- A frequência de uma fatia é um teto para a da camada inteira, em que cada
+  registro de entrada e de controle alimenta mais faixas [D].
+- A travessia (`cross_sample`) foi conferida como caminho síncrono, com os
+  dois relógios declarados relacionados e sem exceção de tempo: +1.74 ns de
+  folga de setup, no prazo de um período rápido, e +0.21 ns de hold.
+- Blocos DSP: dois produtos somados um ao outro vão para um bloco só
+  (camadas 2, 3 e 5). Os 13x20 da camada 4 ocupam um bloco cada, e os da
+  camada 1, que não têm par, também.
+
+A conta do circuito inteiro: o nó de cada camada no pedaço compilado, vezes
+as faixas da camada sobre as faixas compiladas [D].
+
+| camada | produtos | ALMs | registros | blocos DSP |
+|---|---|---|---|---|
+| 1 | 224 | 10664 | 15877 | 224 |
+| 2 | 2208 | 47389 | 127014 | 1104 |
+| 3 | 1456 | 20721 | 59511 | 728 |
+| 4 | 416 | 8588 | 19366 | 416 |
+| 5 | 7 | 308 | 848 | 4 |
+| soma | 4311 | 87671 | 222616 | 2476 |
+
+### A placa
+
+- Arranjo A: a DE10-Nano. O circuito usa 9% dos ALMs, 17% dos blocos DSP e
+  10% dos M10K da 5CSEBA6U23I7 e fecha o relógio. Falta o projeto com os
+  pinos e o PLL.
+- Arranjo B: nenhuma Cyclone V. Os ALMs da conta caberiam na maior (87671 de
+  113560), os blocos DSP não: são 2476, mais os 3 do HITS, contra 342. Da
+  Altera, a Stratix 10 GX tem esses blocos: pela tabela da família, 2592 na
+  GX 1100, 3145 na GX 1650 e 5760 na GX 2800, a do kit de desenvolvimento
+  Stratix 10 GX.
+- A Stratix 10 só compila no Quartus Prime Pro, com licença paga. Nada foi
+  compilado para ela, e a frequência de uma Cyclone V não se transfere.
+
 ## Fmax medidas (Quartus, pior canto, circuito isolado)
 
 | circuito | dispositivo | Fmax | fonte |
@@ -189,15 +288,21 @@ de base [D]. Não foi investigada.
 | NPU tile_cnn série, 1 MAC | 5CSEBA6U23I7 | 73.0 MHz | `results/quartus.md` (raiz) |
 | NPU tile_cnn série, 16 MACs | 5CSEBA6U23I7 | 53.5 MHz | `results/quartus.md` (raiz) |
 | SAPHO, CNN em ponto flutuante | 5CSEBA6U23I7 | 37.3 MHz | `results/quartus.md` (raiz) |
+| Arranjo A inteiro, 16 MACs | 5CSEBA6U23I7 | 54.2 MHz | `results/hits_quartus.md` |
+| Arranjo B a K = 5, lado de 40 MHz | 5CGTFD9E5F35C7 | 83.3 MHz | `results/hits_quartus.md` |
+| Arranjo B a K = 5, lado rápido, em pedaços | 5CGTFD9E5F35C7 | 117.5 a 185.4 MHz | `results/hits_quartus.md` |
 
 ## Não medido
 
-- Fmax e área do circuito de fluxo em qualquer K. Pelo `docs/guide.md` (seção
-  9), o Yosys ficou sem memória em 7 GB ao estimar a tile_cnn a 200 MHz, e o
-  Vivado não foi rodado. Quartus não está instalado nesta máquina.
-- A família alvo (Kintex UltraScale em `stream.toml`) veio de uma nota, sem a
-  peça confirmada.
-- A síntese do arranjo A completo (HITS + SAPHO + NPU juntos).
+- O circuito de fluxo inteiro num só projeto, em qualquer K: não cabe numa
+  Cyclone V, e a Stratix 10 pede o Quartus Prime Pro. A soma por camada é uma
+  conta, e a frequência de uma fatia é um teto para a da camada inteira.
+- A frequência numa Stratix 10. A de uma Cyclone V não se transfere.
+- Os outros K no Quartus: só K = 5 foi compilado.
+- A variação entre sementes do fitter: cada circuito foi compilado uma vez.
+- O arranjo A na placa, com os pinos e o PLL.
+- A área do circuito de fluxo pelo Yosys: pelo `docs/guide.md` (seção 9), ele
+  ficou sem memória em 7 GB ao estimar a tile_cnn a 200 MHz.
 - O custo de `multiply = "lut"`.
 - As condições de treino do artigo, ainda não conferidas no PDF.
 
@@ -209,4 +314,13 @@ Da raiz, com o OSS CAD Suite, o YANC (arranjo A) e o HITS em
 ```sh
 python3 experiments/hits_online/hits_online.py --ocupacao 655 --orbitas 30 --icarus
 python3 experiments/hits_online/hits_stream.py --ocupacao 655 --orbitas 20 --relogio 200
+```
+
+No Quartus, com `QUARTUS_ROOTDIR` na pasta `quartus` da instalação (o Prime
+Lite basta). Os seis circuitos do padrão levaram 64 minutos numa máquina de
+4 núcleos e 12 GB:
+
+```sh
+python3 experiments/hits_online/hits_quartus.py
+python3 experiments/hits_online/hits_quartus.py online --periodo 10
 ```

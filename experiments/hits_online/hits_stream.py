@@ -267,7 +267,8 @@ def gera(a):
     fa = rede["fracao_ativacoes"]
     xb = camadas[0]["bits_entrada"]
     sb = xb - fa
-    yb = camadas[-1]["bits_saida"]
+    # todas as saídas da última camada: uma na tile_cnn, 224 quando hits_quartus.py corta a rede na primeira
+    yb = stream.jobs(camadas[-1]) * camadas[-1]["bits_saida"]
     mult = sum(nm * np_ for nm, np_ in formas)
     plano = stream.describe(formas)
 
@@ -418,8 +419,9 @@ def tabela(dados):
     linhas = ["# O HITS ligado direto ao circuito de fluxo da tile_cnn", "",
               "Escrito por experiments/hits_online/hits_stream.py. Sem processador e sem gatilho: o HITS dá uma",
               "amostra por cruzamento a 40 MHz, cross_sample a leva ao relógio rápido (K vezes 40 MHz) e o circuito",
-              "do modo stream do siena dá uma amplitude por amostra. Tudo em simulação; nenhum relógio foi medido,",
-              "e o circuito de fluxo nunca passou por posicionamento e roteamento.", "",
+              "do modo stream do siena dá uma amplitude por amostra. Tudo em simulação. A área e a frequência no",
+              "Quartus estão em hits_quartus.md, com o circuito em pedaços (a frente, com a travessia, e cada",
+              "camada), porque inteiro ele não cabe numa Cyclone V.", "",
               "Erro da amplitude em contagens do ADC, contra a energia do acerto do HITS cujo pico é a amostra",
               "central da janela (zero quando não há). \"Com acerto\": só as janelas com acerto no centro. \"Todos\":",
               "todos os cruzamentos, como o artigo da CNN conta (janelas de passo 1).", "",
