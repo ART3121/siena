@@ -6,22 +6,47 @@
 </h1>
 
 SIENA turns a trained network into vendor-neutral Verilog for an FPGA,
-checked bit for bit against a fixed-point model in Python. It has three
-targets:
+checked bit for bit against a fixed-point model in Python. It has four
+modes:
 
-- **NPU**: one engine that runs whatever network is loaded through its load
-  port, with no new synthesis. The compiler sizes it for a set of networks
-  and leaves out the blocks none of them use.
-- **Dedicated circuit**: written for one network, layered (one `dense`
+- **dedicated**: a circuit written for one network, layered (one `dense`
   instance per layer) or serial (the NPU with the network fixed in memory),
   with the number of multipliers you ask for.
-- **SAPHO + NPU**: the network as a peripheral of a SAPHO processor, over the
-  `toma`/`cade` link, with no change to YANC or to the processor.
+- **family**: one NPU that runs whatever network is loaded through its load
+  port, with no new synthesis. The compiler sizes it for a set of networks
+  and leaves out the blocks none of them use.
+- **sapho**: the network as a C± program on a SAPHO processor, the baseline.
+- **sapho_npu**: the network's NPU as a peripheral of a SAPHO processor,
+  over the `toma`/`cade` link, with no change to YANC or to the processor.
 
 Everything here has been checked in simulation; area comes from Yosys and,
 for a few circuits, from Quartus. Nothing has run on a board yet. The full
 pre-project report, with every measurement, is in Portuguese in
 [`docs/notes/pre_projeto.md`](docs/notes/pre_projeto.md).
+
+## Getting started
+
+**Read the [user guide](docs/guide.md).** It covers the whole workflow, from
+a trained Keras model to a checked circuit: install, export, quantize,
+configure, generate, test, measure, and how to read the results.
+
+In short, with AURORA 1.1 and [uv](https://docs.astral.sh/uv/) installed:
+
+```sh
+git clone https://github.com/ART3121/siena && cd siena
+uv tool install --editable .          # the siena command
+siena run networks/jet_linear         # generate, test bit for bit, measure
+```
+
+```
+generated  jet_linear: layers form, 5 multipliers (5), predicted latency 19 cycles
+test       PASS: 100 samples, latency 19 cycles, one every 20 cycles
+measure    808 LUTs, 338 registers, 5 multipliers, 2 M10K, 0 MLAB (Yosys, Cyclone V)
+report     build/jet_linear/report.md
+```
+
+Each network in `networks/` is ready to run. For your own network, the guide
+shows the two preparation steps (export and quantize) that come first.
 
 ## Layout
 
@@ -48,59 +73,6 @@ padding, per-position bias, variable shift, ReLU, sparse form) and
 `siena/npu_writer.py` writes a top, `npu.v`, that instantiates only those,
 from `hardware/modules/`. The folder of each NPU copies only the modules that
 top uses.
-
-## Install
-
-- AURORA 1.1 with its bundle (Icarus Verilog, Verilator, Yosys, YANC).
-  `siena` calls `aurora` and finds the bundle through `aurora tools`.
-- [uv](https://docs.astral.sh/uv/). It also fetches a Python (3.11 or
-  newer) if the machine has none. The command needs nothing else.
-
-```sh
-uv tool install git+https://github.com/ART3121/siena    # the siena command, in ~/.local/bin
-uv tool upgrade siena                                   # later, to update
-```
-
-To work on SIENA itself, from a clone: `uv tool install --editable .`, and
-every change to the code takes effect at once.
-
-## Using
-
-A target is a `siena.toml` next to the network in fixed point:
-
-```toml
-[target]
-mode = "dedicated"              # dedicated | family | sapho | sapho_npu
-multipliers = 133               # multipliers of the whole circuit (the knob)
-form = "auto"                   # auto (the lower latency) | layers | serial
-```
-
-| Mode | What it generates | Its keys |
-|---|---|---|
-| `dedicated` | a circuit for one network, layered or serial | `multipliers`, `form`, `skip_zeros` |
-| `family` | an NPU sized for a set of networks, loaded after synthesis | `macs`, `networks`, `skip_zeros` |
-| `sapho` | the network in C± on a SAPHO processor | `program` (`loop` or `dirac`), `word_bits` |
-| `sapho_npu` | a SAPHO processor with the network's NPU on its link | `macs`, `program` (`loop` or `unrolled`), `word_bits` |
-
-`siena init NETWORK --mode MODE` writes a commented file with every key of
-the mode. A network can have more targets: `siena init NETWORK --mode family
---file family.toml`.
-
-```sh
-siena run networks/jet_tagger                  # generate, test and measure siena.toml
-siena run networks/jet_tagger/family.toml      # another target of the same network
-siena generate networks/tile_cnn               # or one step at a time
-siena test networks/tile_cnn
-siena measure networks/tile_cnn
-```
-
-The output goes to `build/NAME/` in the current folder (or `[output] dir`,
-or `--out`), and is written over on each `generate`. It is an AURORA project
-of its own: open it in the IDE, or run `aurora sim` there. `report.md` has
-what was generated, the test and the area; `siena.json` has the same as data.
-`test` checks every output bit against the reference model and fails on any
-difference. `measure` is a Yosys estimate for Cyclone V, without placement
-or routing.
 
 ## Research scripts
 
