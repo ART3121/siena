@@ -33,7 +33,6 @@ def show_generated(m):
                               + ", predicted latency %d cycles" % g["predicted_latency"]),
         "family": lambda: "NPU with %s for %s; blocks: %s" % (
             count(g["macs"], "MAC"), ", ".join(g["networks"]), ", ".join(g["blocks"]) or "none"),
-        "sapho": lambda: "SAPHO processor %s, %d-bit word" % (g["processor"], g["word_bits"]),
         "sapho_npu": lambda: "SAPHO processor %s with a %d-MAC NPU on link 0, %d-bit word" % (
             g["processor"], g["macs"], g["word_bits"]),
         "stream": lambda: "one sample every %d cycles at %d MHz, %s (%s), products in %s; predicted latency "

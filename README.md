@@ -6,7 +6,7 @@
 </h1>
 
 SIENA turns a trained network into vendor-neutral Verilog for an FPGA,
-checked bit for bit against a fixed-point model in Python. It has five
+checked bit for bit against a fixed-point model in Python. It has four
 modes:
 
 - **dedicated**: a circuit written for one network, layered (one `dense`
@@ -15,7 +15,6 @@ modes:
 - **family**: one NPU that runs whatever network is loaded through its load
   port, with no new synthesis. The compiler sizes it for a set of networks
   and leaves out the blocks none of them use.
-- **sapho**: the network as a C± program on a SAPHO processor, the baseline.
 - **sapho_npu**: the network's NPU as a peripheral of a SAPHO processor,
   over the `toma`/`cade` link, with no change to YANC or to the processor.
 - **stream**: for trigger, one sample every K cycles of a clock K times the
@@ -35,8 +34,8 @@ configure, generate, test, measure, and how to read the results.
 
 In short, with the [OSS CAD Suite](https://github.com/YosysHQ/oss-cad-suite-build/releases)
 (Icarus Verilog, Verilator, Yosys) and [uv](https://docs.astral.sh/uv/)
-installed, plus [YANC](https://github.com/nipscernlab/yanc) for the SAPHO
-modes:
+installed, plus [YANC](https://github.com/nipscernlab/yanc) for the
+sapho_npu mode:
 
 ```sh
 git clone https://github.com/ART3121/siena && cd siena
@@ -73,7 +72,7 @@ SIENA's own hardware and what SIENA generates never share a folder.
 | `build/` | **what SIENA generates** (not in git): one folder per circuit, with its `siena.json` (sources, top module, testbench) and a copy, in `modules/`, of the modules of `hardware/modules/` it uses. A folder can be sent alone: it simulates and synthesizes without the repository |
 | `siena/` | **the `siena` package and command**: reference model, NPU compiler and NPU writer, circuit generators, simulation, synthesis, tool discovery, the configuration and the command line; `templates/` holds the testbenches it fills |
 | `tools/` | steps not yet in the command: Keras export and quantization (`siena prepare` will take them), and the vectors of the hand-written testbenches |
-| `experiments/` | research: demos that sweep the generator and write `results/`, training, analysis, the synthesis and Quartus tables |
+| `experiments/` | research: demos that sweep the generator and write `results/`, training, analysis, the synthesis and Quartus tables, and the baseline of the comparison, the network as a C± program on SAPHO (`gera_sapho.py`, `demo_sapho.py`) |
 | `networks/` | one folder per network: `rede.json` (float), `rede_fixa.json` (fixed point, with test samples) and `siena.toml`, the target to generate |
 | `results/` | measured tables and figures |
 | `docs/` | visual identity, literature review, notes, and the study document (LaTeX) |
@@ -133,15 +132,3 @@ Downloaded datasets stay out of git (`networks/*/dados/`):
   dataset (30 particles)" (Zenodo, DOI 10.5281/zenodo.3601436, CC BY 4.0).
 
 They are only needed to train, quantize or analyze again.
-
-## Verilog style
-
-Small modules that do one thing, and blocks that only connect them: a
-block in `sys/` declares wires, slices buses and instantiates units, with no
-logic of its own. Registers stay inside the unit that uses them. Each file
-has one module and a header block (module name, author, date, description),
-4-space indentation, ANSI ports one per line with aligned types and widths,
-named connections one per line, and synchronous reset. Optional blocks are
-chosen by the generator, not by `generate`. Identifiers are in English,
-except the SAPHO link pins (`toma`, `valeu`, `cade`, `taqui`, `toma_dado`,
-`cade_dado`), which keep the processor's names.

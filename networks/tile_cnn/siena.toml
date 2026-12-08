@@ -4,7 +4,7 @@
 # name = "tile_cnn"             # the output folder and AURORA project name (this is the default)
 
 [target]
-mode = "dedicated"              # dedicated | family | sapho | sapho_npu
+mode = "dedicated"              # dedicated | family | sapho_npu | stream
 multipliers = 16                # multipliers of the whole circuit (the knob)
 form = "auto"                   # auto (the lower latency) | layers | serial
 skip_zeros = false              # serial form with 1 multiplier: skip the zero weights

@@ -1,7 +1,9 @@
-"""The network in C±, to run on a SAPHO processor: the starting point of the comparison.
+"""The network in C±, to run on a SAPHO processor: the baseline of the comparison.
 
-siena uses it in mode sapho: target.program is the form of the sum of
-products and target.word_bits the processor word (#NUBITS). The network must
+Research only, not a siena mode: demo_sapho.py uses it to measure what the
+network costs in software on SAPHO, against the circuits siena makes. forma
+is the form of the sum of products and bits the processor word (#NUBITS),
+and sapho_tb.v.template, in this folder, the testbench. The network must
 have dense layers only. The program makes the same computation as the
 reference model (siena/reference.py) with the SAPHO int: sum of products,
 bias, arithmetic shift (>>>), ReLU (pset) and saturation. The two forms
@@ -43,9 +45,11 @@ initialized only from a file, no += and no list between braces.
 import json
 import pathlib
 
-from .reference import camada as passa_camada
+import sys
 
-from .paths import RAIZ, HARDWARE, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, aurora, pasta_gerada, pasta_saida, fecha_projeto, registra_processador, SienaError, arquivos_do_projeto  # noqa: E402,F401
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))      # the siena package
+from siena.reference import camada as passa_camada  # noqa: E402
+from siena.paths import RAIZ, HARDWARE, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, aurora, pasta_gerada, pasta_saida, fecha_projeto, registra_processador, SienaError, arquivos_do_projeto  # noqa: E402,F401
 FORMAS = ("laco", "dirac")
 
 
@@ -149,7 +153,7 @@ def gera(pasta, forma="laco", bits=32, jatos=None, saida=None):
     rede = json.load(open(pasta / "rede_fixa.json"))
     camadas = rede["camadas"]
     if any("posicoes" in c for c in camadas):
-        raise SienaError("%s has conv1D layers: the sapho mode takes dense layers only" % pasta.name)
+        raise SienaError("%s has conv1D layers: the SAPHO program takes dense layers only" % pasta.name)
     precisa = bits_necessarios(camadas)
     if precisa > bits:
         raise SienaError("the sums of %s need %d bits and the processor word has %d" % (pasta.name, precisa, bits))
@@ -183,7 +187,7 @@ def gera(pasta, forma="laco", bits=32, jatos=None, saida=None):
              "NI": camadas[0]["entradas"], "NO": camadas[-1]["saidas"], "NB": bits,
              # folga larga: o laço, a forma mais lenta, gasta 16 ciclos por produto
              "LIMIT": (len(vetores) + len(extremos)) * (40 * produtos + 10000)}
-    tb = (MODELOS / "sapho_tb.v.template").read_text()
+    tb = (pathlib.Path(__file__).with_name("sapho_tb.v.template")).read_text()
     for k, v in troca.items():
         tb = tb.replace("@%s@" % k, str(v))
     (destino / "sapho_tb.v").write_text(tb)

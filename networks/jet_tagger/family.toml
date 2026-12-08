@@ -4,7 +4,7 @@
 # name = "jet_tagger_family"    # the output folder and AURORA project name (this is the default)
 
 [target]
-mode = "family"                 # dedicated | family | sapho | sapho_npu
+mode = "family"                 # dedicated | family | sapho_npu | stream
 macs = 1                        # NPU MACs, a power of 2
 networks = ["../jet_mlp_b"]     # other network folders the same NPU runs, e.g. ["../jet_mlp_b"]
 skip_zeros = false              # 1 MAC and no conv1D: skip the zero weights

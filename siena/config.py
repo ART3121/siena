@@ -9,7 +9,7 @@ as stream.toml, describes another target for the same network.
                                    # siena.toml (stream.toml: jet_tagger_stream)
 
     [target]
-    mode = "dedicated"             # dedicated | family | sapho | sapho_npu | stream
+    mode = "dedicated"             # dedicated | family | sapho_npu | stream
     ...                            # the keys of the mode, below
 
     [test]
@@ -51,10 +51,6 @@ MODES = {
         "macs": (int, 1, power_of_2, "a power of 2"),
         "networks": (list, [], lambda v: all(isinstance(x, str) for x in v), "a list of network folders"),
         "skip_zeros": (bool, False, None, "true or false"),
-    },
-    "sapho": {
-        "program": (str, "loop", lambda v: v in ("loop", "dirac"), '"loop" or "dirac"'),
-        "word_bits": (int, 32, lambda v: 2 <= v <= 32, "an integer from 2 to 32"),
     },
     "sapho_npu": {
         "macs": (int, 1, lambda v: v >= 1, "an integer, 1 or more (rounded down to a power of 2)"),
@@ -195,7 +191,7 @@ HEAD = [
     ("# name = \"{name}\"", "the output folder's name (this is the default)"),
     ("", None),
     ("[target]", None),
-    ("mode = \"{mode}\"", "dedicated | family | sapho | sapho_npu | stream"),
+    ("mode = \"{mode}\"", "dedicated | family | sapho_npu | stream"),
 ]
 KEYS = {
     "dedicated": [("multipliers = 1", "multipliers of the whole circuit (the knob)"),
@@ -204,8 +200,6 @@ KEYS = {
     "family": [("macs = 1", "NPU MACs, a power of 2"),
                ("networks = []", "other network folders the same NPU runs, e.g. [\"../jet_mlp_b\"]"),
                ("skip_zeros = false", "1 MAC and no conv1D: skip the zero weights")],
-    "sapho": [("program = \"loop\"", "loop | dirac (the C± Dirac notation, unrolled by YANC)"),
-              ("word_bits = 32", "the processor word, 2 to 32")],
     "sapho_npu": [("macs = 1", "MACs of the NPU on the link"),
                   ("program = \"loop\"", "loop | unrolled (one toma_sync / cade_sync line per word)"),
                   ("# word_bits = 13", "the processor word; default: the NPU activation width")],

@@ -23,7 +23,7 @@ import re
 import shutil
 
 from . import __version__
-from . import dedicated, npu_compiler, sapho, sapho_npu, simulate, stream, synthesis
+from . import dedicated, npu_compiler, sapho_npu, simulate, stream, synthesis
 from .config import FPGAS, NETWORK
 from .paths import SienaError, arquivos_do_projeto, le_marca, mostra, projeto_aurora
 
@@ -35,10 +35,6 @@ PASSED = {
     "net_tb": (r"(\d+) samples, latency of (\d+) cycles, one sample every (\d+) cycles",
                ["samples", "latency", "interval"]),
     "npu_tb": (r"(\d+) networks on the same hardware", ["networks"]),
-    "sapho_tb": (r"(\d+) samples, latency of (\d+) to (\d+) cycles, one sample every (\d+) to (\d+) cycles; "
-                 r"(\d+) corner vectors, latency of (\d+) to (\d+) cycles",
-                 ["samples", "latency_min", "latency", "interval_min", "interval", "corners",
-                  "corner_latency_min", "corner_latency"]),
     "stream_tb": (r"(\d+) samples, one every (\d+) cycles, latency of (\d+) cycles",
                   ["samples", "interval", "latency"]),
     "sapho_npu_tb": (r"(\d+) vectors and (\d+) corner, latency of (\d+) to (\d+) cycles \(delivery (\d+), "
@@ -107,11 +103,6 @@ def generate(cfg, aurora=False):
         made = {"macs": npu["NM"], "skip_zeros": t["skip_zeros"], "networks": [n.name for n in networks],
                 "envelope": {k: npu[k] for k in ("XB", "WB", "AB", "AMAX", "WMAX", "BMAX", "LMAX")},
                 "blocks": blocks(npu), "top": "npu", "testbench": "npu_tb.v"}
-    elif cfg.mode == "sapho":
-        g = sapho.gera(cfg.network, {"loop": "laco", "dirac": "dirac"}[t["program"]], t["word_bits"],
-                       cfg.samples, saida=cfg.output)
-        made = {"processor": g["nome"], "word_bits": t["word_bits"], "sums_need_bits": g["bits"],
-                "top": g["nome"], "testbench": "sapho_tb.v"}
     elif cfg.mode == "stream":
         k = t["clock_mhz"] // t["rate_mhz"]
         _, shapes, lat = stream.write(cfg.network, k, t["clock_mhz"], t["rate_mhz"], t["multiply"], cfg.samples,
@@ -181,13 +172,9 @@ def measure(folder):
     manifest = read_manifest(folder)
     made = manifest["generated"]
     if "processor" in made:
-        proc = made["processor"]
         source = simulate.build_processors(folder)[0]          # YANC compiles the processor
-        if made["testbench"] == "sapho_tb.v":
-            cells = synthesis.sintetiza(folder, [], proc, "sapho")
-        else:
-            files = [source] + [f for f in arquivos_do_projeto(folder) if f != source]
-            cells = synthesis.sintetiza(folder, files, made["top"], "conjunto")
+        files = [source] + [f for f in arquivos_do_projeto(folder) if f != source]
+        cells = synthesis.sintetiza(folder, files, made["top"], "conjunto")
     else:
         fpga = FPGAS[made.get("fpga", "cyclone_v")]
         cells = synthesis.sintetiza(folder, arquivos_do_projeto(folder), made["top"], fpga=fpga,

@@ -4,7 +4,7 @@
 # name = "jet_tagger_sapho_npu"  # the output folder and AURORA project name (this is the default)
 
 [target]
-mode = "sapho_npu"              # dedicated | family | sapho | sapho_npu
+mode = "sapho_npu"              # dedicated | family | sapho_npu | stream
 macs = 16                       # MACs of the NPU on the link
 program = "loop"                # loop | unrolled (one toma_sync / cade_sync line per word)
 # word_bits = 13                # the processor word; default: the NPU activation width

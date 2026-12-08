@@ -43,10 +43,10 @@ You need:
 
 - **The OSS CAD Suite** ([github.com/YosysHQ/oss-cad-suite-build](https://github.com/YosysHQ/oss-cad-suite-build/releases)):
   Icarus Verilog for `siena test`, Yosys for `siena measure`, and Verilator,
-  which makes the test of the SAPHO modes some ten times faster. Separate
+  which makes the test of the SAPHO and stream circuits some ten times faster. Separate
   installs of the three work as well.
 - **YANC** ([github.com/nipscernlab/yanc](https://github.com/nipscernlab/yanc)),
-  only for the `sapho` and `sapho_npu` modes: it compiles the C± program.
+  only for the `sapho_npu` mode: it compiles the C± program.
 - **uv** ([docs.astral.sh/uv](https://docs.astral.sh/uv/)). It installs the
   `siena` command and fetches a suitable Python if the machine has none.
 - **A clone of this repository**, for now: the preparation scripts (steps 1
@@ -114,8 +114,9 @@ report     build/jet_linear/report.md
   accepted to the output valid; "one every" is how often it takes a new input.
 - `measure`: the area that Yosys estimates for a Cyclone V.
 
-`networks/jet_tagger/` has one target file for each mode: `siena.toml`
-(dedicated), `family.toml`, `sapho.toml` and `sapho_npu.toml`. Try
+`networks/jet_tagger/` has a target file for three of the modes:
+`siena.toml` (dedicated), `family.toml` and `sapho_npu.toml`; the stream
+mode is in `networks/tile_cnn/stream.toml`. Try
 `siena run networks/jet_tagger/family.toml`.
 
 ## 3. Bring your own network
@@ -224,7 +225,7 @@ comment saying what each one takes. Edit the values; for example:
 
 ```toml
 [target]
-mode = "dedicated"              # dedicated | family | sapho | sapho_npu
+mode = "dedicated"              # dedicated | family | sapho_npu | stream
 multipliers = 16                # multipliers of the whole circuit (the knob)
 form = "auto"                   # auto (the lower latency) | layers | serial
 skip_zeros = false              # serial form with 1 multiplier: skip the zero weights
@@ -233,7 +234,7 @@ skip_zeros = false              # serial form with 1 multiplier: skip the zero w
 To keep more than one target for the same network, give each its own file:
 
 ```sh
-siena init networks/my_net --mode sapho --file sapho.toml
+siena init networks/my_net --mode stream --file stream.toml
 ```
 
 Every key is in the [reference](#reference-sienatoml) at the end. To choose
@@ -243,7 +244,7 @@ the mode and the number of multipliers, see [section 7](#7-which-mode-and-how-ma
 
 ```sh
 siena run networks/my_net                   # the three steps
-siena run networks/my_net/sapho.toml        # another target of the same network
+siena run networks/my_net/stream.toml       # another target of the same network
 ```
 
 Or one step at a time, for example to look at the Verilog before simulating:
@@ -258,15 +259,14 @@ The argument is a network folder (its `siena.toml` is used) or a `.toml`
 file. Without one, the current folder.
 
 **Where the output goes.** `build/NAME/` under the folder where you run the
-command, where NAME is the network folder's name (with `_sapho` and so on for
+command, where NAME is the network folder's name (with `_stream` and so on for
 the other files). Change it with `[output] dir` in the file, or with
 `--out DIR` on the command. `generate` writes over that folder each time; it
 refuses a folder that is not an earlier SIENA output.
 
 **How long it takes.** On the machine where this guide was written, `siena
-run` took 18 s for `jet_tagger/sapho.toml` (YANC compiles the processor and
-Verilator simulates it) and 37 s for `jet_tagger` with 133 multipliers, most
-of it in `measure`.
+run` took 37 s for `jet_tagger` with 133 multipliers, most of it in
+`measure`.
 
 ## 6. Read the results
 
@@ -286,7 +286,7 @@ and it still simulates and synthesizes.
 
 **The waveform.** `siena test --wave` (or `siena run --wave`) simulates with
 Icarus and writes the waveform next to the testbench, `net_tb.fst` or
-`npu_tb.fst`; open it with GTKWave or Surfer. The SAPHO testbenches do not
+`npu_tb.fst`; open it with GTKWave or Surfer. The SAPHO testbench does not
 write one yet.
 
 **In AURORA**, if you use it: `siena generate --aurora` also writes
@@ -307,7 +307,6 @@ same Verilog differently, and there is no maximum frequency here.
 |---|---|---|
 | `dedicated` | a circuit for this one network; changing the network means a new synthesis | the network is fixed and you care about latency or area |
 | `family` | an NPU sized for a set of networks, loaded through a port after synthesis | several networks must share the same hardware |
-| `sapho` | the network as a C± program on a SAPHO processor | as the baseline to compare against |
 | `sapho_npu` | a SAPHO processor with the network's NPU on its link | the network is a peripheral of a SAPHO system |
 | `stream` | a circuit that takes one sample every K cycles and never stops the input | trigger: one sample per bunch crossing, at 40 MHz |
 
@@ -390,7 +389,7 @@ measured yet.
 | `build/x exists and is not a SIENA output` | the output folder holds something else: choose another with `--out` |
 | `test FAIL` | the report lists the first differing outputs. If the network files did not change, this is a SIENA bug: send the output folder |
 | `iverilog not found` (or `yosys`, `verilator`) | install the OSS CAD Suite, then put its `bin/` on the PATH or set `SIENA_OSS_CAD`; `siena tools` shows what is found |
-| `YANC not found` | only the `sapho` modes need it: install YANC and set `SIENA_YANC` |
+| `YANC not found` | only the `sapho_npu` mode needs it: install YANC and set `SIENA_YANC` |
 | `... was generated by an older siena` | the folder is from before AURORA became optional: run `siena generate` again |
 | `aurora is not installed` | only `--aurora` needs AURORA: leave the option out |
 
@@ -424,7 +423,7 @@ measured yet.
 # name = "my_net"               # optional; the output folder's name
 
 [target]
-mode = "dedicated"              # dedicated | family | sapho | sapho_npu | stream
+mode = "dedicated"              # dedicated | family | sapho_npu | stream
 # ... the keys of the mode, below
 
 [test]
@@ -435,7 +434,7 @@ dir = "../../build/my_net"      # optional; relative to this file (default: buil
 ```
 
 The default `name` is the network folder's name, plus `_STEM` for a file
-other than `siena.toml` (`sapho.toml` gives `my_net_sapho`). Names take
+other than `siena.toml` (`stream.toml` gives `my_net_stream`). Names take
 letters, digits and `_`, up to 64 characters.
 
 | Mode | Key | Takes | Default | What it does |
@@ -446,8 +445,6 @@ letters, digits and `_`, up to 64 characters.
 | family | `macs` | a power of 2 | 1 | MACs of the NPU |
 | | `networks` | a list of folders | `[]` | the other networks the same NPU must run, relative to this file, e.g. `["../jet_mlp_b"]` |
 | | `skip_zeros` | `true`, `false` | `false` | with 1 MAC and no conv1D, skip the zero weights |
-| sapho | `program` | `"loop"`, `"dirac"` | `"loop"` | a loop per layer, or the C± Dirac notation that YANC unrolls (faster, larger program) |
-| | `word_bits` | 2 to 32 | 32 | the processor word; it must hold the largest sum of the network |
 | sapho_npu | `macs` | an integer, 1 or more | 1 | MACs of the NPU on the link, rounded down to a power of 2 |
 | | `program` | `"loop"`, `"unrolled"` | `"loop"` | loops, or one line per word (fewer cycles, larger program) |
 | | `word_bits` | up to 32 | the activation width | the processor word |
