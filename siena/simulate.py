@@ -16,9 +16,11 @@ Engines:
 
 icarus     iverilog and vvp; the default for the circuits without a
            processor, and the one that writes a waveform (wave=True)
-verilator  for the folders with a SAPHO processor, when Verilator is
-           installed: the C± program runs thousands of cycles per sample,
-           and Verilator is some ten times faster than Icarus there
+verilator  for the folders with a SAPHO processor or a stream circuit,
+           when Verilator is installed: the C± program runs thousands of
+           cycles per sample, and a stream circuit has thousands of
+           multipliers working every cycle; Verilator is many times faster
+           than Icarus on both
 """
 import pathlib
 import shutil
@@ -82,7 +84,9 @@ def build_processors(folder, force=False):
 
 def engine_for(folder, wave=False):
     """icarus or verilator, as the module text says"""
-    if projeto(folder)["processors"] and not wave and tools.find("verilator", required=False):
+    p = projeto(folder)
+    big = p["processors"] or p["testbench"] == "stream_tb.v"
+    if big and not wave and tools.find("verilator", required=False):
         return "verilator"
     return "icarus"
 

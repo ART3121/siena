@@ -35,12 +35,23 @@ FIM = ("techmap -map +/intel_alm/common/abc9_map.v; abc9 -exe {abc} -maxlut 6 -W
        "opt -fast; clean; hierarchy -check; tee -q -o {json} stat -json")
 
 CAMPOS = ["luts", "registers", "multipliers", "m10k", "mlab"]
+# what is counted for each FPGA family (the Yosys name), and how the report names it
+FIELDS = {
+    "cyclonev": CAMPOS,
+    "xcu": ["luts", "registers", "dsp", "bram18", "lutram"],
+}
+TITLES = {
+    "cyclonev": ("Yosys synth_intel_alm, Cyclone V", ["LUTs", "registers", "multipliers", "M10K", "MLAB"]),
+    "xcu": ("Yosys synth_xilinx, Kintex UltraScale",
+            ["LUTs", "registers", "DSP48E2", "BRAM (18 kb)", "LUTs as memory"]),
+}
 
 
-def sintetiza(onde, arquivos, topo, parametros=None):
+def sintetiza(onde, arquivos, topo, parametros=None, fpga="cyclonev", dsp=True):
     """the cell count by type, or the error as text. `arquivos` are relative to the folder `onde`.
     parametros "sapho": the processor `topo` alone, in its folder onde/topo/topo; "conjunto": a
-    processor that comes in `arquivos`, with what is connected to it"""
+    processor that comes in `arquivos`, with what is connected to it. fpga: "cyclonev" or "xcu"
+    (Kintex UltraScale); dsp=False makes the products in logic"""
     onde = pathlib.Path(onde)
     try:
         yosys, abc = tools.find("yosys"), tools.find("yosys-abc")
@@ -64,8 +75,16 @@ def sintetiza(onde, arquivos, topo, parametros=None):
             ler = "read_verilog -defer"
         # forward slashes, which the Yosys script takes on any system
         roteiro = "%s %s; " % (ler, " ".join(pathlib.Path(a).as_posix() for a in arquivos))
-        roteiro += "synth_intel_alm -family cyclonev -top %s -noiopad -noclkbuf -run :map_luts; " % topo
-        roteiro += FIM.format(abc=abc.as_posix(), json=saida.as_posix())
+        if fpga == "xcu":
+            # abc9 takes the path of ABC from the scratchpad
+            roteiro = "scratchpad -set abc9.exe %s; %s" % (abc.as_posix(), roteiro)
+            roteiro += "synth_xilinx -family xcu -top %s -noiopad -noclkbuf -flatten -abc9%s; " % (
+                topo, "" if dsp else " -nodsp")
+            roteiro += "tee -q -o %s stat -json" % saida.as_posix()
+        else:
+            roteiro += "synth_intel_alm -family cyclonev -top %s -noiopad -noclkbuf%s -run :map_luts; " % (
+                topo, "" if dsp else " -nodsp")
+            roteiro += FIM.format(abc=abc.as_posix(), json=saida.as_posix())
         try:
             r = subprocess.run([str(yosys), "-q", "-p", roteiro], cwd=onde, capture_output=True,
                                encoding="utf-8", errors="replace", env=tools.environment(yosys), timeout=LIMITE)
@@ -73,6 +92,8 @@ def sintetiza(onde, arquivos, topo, parametros=None):
             return "took more than %d s" % LIMITE
         except OSError as e:
             return "could not run Yosys (%s)" % e
+        if r.returncode == -9:
+            return "Yosys was killed (signal 9), most likely for lack of memory: the circuit is too large for this machine"
         if r.returncode or not saida.exists():
             linhas = (r.stdout + r.stderr).strip().splitlines()
             return linhas[-1][:200] if linhas else "Yosys stopped with code %d and no message" % r.returncode
@@ -80,9 +101,13 @@ def sintetiza(onde, arquivos, topo, parametros=None):
         return d["design"]["num_cells_by_type"]
 
 
-def resume(celulas):
-    """LUTs, registers, multipliers, M10K and MLAB from a cell count, or the error"""
+def resume(celulas, fpga="cyclonev"):
+    """the counts of FIELDS[fpga] from a cell count, or the error: for Cyclone V LUTs, registers,
+    multipliers, M10K and MLAB"""
     if isinstance(celulas, str):
         return ["error: " + celulas] + [""] * 4
-    soma = lambda prefixo: sum(n for t, n in celulas.items() if t.startswith(prefixo))  # noqa: E731
+    soma = lambda *prefixos: sum(n for t, n in celulas.items() if t.startswith(prefixos))  # noqa: E731
+    if fpga == "xcu":
+        return [soma("LUT"), soma("FD"), soma("DSP48E2"), soma("RAMB18") + 2 * soma("RAMB36"),
+                soma("RAM16", "RAM32", "RAM64", "RAM128", "RAM256", "SRL")]
     return [soma("MISTRAL_ALUT"), soma("MISTRAL_FF"), soma("MISTRAL_MUL"), soma("MISTRAL_M10K"), soma("MISTRAL_MLAB")]

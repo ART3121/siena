@@ -1,0 +1,114 @@
+`timescale 1ns / 1ps
+// ======================================================================== //
+// Module Name: stream_tb
+// Author:      Arthur Araújo Martins
+// Date:        2026-12-07
+//
+// Description: Written by siena/stream.py from
+//              templates/stream_tb.v.template: do not edit.
+//              Checks the stream circuit of network @NAME@ against the
+//              reference model, at the rate it was made for: one sample
+//              every K = @K@ cycles, without a pause, as the detector gives
+//              them. Each output is compared bit for bit with the model's
+//              for the same moment of the stream, and the test also fails
+//              if an output is missing, if two outputs are not exactly K
+//              cycles apart, or if the latency is not the predicted one.
+//              To skip dumping the waveform: vvp ... +nowave
+// ======================================================================== //
+
+module stream_tb;
+
+    localparam NS = @NS@, NX = @NX@, XB = @XB@, NO = @NO@, YB = @YB@, K = @K@, LAT = @LAT@;
+    localparam LIMIT = NS * K + LAT + 100;
+
+    reg              clk      = 0;
+    reg              rst      = 1;
+    reg  [NX*XB-1:0] x        = 0;
+    reg              in_valid = 0;
+    wire [NO*YB-1:0] y;
+    wire             out_valid;
+
+// Instances
+    net_@NAME@ dut (
+        .clk(clk),
+        .rst(rst),
+        .x(x),
+        .in_valid(in_valid),
+        .y(y),
+        .out_valid(out_valid)
+    );
+
+// Vectors
+    reg [NX*XB-1:0] vx [0:NS-1];
+    reg [NO*YB-1:0] vy [0:NS-1];
+
+    integer cycle = 0, sent = 0, got = 0, errors = 0, late = 0;
+    integer t_first_in = -1, latency = -1, t_last_out = -1;
+    integer j;
+
+    always #5 clk = ~clk;
+
+    initial begin
+        if (!$test$plusargs("nowave")) begin
+            $dumpfile("stream_tb.fst");
+            $dumpvars(0, stream_tb);
+        end
+        $readmemh("stream_x.hex", vx);
+        $readmemh("stream_y.hex", vy);
+        repeat (3) @(posedge clk);
+        rst <= 0;
+    end
+
+    // one sample every K cycles, from the first cycle after reset
+    always @(posedge clk) begin
+        if (!rst) begin
+            cycle <= cycle + 1;
+            if (cycle % K == 0 && sent < NS) begin
+                in_valid <= 1;
+                x        <= vx[sent];
+                sent     <= sent + 1;
+            end else begin
+                in_valid <= 0;
+                x        <= {NX*XB{1'bx}};      // the circuit must have stored the sample
+            end
+            if (in_valid && t_first_in < 0) t_first_in <= cycle;
+        end
+    end
+
+    // the outputs, in order
+    always @(posedge clk) begin
+        if (!rst && out_valid) begin
+            if (got == 0) latency = cycle - t_first_in;
+            else if (cycle - t_last_out != K) begin
+                late = late + 1;
+                if (late <= 5) $display("ERROR: output %0d came %0d cycles after the one before, not %0d",
+                                        got, cycle - t_last_out, K);
+            end
+            t_last_out = cycle;
+            for (j = 0; j < NO; j = j + 1)
+                if (y[j*YB +: YB] !== vy[got][j*YB +: YB]) begin
+                    errors = errors + 1;
+                    if (errors <= 10)
+                        $display("ERROR in sample %0d, output %0d: %h, expected %h",
+                                 got, j, y[j*YB +: YB], vy[got][j*YB +: YB]);
+                end
+            got = got + 1;
+            if (got == NS) begin
+                if (errors == 0 && late == 0 && latency == LAT) begin
+                    $display("stream_tb: PASSED, %0d samples, one every %0d cycles, latency of %0d cycles",
+                             NS, K, latency);
+                    $finish;
+                end else begin
+                    if (latency != LAT) $display("ERROR: latency of %0d cycles, predicted %0d", latency, LAT);
+                    $display("stream_tb: FAILED, %0d errors, %0d outputs off the rate", errors, late);
+                    $fatal(1);
+                end
+            end
+        end
+        if (cycle > LIMIT) begin
+            $display("stream_tb: FAILED, %0d of %0d outputs after %0d cycles", got, NS, cycle);
+            $fatal(1);
+        end
+    end
+
+endmodule

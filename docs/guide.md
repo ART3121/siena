@@ -309,6 +309,7 @@ same Verilog differently, and there is no maximum frequency here.
 | `family` | an NPU sized for a set of networks, loaded through a port after synthesis | several networks must share the same hardware |
 | `sapho` | the network as a C± program on a SAPHO processor | as the baseline to compare against |
 | `sapho_npu` | a SAPHO processor with the network's NPU on its link | the network is a peripheral of a SAPHO system |
+| `stream` | a circuit that takes one sample every K cycles and never stops the input | trigger: one sample per bunch crossing, at 40 MHz |
 
 **The multiplier knob** (`multipliers` in dedicated, `macs` in the others)
 trades area for time. More multipliers, fewer cycles and more LUTs:
@@ -326,6 +327,54 @@ and the layers work on different inputs at the same time; `serial` runs the
 layers one after the other on the same NPU, with the network fixed in memory.
 `auto` picks the one with the lower predicted latency. A network with conv1D
 layers only has `serial`.
+
+### The stream mode, for trigger
+
+The detector gives one sample per bunch crossing, 40 MHz at the LHC, and
+cannot wait. In `stream` mode the knob is the clock: with `clock_mhz` a
+multiple K of `rate_mhz`, the circuit has K cycles per sample, and the
+planner gives each layer the fewest multipliers that do its work in K
+cycles. Every layer works on a different sample at once, so one sample goes
+in and one result comes out every K cycles, with a fixed latency.
+
+```toml
+[target]
+mode = "stream"
+clock_mhz = 200          # K = 200 / 40 = 5 cycles per sample
+rate_mhz = 40
+multiply = "dsp"         # or "lut": the products in logic
+fpga = "kintex_ultrascale"
+```
+
+| tile_cnn, stream | K | multipliers |
+|---|---|---|
+| `clock_mhz = 40` | 1 | 21120 |
+| `clock_mhz = 200` | 5 | 4311 |
+| `clock_mhz = 320` | 8 | 2640 |
+| `clock_mhz = 560` | 14 | 1523 |
+
+(The planner's count, including the products that fall on the padding.)
+
+**The input.** When the first layer is a conv1D, the circuit takes one time
+step per sample (one ADC value for a calorimeter channel), keeps the last
+ones in a window as long as the first layer reads (7 for `tile_cnn`), and
+gives one result per sample, for the window that ends there. When the first
+layer is dense, the whole input vector comes in each sample. There is no
+`ready`: `in_valid` may come every K cycles or more, never fewer.
+
+**The test** feeds one sample every K cycles without a pause, and fails if an
+output differs from the reference model, if two outputs are not exactly K
+cycles apart, or if the latency is not the predicted one. For a conv1D
+network the stream is the test windows one after the other, so the windows
+in between mix two of them; each one is checked against the model all the
+same.
+
+**The clock is not checked.** `siena measure` gives the area for the chosen
+FPGA; whether the circuit closes timing at `clock_mhz` takes placement and
+routing (Vivado, for Kintex UltraScale), which SIENA does not run. The
+latency in nanoseconds in the report assumes it does. The multipliers and
+the adder trees are pipelined for a fast clock, but no clock has been
+measured yet.
 
 ## 8. When something goes wrong
 
@@ -350,10 +399,22 @@ layers only has `serial`.
 - **`siena prepare`.** Export and quantization are the scripts of section 3,
   each quantizer made for one kind of data. The plan is one command that
   takes the model, a data file and the fraction bits from `siena.toml`.
-- **The stream mode**, one event per clock for trigger at 40 MHz:
-  `mode = "stream"` answers that it is not written yet.
+- **Vivado, for the stream mode.** Not run yet. To check there: whether the
+  circuit closes timing at `clock_mhz` (and so whether the latency in ns
+  holds), the area against the Yosys estimate, whether `multiply = "lut"`
+  turns the constant weights (one cycle per sample) into fewer LUTs than
+  Yosys does (about 60 per product in `jet_linear`), and whether Vivado
+  honors the `use_dsp = "no"` attribute on the instances. It needs the part
+  number of the Phase II FPGA; Kintex UltraScale is taken from a note, not
+  confirmed.
+- **The area of large stream circuits.** `tile_cnn` at 200 MHz (4311
+  multipliers) passed the test, but Yosys ran out of memory on a machine with
+  7 GB after 26 minutes, so it has no area yet. Synthesize it on a larger
+  machine, or in Vivado.
 - **Quartus.** `siena measure` uses Yosys only. Quartus area and maximum
-  frequency come from `experiments/quartus.py`, a research script.
+  frequency come from `experiments/quartus.py`, a research script, not run
+  on this machine since the reorganization. The `multstyle = "logic"`
+  attribute of the stream mode has not been checked in Quartus either.
 - **A board.** Everything is checked in simulation; nothing has run on an
   FPGA yet.
 
@@ -363,7 +424,7 @@ layers only has `serial`.
 # name = "my_net"               # optional; the output folder's name
 
 [target]
-mode = "dedicated"              # dedicated | family | sapho | sapho_npu
+mode = "dedicated"              # dedicated | family | sapho | sapho_npu | stream
 # ... the keys of the mode, below
 
 [test]
@@ -390,3 +451,7 @@ letters, digits and `_`, up to 64 characters.
 | sapho_npu | `macs` | an integer, 1 or more | 1 | MACs of the NPU on the link, rounded down to a power of 2 |
 | | `program` | `"loop"`, `"unrolled"` | `"loop"` | loops, or one line per word (fewer cycles, larger program) |
 | | `word_bits` | up to 32 | the activation width | the processor word |
+| stream | `clock_mhz` | an integer | 40 | the FPGA clock, a multiple of `rate_mhz` |
+| | `rate_mhz` | an integer | 40 | samples per microsecond; K = `clock_mhz` / `rate_mhz` cycles per sample |
+| | `multiply` | `"dsp"`, `"lut"` | `"dsp"` | the products in DSP blocks, or in logic |
+| | `fpga` | `"kintex_ultrascale"`, `"cyclone_v"` | `"kintex_ultrascale"` | the family `siena measure` synthesizes for |

@@ -23,8 +23,8 @@ import re
 import shutil
 
 from . import __version__
-from . import dedicated, npu_compiler, sapho, sapho_npu, simulate, synthesis
-from .config import NETWORK
+from . import dedicated, npu_compiler, sapho, sapho_npu, simulate, stream, synthesis
+from .config import FPGAS, NETWORK
 from .paths import SienaError, arquivos_do_projeto, le_marca, mostra, projeto_aurora
 
 MANIFEST = "siena.json"
@@ -39,6 +39,8 @@ PASSED = {
                  r"(\d+) corner vectors, latency of (\d+) to (\d+) cycles",
                  ["samples", "latency_min", "latency", "interval_min", "interval", "corners",
                   "corner_latency_min", "corner_latency"]),
+    "stream_tb": (r"(\d+) samples, one every (\d+) cycles, latency of (\d+) cycles",
+                  ["samples", "interval", "latency"]),
     "sapho_npu_tb": (r"(\d+) vectors and (\d+) corner, latency of (\d+) to (\d+) cycles \(delivery (\d+), "
                      r"network (\d+), return (\d+)\), one vector every (\d+) to (\d+) cycles",
                      ["samples", "corners", "latency_min", "latency", "delivery", "network", "return",
@@ -110,6 +112,14 @@ def generate(cfg, aurora=False):
                        cfg.samples, saida=cfg.output)
         made = {"processor": g["nome"], "word_bits": t["word_bits"], "sums_need_bits": g["bits"],
                 "top": g["nome"], "testbench": "sapho_tb.v"}
+    elif cfg.mode == "stream":
+        k = t["clock_mhz"] // t["rate_mhz"]
+        _, shapes, lat = stream.write(cfg.network, k, t["clock_mhz"], t["rate_mhz"], t["multiply"], cfg.samples,
+                                      out=cfg.output)
+        made = {"interval": k, "multipliers": sum(nm * np_ for nm, np_ in shapes),
+                "plan": stream.describe(shapes), "multiply": t["multiply"], "fpga": t["fpga"],
+                "predicted_latency": lat, "latency_ns": round(lat * 1000 / t["clock_mhz"], 1),
+                "top": "net_" + cfg.network.name, "testbench": "stream_tb.v"}
     else:
         g = sapho_npu.gera(cfg.network, t["macs"], t["word_bits"], cfg.samples, t["program"] == "unrolled",
                            saida=cfg.output)
@@ -179,13 +189,16 @@ def measure(folder):
             files = [source] + [f for f in arquivos_do_projeto(folder) if f != source]
             cells = synthesis.sintetiza(folder, files, made["top"], "conjunto")
     else:
-        cells = synthesis.sintetiza(folder, arquivos_do_projeto(folder), made["top"])
-    counts = synthesis.resume(cells)
-    result = {"at": now(), "tool": "Yosys synth_intel_alm, Cyclone V"}
+        fpga = FPGAS[made.get("fpga", "cyclone_v")]
+        cells = synthesis.sintetiza(folder, arquivos_do_projeto(folder), made["top"], fpga=fpga,
+                                    dsp=made.get("multiply", "dsp") == "dsp")
+    fpga = FPGAS[made.get("fpga", "cyclone_v")]
+    counts = synthesis.resume(cells, fpga)
+    result = {"at": now(), "tool": synthesis.TITLES[fpga][0], "fpga": fpga}
     if isinstance(cells, str):
         result["error"] = cells
     else:
-        result.update(zip(synthesis.CAMPOS, counts))
+        result.update(zip(synthesis.FIELDS[fpga], counts))
     manifest["measure"] = result
     write_manifest(folder, manifest)
     return manifest
@@ -239,7 +252,12 @@ def write_report(folder, m):
     elif "error" in s:
         lines.append("Error: %s" % s["error"])
     else:
+        fpga = s.get("fpga", "cyclonev")
+        titles = synthesis.TITLES[fpga][1]
         lines += ["%s (%s). A synthesis estimate, without placement or routing." % (s["tool"], s["at"]), "",
-                  "| LUTs | registers | multipliers | M10K | MLAB |", "|---|---|---|---|---|",
-                  "| %d | %d | %d | %d | %d |" % tuple(s[k] for k in synthesis.CAMPOS)]
+                  "| %s |" % " | ".join(titles), "|%s" % ("---|" * len(titles)),
+                  "| %s |" % " | ".join(str(s[k]) for k in synthesis.FIELDS[fpga])]
+        if "latency_ns" in g:
+            lines += ["", "The latency in nanoseconds assumes the clock of the configuration "
+                      "(%s MHz); Yosys does not tell whether the circuit reaches it." % m["config"]["target"]["clock_mhz"]]
     (pathlib.Path(folder) / REPORT).write_text("\n".join(lines) + "\n", encoding="utf-8")

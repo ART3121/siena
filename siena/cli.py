@@ -16,7 +16,7 @@ import argparse
 import pathlib
 import sys
 
-from . import __version__, config, flow, tools
+from . import __version__, config, flow, synthesis, tools
 from .paths import SienaError, mostra
 
 
@@ -36,6 +36,10 @@ def show_generated(m):
         "sapho": lambda: "SAPHO processor %s, %d-bit word" % (g["processor"], g["word_bits"]),
         "sapho_npu": lambda: "SAPHO processor %s with a %d-MAC NPU on link 0, %d-bit word" % (
             g["processor"], g["macs"], g["word_bits"]),
+        "stream": lambda: "one sample every %d cycles at %d MHz, %s (%s), products in %s; predicted latency "
+                          "%d cycles (%s ns)" % (g["interval"], c["target"]["clock_mhz"], count(g["multipliers"], "multiplier"),
+                                                 g["plan"], "DSP" if g["multiply"] == "dsp" else "logic",
+                                                 g["predicted_latency"], g["latency_ns"]),
     }[c["mode"]]()
     print("generated  %s: %s" % (c["name"], detail))
 
@@ -60,9 +64,11 @@ def show_measure(m):
     if "error" in s:
         print("measure    error: %s" % s["error"])
     else:
-        print("measure    %s, %s, %s, %d M10K, %d MLAB (Yosys, Cyclone V)" % (
-            count(s["luts"], "LUT"), count(s["registers"], "register"), count(s["multipliers"], "multiplier"),
-            s["m10k"], s["mlab"]))
+        fpga = s.get("fpga", "cyclonev")
+        tool, titles = synthesis.TITLES[fpga]
+        words = ["%s %s" % (s[k], t[:-1] if s[k] == 1 and t in ("LUTs", "registers", "multipliers") else t)
+                 for k, t in zip(synthesis.FIELDS[fpga], titles)]
+        print("measure    %s (Yosys, %s)" % (", ".join(words), tool.split(", ")[1]))
 
 
 def cmd_init(a):

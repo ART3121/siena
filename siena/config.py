@@ -9,7 +9,7 @@ as stream.toml, describes another target for the same network.
                                    # siena.toml (stream.toml: jet_tagger_stream)
 
     [target]
-    mode = "dedicated"             # dedicated | family | sapho | sapho_npu
+    mode = "dedicated"             # dedicated | family | sapho | sapho_npu | stream
     ...                            # the keys of the mode, below
 
     [test]
@@ -37,6 +37,9 @@ def power_of_2(v):
     return v >= 1 and v & (v - 1) == 0
 
 
+# the FPGA families siena measure knows, and the name Yosys gives them
+FPGAS = {"cyclone_v": "cyclonev", "kintex_ultrascale": "xcu"}
+
 # for each mode: key -> (type, default, check, the valid values in words)
 MODES = {
     "dedicated": {
@@ -58,8 +61,14 @@ MODES = {
         "program": (str, "loop", lambda v: v in ("loop", "unrolled"), '"loop" or "unrolled"'),
         "word_bits": (int, None, lambda v: 2 <= v <= 32, "an integer up to 32 (default: the activation width)"),
     },
+    "stream": {
+        "clock_mhz": (int, 40, lambda v: v >= 1, "an integer, the FPGA clock in MHz"),
+        "rate_mhz": (int, 40, lambda v: v >= 1, "an integer, the sample rate in MHz (40 at the LHC)"),
+        "multiply": (str, "dsp", lambda v: v in ("dsp", "lut"), '"dsp" or "lut"'),
+        "fpga": (str, "kintex_ultrascale", lambda v: v in FPGAS, " or ".join('"%s"' % f for f in FPGAS)),
+    },
 }
-PLANNED = {"stream": "the stream mode (one event per clock, for trigger) is planned and not written yet"}
+PLANNED = {}
 NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,63}$")
 
 
@@ -149,6 +158,9 @@ def load(path=None, output=None):
         values[key] = v
     if mode == "dedicated" and values["skip_zeros"] and values["form"] == "layers":
         raise SienaError('target.skip_zeros = true needs form = "serial" (or "auto")')
+    if mode == "stream" and values["clock_mhz"] % values["rate_mhz"]:
+        raise SienaError("target.clock_mhz = %d is not a multiple of target.rate_mhz = %d: the circuit takes "
+                         "one sample every clock_mhz / rate_mhz cycles" % (values["clock_mhz"], values["rate_mhz"]))
     if mode == "family":
         others = []
         for n in values["networks"]:
@@ -183,7 +195,7 @@ HEAD = [
     ("# name = \"{name}\"", "the output folder's name (this is the default)"),
     ("", None),
     ("[target]", None),
-    ("mode = \"{mode}\"", "dedicated | family | sapho | sapho_npu"),
+    ("mode = \"{mode}\"", "dedicated | family | sapho | sapho_npu | stream"),
 ]
 KEYS = {
     "dedicated": [("multipliers = 1", "multipliers of the whole circuit (the knob)"),
@@ -197,6 +209,10 @@ KEYS = {
     "sapho_npu": [("macs = 1", "MACs of the NPU on the link"),
                   ("program = \"loop\"", "loop | unrolled (one toma_sync / cade_sync line per word)"),
                   ("# word_bits = 13", "the processor word; default: the NPU activation width")],
+    "stream": [("clock_mhz = 40", "the FPGA clock; a multiple of rate_mhz"),
+               ("rate_mhz = 40", "one sample per bunch crossing; clock / rate cycles per sample"),
+               ("multiply = \"dsp\"", "dsp (DSP blocks) | lut (logic)"),
+               ("fpga = \"kintex_ultrascale\"", "kintex_ultrascale | cyclone_v (for siena measure)")],
 }
 TAIL = [
     ("", None),

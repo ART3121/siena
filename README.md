@@ -6,7 +6,7 @@
 </h1>
 
 SIENA turns a trained network into vendor-neutral Verilog for an FPGA,
-checked bit for bit against a fixed-point model in Python. It has four
+checked bit for bit against a fixed-point model in Python. It has five
 modes:
 
 - **dedicated**: a circuit written for one network, layered (one `dense`
@@ -18,6 +18,9 @@ modes:
 - **sapho**: the network as a C± program on a SAPHO processor, the baseline.
 - **sapho_npu**: the network's NPU as a peripheral of a SAPHO processor,
   over the `toma`/`cade` link, with no change to YANC or to the processor.
+- **stream**: for trigger, one sample every K cycles of a clock K times the
+  sample rate (40 MHz at the LHC), with no stop on the input and a fixed
+  latency; measured for Kintex UltraScale.
 
 Everything here has been checked in simulation; area comes from Yosys and,
 for a few circuits, from Quartus. Nothing has run on a board yet. The full
@@ -63,9 +66,9 @@ SIENA's own hardware and what SIENA generates never share a folder.
 | Path | What it holds |
 |---|---|
 | `hardware/` | **SIENA's own hardware**, written by hand, with an AURORA project (`siena.spf`) to simulate the modules |
-| `hardware/modules/core/` | units: `mac`, `mac_par`, `requant`, `lane_dec`, the pieces of the dense layer (`dense_*`, `x_rot_reg`), of the NPU (`npu_*`) and of the link (`link_*`) |
+| `hardware/modules/core/` | units: `mac`, `mac_par`, `requant`, `lane_dec`, the pieces of the dense layer (`dense_*`, `x_rot_reg`), of the NPU (`npu_*`), of the link (`link_*`) and of the stream layer (`stream_*`, `mac_tree`, `delay`) |
 | `hardware/modules/mem/` | `rom`, `ram`, and the NPU activation memory |
-| `hardware/modules/sys/` | blocks that only connect units: `dense` (one layer) and `link_sapho` (the SAPHO link to a network) |
+| `hardware/modules/sys/` | blocks that only connect units: `dense` (one layer), `stream_layer` (one layer of the stream mode) and `link_sapho` (the SAPHO link to a network) |
 | `hardware/tb/` | testbenches of the modules; `vectors/` is written by `tools/gera_vetores.py` |
 | `build/` | **what SIENA generates** (not in git): one folder per circuit, with its `siena.json` (sources, top module, testbench) and a copy, in `modules/`, of the modules of `hardware/modules/` it uses. A folder can be sent alone: it simulates and synthesizes without the repository |
 | `siena/` | **the `siena` package and command**: reference model, NPU compiler and NPU writer, circuit generators, simulation, synthesis, tool discovery, the configuration and the command line; `templates/` holds the testbenches it fills |
