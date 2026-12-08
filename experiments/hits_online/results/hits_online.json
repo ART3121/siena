@@ -1,0 +1,437 @@
+{
+ "occ0.05_m16": {
+  "parametros": {
+   "macs": 16,
+   "ocupacao": 33,
+   "orbitas": 150,
+   "pedestal": 30,
+   "limiar": 20,
+   "fila": 8,
+   "forma": "fenics",
+   "nome": "occ0.05_m16",
+   "saida": "build/hits_online_occ33_m16",
+   "icarus": true
+  },
+  "hits_commit": "3802881",
+  "npu_prevista": 1377,
+  "resultado": {
+   "atraso_janela": 1,
+   "acertos_isolados": 100,
+   "pico_cruzamentos": 10,
+   "altura_pico": 0.9798259820847578,
+   "forma_hits": [
+    0.0037,
+    -0.0125,
+    0.3865,
+    1.0,
+    0.4875,
+    0.0774,
+    -0.0109
+   ],
+   "forma_pulso_sem_ruido_max": 0.9987,
+   "saidas": 98,
+   "erros_bit_a_bit": 0,
+   "ciclos_por_janela_min": 1432,
+   "cruzamentos": 534600,
+   "acertos": 173,
+   "acertos_com_energia": 173,
+   "janelas_oferecidas": 98,
+   "janelas_aceitas": 98,
+   "janelas_perdidas": 0,
+   "processadas": {
+    "janelas": 98,
+    "sem_acerto_no_centro": 1,
+    "cnn": {
+     "n": 97,
+     "media": -2.0742590206185567,
+     "dp": 8.892960397899602,
+     "rms": 9.131664422394644
+    },
+    "amostra_central": {
+     "n": 97,
+     "media": 1.2916297176710907,
+     "dp": 4.080707139515396,
+     "rms": 4.280242760178799
+    },
+    "ajuste_forma_hits": {
+     "n": 97,
+     "media": 0.7943208895573878,
+     "dp": 3.657950183110323,
+     "rms": 3.743199863446258
+    }
+   },
+   "todas_oferecidas": {
+    "janelas": 98,
+    "sem_acerto_no_centro": 1,
+    "cnn": {
+     "n": 97,
+     "media": -2.0742590206185567,
+     "dp": 8.892960397899602,
+     "rms": 9.131664422394644
+    },
+    "amostra_central": {
+     "n": 97,
+     "media": 1.2916297176710907,
+     "dp": 4.080707139515396,
+     "rms": 4.280242760178799
+    },
+    "ajuste_forma_hits": {
+     "n": 97,
+     "media": 0.7943208895573878,
+     "dp": 3.657950183110323,
+     "rms": 3.743199863446258
+    }
+   },
+   "acertos_achados_pelo_gatilho": 97,
+   "acertos_acima_do_limiar": 95
+  }
+ },
+ "occ1_m16": {
+  "parametros": {
+   "macs": 16,
+   "ocupacao": 655,
+   "orbitas": 30,
+   "pedestal": 30,
+   "limiar": 20,
+   "fila": 8,
+   "forma": "fenics",
+   "nome": "occ1_m16",
+   "saida": "build/hits_online_occ655_m16",
+   "icarus": true
+  },
+  "hits_commit": "3802881",
+  "npu_prevista": 1377,
+  "resultado": {
+   "atraso_janela": 1,
+   "acertos_isolados": 347,
+   "pico_cruzamentos": 10,
+   "altura_pico": 0.9888512714248895,
+   "forma_hits": [
+    -0.0117,
+    -0.0086,
+    0.3808,
+    1.0,
+    0.477,
+    0.0486,
+    -0.0359
+   ],
+   "forma_pulso_sem_ruido_max": 0.9877,
+   "saidas": 74,
+   "erros_bit_a_bit": 0,
+   "ciclos_por_janela_min": 1432,
+   "cruzamentos": 106920,
+   "acertos": 705,
+   "acertos_com_energia": 703,
+   "janelas_oferecidas": 408,
+   "janelas_aceitas": 83,
+   "janelas_perdidas": 325,
+   "processadas": {
+    "janelas": 74,
+    "sem_acerto_no_centro": 1,
+    "cnn": {
+     "n": 73,
+     "media": -1.8251284246575343,
+     "dp": 7.237739774518883,
+     "rms": 7.464313150595006
+    },
+    "amostra_central": {
+     "n": 73,
+     "media": -0.03691694727908376,
+     "dp": 3.940279345430166,
+     "rms": 3.9404522812768565
+    },
+    "ajuste_forma_hits": {
+     "n": 73,
+     "media": 0.20549829912686834,
+     "dp": 3.576084469287315,
+     "rms": 3.581984042736926
+    }
+   },
+   "todas_oferecidas": {
+    "janelas": 408,
+    "sem_acerto_no_centro": 1,
+    "cnn": {
+     "n": 407,
+     "media": -2.4117782555282554,
+     "dp": 7.703266571146268,
+     "rms": 8.071987996768733
+    },
+    "amostra_central": {
+     "n": 407,
+     "media": 0.8033489198684859,
+     "dp": 4.260374831363675,
+     "rms": 4.3354542081275556
+    },
+    "ajuste_forma_hits": {
+     "n": 407,
+     "media": 0.6999846537316899,
+     "dp": 4.262617782727791,
+     "rms": 4.319709350996553
+    }
+   },
+   "acertos_achados_pelo_gatilho": 407,
+   "acertos_acima_do_limiar": 396
+  }
+ },
+ "occ10_m16": {
+  "parametros": {
+   "macs": 16,
+   "ocupacao": 6554,
+   "orbitas": 10,
+   "pedestal": 30,
+   "limiar": 20,
+   "fila": 8,
+   "forma": "fenics",
+   "nome": "occ10_m16",
+   "saida": "build/hits_online_occ6554_m16",
+   "icarus": true
+  },
+  "hits_commit": "3802881",
+  "npu_prevista": 1377,
+  "resultado": {
+   "atraso_janela": 1,
+   "acertos_isolados": 204,
+   "pico_cruzamentos": 10,
+   "altura_pico": 0.8822894557081326,
+   "forma_hits": [
+    -0.1479,
+    -0.1625,
+    0.3038,
+    1.0,
+    0.3834,
+    -0.0657,
+    -0.1607
+   ],
+   "forma_pulso_sem_ruido_max": 0.873,
+   "saidas": 24,
+   "erros_bit_a_bit": 0,
+   "ciclos_por_janela_min": 1432,
+   "cruzamentos": 35640,
+   "acertos": 2395,
+   "acertos_com_energia": 2391,
+   "janelas_oferecidas": 1112,
+   "janelas_aceitas": 33,
+   "janelas_perdidas": 1079,
+   "processadas": {
+    "janelas": 24,
+    "sem_acerto_no_centro": 1,
+    "cnn": {
+     "n": 23,
+     "media": -6.478260869565218,
+     "dp": 7.2163376755977415,
+     "rms": 9.697597297392344
+    },
+    "amostra_central": {
+     "n": 23,
+     "media": 4.403754819159076,
+     "dp": 6.934299374811797,
+     "rms": 8.214472857510826
+    },
+    "ajuste_forma_hits": {
+     "n": 23,
+     "media": 3.3613664496757942,
+     "dp": 6.993233979390756,
+     "rms": 7.7591304860474875
+    }
+   },
+   "todas_oferecidas": {
+    "janelas": 1112,
+    "sem_acerto_no_centro": 2,
+    "cnn": {
+     "n": 1110,
+     "media": -7.497156531531531,
+     "dp": 10.35233656314232,
+     "rms": 12.78194931827142
+    },
+    "amostra_central": {
+     "n": 1110,
+     "media": 4.555247907700305,
+     "dp": 8.558734388200492,
+     "rms": 9.69547408992328
+    },
+    "ajuste_forma_hits": {
+     "n": 1110,
+     "media": 3.123889428741411,
+     "dp": 9.77008800331737,
+     "rms": 10.25735369164817
+    }
+   },
+   "acertos_achados_pelo_gatilho": 1110,
+   "acertos_acima_do_limiar": 1247
+  }
+ },
+ "occ0.05_m1": {
+  "parametros": {
+   "macs": 1,
+   "ocupacao": 33,
+   "orbitas": 40,
+   "pedestal": 30,
+   "limiar": 20,
+   "fila": 8,
+   "forma": "fenics",
+   "nome": "occ0.05_m1",
+   "saida": "build/hits_online_occ33_m1",
+   "icarus": true
+  },
+  "hits_commit": "3802881",
+  "npu_prevista": 21147,
+  "resultado": {
+   "atraso_janela": 1,
+   "acertos_isolados": 21,
+   "pico_cruzamentos": 10,
+   "altura_pico": 0.9959338563800169,
+   "forma_hits": [
+    -0.0055,
+    -0.0007,
+    0.3551,
+    1.0,
+    0.4637,
+    0.0873,
+    -0.0179
+   ],
+   "forma_pulso_sem_ruido_max": 0.999,
+   "saidas": 6,
+   "erros_bit_a_bit": 0,
+   "ciclos_por_janela_min": 21202,
+   "cruzamentos": 142560,
+   "acertos": 42,
+   "acertos_com_energia": 42,
+   "janelas_oferecidas": 23,
+   "janelas_aceitas": 15,
+   "janelas_perdidas": 8,
+   "processadas": {
+    "janelas": 6,
+    "sem_acerto_no_centro": 1,
+    "cnn": {
+     "n": 5,
+     "media": 0.228125,
+     "dp": 2.8080798599754955,
+     "rms": 2.8173309205034824
+    },
+    "amostra_central": {
+     "n": 5,
+     "media": -2.395046218766897,
+     "dp": 3.045014194957975,
+     "rms": 3.874062188133429
+    },
+    "ajuste_forma_hits": {
+     "n": 5,
+     "media": -1.7563965686395293,
+     "dp": 1.7675459761670436,
+     "rms": 2.4918161417313716
+    }
+   },
+   "todas_oferecidas": {
+    "janelas": 23,
+    "sem_acerto_no_centro": 1,
+    "cnn": {
+     "n": 22,
+     "media": -2.2017045454545454,
+     "dp": 6.659891684612806,
+     "rms": 7.014389507024115
+    },
+    "amostra_central": {
+     "n": 22,
+     "media": 1.3956055378309833,
+     "dp": 4.2189524120491555,
+     "rms": 4.443790529757213
+    },
+    "ajuste_forma_hits": {
+     "n": 22,
+     "media": 1.204766028697228,
+     "dp": 3.4718095876119137,
+     "rms": 3.6749044880835875
+    }
+   },
+   "acertos_achados_pelo_gatilho": 22,
+   "acertos_acima_do_limiar": 21
+  }
+ },
+ "occ0.05_m16_crrc": {
+  "parametros": {
+   "macs": 16,
+   "ocupacao": 33,
+   "orbitas": 150,
+   "pedestal": 30,
+   "limiar": 20,
+   "fila": 8,
+   "forma": "crrc",
+   "nome": "occ0.05_m16_crrc",
+   "saida": "build/hits_online_occ33_m16_crrc",
+   "icarus": true
+  },
+  "hits_commit": "3802881",
+  "npu_prevista": 1377,
+  "resultado": {
+   "atraso_janela": 1,
+   "acertos_isolados": 100,
+   "pico_cruzamentos": 7,
+   "altura_pico": 1.0057952192247854,
+   "forma_hits": [
+    -0.0125,
+    0.0083,
+    0.2424,
+    1.0,
+    0.5592,
+    0.1718,
+    0.0191
+   ],
+   "forma_pulso_sem_ruido_max": 1.0,
+   "saidas": 110,
+   "erros_bit_a_bit": 0,
+   "ciclos_por_janela_min": 1432,
+   "cruzamentos": 534600,
+   "acertos": 173,
+   "acertos_com_energia": 173,
+   "janelas_oferecidas": 110,
+   "janelas_aceitas": 110,
+   "janelas_perdidas": 0,
+   "processadas": {
+    "janelas": 110,
+    "sem_acerto_no_centro": 1,
+    "cnn": {
+     "n": 109,
+     "media": -5.95355504587156,
+     "dp": 9.545240066014134,
+     "rms": 11.249730023518975
+    },
+    "amostra_central": {
+     "n": 109,
+     "media": 0.40180272244390836,
+     "dp": 4.143939717712658,
+     "rms": 4.163373849632026
+    },
+    "ajuste_forma_hits": {
+     "n": 109,
+     "media": 0.33783055358779307,
+     "dp": 3.1423530910964868,
+     "rms": 3.160460794261033
+    }
+   },
+   "todas_oferecidas": {
+    "janelas": 110,
+    "sem_acerto_no_centro": 1,
+    "cnn": {
+     "n": 109,
+     "media": -5.95355504587156,
+     "dp": 9.545240066014134,
+     "rms": 11.249730023518975
+    },
+    "amostra_central": {
+     "n": 109,
+     "media": 0.40180272244390836,
+     "dp": 4.143939717712658,
+     "rms": 4.163373849632026
+    },
+    "ajuste_forma_hits": {
+     "n": 109,
+     "media": 0.33783055358779307,
+     "dp": 3.1423530910964868,
+     "rms": 3.160460794261033
+    }
+   },
+   "acertos_achados_pelo_gatilho": 109,
+   "acertos_acima_do_limiar": 101
+  }
+ }
+}

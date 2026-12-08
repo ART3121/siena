@@ -1,0 +1,342 @@
+{
+ "occ0.05_k5": {
+  "parametros": {
+   "relogio": 200,
+   "multiplica": "dsp",
+   "ocupacao": 33,
+   "orbitas": 100,
+   "pedestal": 30,
+   "forma": "fenics",
+   "nome": "occ0.05_k5",
+   "saida": "build/hits_stream_occ33_k5",
+   "icarus": false
+  },
+  "hits_commit": "3802881",
+  "K": 5,
+  "multiplicadores": 4311,
+  "plano": "224x1 + 23x96 + 13x112 + 32x13 + 1x7",
+  "latencia_prevista": 67,
+  "resultado": {
+   "cruzamentos": 356400,
+   "acertos": 120,
+   "entradas": 356399,
+   "saidas": 356385,
+   "intervalo_entradas": [
+    5,
+    5
+   ],
+   "intervalo_saidas": [
+    5,
+    5
+   ],
+   "latencia": 67,
+   "latencia_prevista": 67,
+   "entrada_i_eh_cruzamento_i_mais": 0,
+   "janelas_conferidas_contra_o_modelo_em_python": 301,
+   "erros_bit_a_bit": 0,
+   "pico_cruzamentos": 10,
+   "altura_pico": 0.9782197899808766,
+   "acertos_isolados": 69,
+   "forma_hits": [
+    0.0031,
+    -0.0016,
+    0.3897,
+    1.0,
+    0.4775,
+    0.0944,
+    -0.004
+   ],
+   "com_acerto": {
+    "n": 120,
+    "cnn": {
+     "media": -1.88984375,
+     "dp": 8.532691911591442,
+     "rms": 8.739470273280418
+    },
+    "amostra_central": {
+     "media": 0.2914455812890341,
+     "dp": 4.348957110644793,
+     "rms": 4.358711791008992
+    },
+    "ajuste_forma_hits": {
+     "media": 0.3289293092273553,
+     "dp": 3.775627887293079,
+     "rms": 3.789928816452096
+    }
+   },
+   "todos_os_cruzamentos": {
+    "n": 356372,
+    "cnn": {
+     "media": 1.198418804647952,
+     "dp": 1.3279614056378515,
+     "rms": 1.788767488020029
+    },
+    "amostra_central": {
+     "media": -0.049518892684674555,
+     "dp": 4.141737666314377,
+     "rms": 4.142033681333359
+    },
+    "ajuste_forma_hits": {
+     "media": -0.06513084529252533,
+     "dp": 3.5978876397775177,
+     "rms": 3.5984771078155213
+    }
+   }
+  }
+ },
+ "occ1_k5": {
+  "parametros": {
+   "relogio": 200,
+   "multiplica": "dsp",
+   "ocupacao": 655,
+   "orbitas": 20,
+   "pedestal": 30,
+   "forma": "fenics",
+   "nome": "occ1_k5",
+   "saida": "build/hits_stream_occ655_k5",
+   "icarus": false
+  },
+  "hits_commit": "3802881",
+  "K": 5,
+  "multiplicadores": 4311,
+  "plano": "224x1 + 23x96 + 13x112 + 32x13 + 1x7",
+  "latencia_prevista": 67,
+  "resultado": {
+   "cruzamentos": 71280,
+   "acertos": 484,
+   "entradas": 71279,
+   "saidas": 71265,
+   "intervalo_entradas": [
+    5,
+    5
+   ],
+   "intervalo_saidas": [
+    5,
+    5
+   ],
+   "latencia": 67,
+   "latencia_prevista": 67,
+   "entrada_i_eh_cruzamento_i_mais": 0,
+   "janelas_conferidas_contra_o_modelo_em_python": 301,
+   "erros_bit_a_bit": 0,
+   "pico_cruzamentos": 10,
+   "altura_pico": 0.9948885399790901,
+   "acertos_isolados": 231,
+   "forma_hits": [
+    -0.01,
+    -0.0153,
+    0.3804,
+    1.0,
+    0.4727,
+    0.0438,
+    -0.0376
+   ],
+   "com_acerto": {
+    "n": 482,
+    "cnn": {
+     "media": -2.98090637966805,
+     "dp": 7.449914930926495,
+     "rms": 8.024153246442093
+    },
+    "amostra_central": {
+     "media": 0.02823146219272569,
+     "dp": 4.872005945931679,
+     "rms": 4.872087740656072
+    },
+    "ajuste_forma_hits": {
+     "media": 0.13119485446945942,
+     "dp": 5.09914792460711,
+     "rms": 5.100835387156134
+    }
+   },
+   "todos_os_cruzamentos": {
+    "n": 71252,
+    "cnn": {
+     "media": 1.180557651013305,
+     "dp": 1.4785319553176137,
+     "rms": 1.8920288344159502
+    },
+    "amostra_central": {
+     "media": -0.28579618058003076,
+     "dp": 4.635885421706656,
+     "rms": 4.644686544862466
+    },
+    "ajuste_forma_hits": {
+     "media": -0.3066801721539819,
+     "dp": 4.887005207148756,
+     "rms": 4.896618488578771
+    }
+   }
+  }
+ },
+ "occ10_k5": {
+  "parametros": {
+   "relogio": 200,
+   "multiplica": "dsp",
+   "ocupacao": 6554,
+   "orbitas": 10,
+   "pedestal": 30,
+   "forma": "fenics",
+   "nome": "occ10_k5",
+   "saida": "build/hits_stream_occ6554_k5",
+   "icarus": false
+  },
+  "hits_commit": "3802881",
+  "K": 5,
+  "multiplicadores": 4311,
+  "plano": "224x1 + 23x96 + 13x112 + 32x13 + 1x7",
+  "latencia_prevista": 67,
+  "resultado": {
+   "cruzamentos": 35640,
+   "acertos": 2395,
+   "entradas": 35639,
+   "saidas": 35625,
+   "intervalo_entradas": [
+    5,
+    5
+   ],
+   "intervalo_saidas": [
+    5,
+    5
+   ],
+   "latencia": 67,
+   "latencia_prevista": 67,
+   "entrada_i_eh_cruzamento_i_mais": 0,
+   "janelas_conferidas_contra_o_modelo_em_python": 302,
+   "erros_bit_a_bit": 0,
+   "pico_cruzamentos": 10,
+   "altura_pico": 0.8822894557081326,
+   "acertos_isolados": 204,
+   "forma_hits": [
+    -0.1479,
+    -0.1625,
+    0.3038,
+    1.0,
+    0.3834,
+    -0.0657,
+    -0.1607
+   ],
+   "com_acerto": {
+    "n": 2391,
+    "cnn": {
+     "media": -7.4797352049351735,
+     "dp": 9.23035852253812,
+     "rms": 11.88048640378578
+    },
+    "amostra_central": {
+     "media": 2.479958730268975,
+     "dp": 11.40761696527204,
+     "rms": 11.67407041824743
+    },
+    "ajuste_forma_hits": {
+     "media": 1.951255758767767,
+     "dp": 13.818381491216245,
+     "rms": 13.95546724667118
+    }
+   },
+   "todos_os_cruzamentos": {
+    "n": 35612,
+    "cnn": {
+     "media": 1.8904222944513085,
+     "dp": 4.2927778233605665,
+     "rms": 4.6905903564577915
+    },
+    "amostra_central": {
+     "media": -2.7986994007030184,
+     "dp": 9.435549282573616,
+     "rms": 9.841865097600703
+    },
+    "ajuste_forma_hits": {
+     "media": -2.72516955531933,
+     "dp": 11.495021945089203,
+     "rms": 11.813639516394671
+    }
+   }
+  }
+ },
+ "occ1_k8": {
+  "parametros": {
+   "relogio": 320,
+   "multiplica": "dsp",
+   "ocupacao": 655,
+   "orbitas": 10,
+   "pedestal": 30,
+   "forma": "fenics",
+   "nome": "occ1_k8",
+   "saida": "build/hits_stream_occ655_k8",
+   "icarus": false
+  },
+  "hits_commit": "3802881",
+  "K": 8,
+  "multiplicadores": 2640,
+  "plano": "28x5 + 112x12 + 64x14 + 32x8 + 1x4",
+  "latencia_prevista": 77,
+  "resultado": {
+   "cruzamentos": 35640,
+   "acertos": 243,
+   "entradas": 35639,
+   "saidas": 35629,
+   "intervalo_entradas": [
+    8,
+    8
+   ],
+   "intervalo_saidas": [
+    8,
+    8
+   ],
+   "latencia": 77,
+   "latencia_prevista": 77,
+   "entrada_i_eh_cruzamento_i_mais": 0,
+   "janelas_conferidas_contra_o_modelo_em_python": 302,
+   "erros_bit_a_bit": 0,
+   "pico_cruzamentos": 10,
+   "altura_pico": 1.0030162020356705,
+   "acertos_isolados": 110,
+   "forma_hits": [
+    0.0042,
+    -0.0199,
+    0.3763,
+    1.0,
+    0.458,
+    0.0283,
+    -0.0343
+   ],
+   "com_acerto": {
+    "n": 243,
+    "cnn": {
+     "media": -3.44701646090535,
+     "dp": 7.520314182664115,
+     "rms": 8.272668728272121
+    },
+    "amostra_central": {
+     "media": -0.10195891830814774,
+     "dp": 5.070804744627924,
+     "rms": 5.071829687515506
+    },
+    "ajuste_forma_hits": {
+     "media": 0.1457968048573586,
+     "dp": 5.481573059542853,
+     "rms": 5.483511640856853
+    }
+   },
+   "todos_os_cruzamentos": {
+    "n": 35616,
+    "cnn": {
+     "media": 1.1839473481019767,
+     "dp": 1.500943419345743,
+     "rms": 1.911690997822345
+    },
+    "amostra_central": {
+     "media": -0.275781248084798,
+     "dp": 4.5075882848178,
+     "rms": 4.516016767265362
+    },
+    "ajuste_forma_hits": {
+     "media": -0.29708661694259336,
+     "dp": 4.651317254575396,
+     "rms": 4.66079528199611
+    }
+   }
+  }
+ }
+}
