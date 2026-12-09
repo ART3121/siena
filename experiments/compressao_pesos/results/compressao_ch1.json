@@ -1,0 +1,40 @@
+[
+ {
+  "rede": "tile_cnn",
+  "versao": "plana",
+  "memoria": [
+   10944,
+   20
+  ],
+  "teste": "PASS",
+  "latencia": 21147,
+  "linha": "net_tb: PASSED, 100 samples, latency of 21147 cycles, one sample every 21147 cycles",
+  "at": "2026-12-09T14:31:32-03:00",
+  "tool": "Yosys synth_intel_alm, Cyclone V",
+  "fpga": "cyclonev",
+  "luts": 685,
+  "registers": 220,
+  "multipliers": 1,
+  "m10k": 25,
+  "mlab": 0
+ },
+ {
+  "rede": "tile_cnn",
+  "versao": "rice",
+  "memoria": [
+   7144,
+   20
+  ],
+  "teste": "PASS",
+  "latencia": 268916,
+  "linha": "net_tb: PASSED, 100 samples, latency of 268916 cycles, one sample every 268916 cycles",
+  "at": "2026-12-09T14:38:09-03:00",
+  "tool": "Yosys synth_intel_alm, Cyclone V",
+  "fpga": "cyclonev",
+  "luts": 829,
+  "registers": 341,
+  "multipliers": 1,
+  "m10k": 17,
+  "mlab": 0
+ }
+]

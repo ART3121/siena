@@ -1,0 +1,78 @@
+[
+ {
+  "rede": "tile_cnn",
+  "versao": "plana",
+  "memoria": [
+   10944,
+   20
+  ],
+  "teste": "PASS",
+  "latencia": 21147,
+  "linha": "net_tb: PASSED, 100 samples, latency of 21147 cycles, one sample every 21147 cycles",
+  "at": "2026-12-09T14:47:15-03:00",
+  "tool": "Yosys synth_intel_alm, Cyclone V",
+  "fpga": "cyclonev",
+  "luts": 685,
+  "registers": 220,
+  "multipliers": 1,
+  "m10k": 25,
+  "mlab": 0
+ },
+ {
+  "rede": "tile_cnn",
+  "versao": "rice",
+  "memoria": [
+   7144,
+   20
+  ],
+  "teste": "PASS",
+  "latencia": 268899,
+  "linha": "net_tb: PASSED, 100 samples, latency of 268899 cycles, one sample every 268899 cycles",
+  "at": "2026-12-09T14:51:55-03:00",
+  "tool": "Yosys synth_intel_alm, Cyclone V",
+  "fpga": "cyclonev",
+  "luts": 721,
+  "registers": 317,
+  "multipliers": 1,
+  "m10k": 17,
+  "mlab": 0
+ },
+ {
+  "rede": "tile_cnn_camada20",
+  "versao": "plana",
+  "memoria": [
+   10944,
+   20
+  ],
+  "teste": "PASS",
+  "latencia": 21147,
+  "linha": "net_tb: PASSED, 100 samples, latency of 21147 cycles, one sample every 21147 cycles",
+  "at": "2026-12-09T14:52:22-03:00",
+  "tool": "Yosys synth_intel_alm, Cyclone V",
+  "fpga": "cyclonev",
+  "luts": 744,
+  "registers": 223,
+  "multipliers": 1,
+  "m10k": 25,
+  "mlab": 0
+ },
+ {
+  "rede": "tile_cnn_camada20",
+  "versao": "rice",
+  "memoria": [
+   8725,
+   20
+  ],
+  "teste": "PASS",
+  "latencia": 321603,
+  "linha": "net_tb: PASSED, 100 samples, latency of 321603 cycles, one sample every 321603 cycles",
+  "at": "2026-12-09T14:58:02-03:00",
+  "tool": "Yosys synth_intel_alm, Cyclone V",
+  "fpga": "cyclonev",
+  "luts": 800,
+  "registers": 326,
+  "multipliers": 1,
+  "m10k": 21,
+  "mlab": 0
+ }
+]
