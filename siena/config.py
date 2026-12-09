@@ -75,6 +75,8 @@ KEYS = {
         "networks": Key(list, [], lambda v: all(isinstance(x, str) for x in v), "a list of network folders",
                         when=("loadable", True)),
         "skip_zeros": Key(bool, False, None, "true or false"),
+        "block_depth": Key(int, 0, lambda v: v in (0, 512, 1024, 2048, 4096), "0, 512, 1024, 2048 or 4096",
+                           when=("loadable", False)),
         "host": Key(str, "none", lambda v: v in ("none", "sapho"), '"none" or "sapho"'),
         "sapho_program": Key(str, "loop", lambda v: v in ("loop", "unrolled"), '"loop" or "unrolled"',
                              when=("host", "sapho")),
@@ -265,6 +267,8 @@ LINES = {
             ("loadable = false", "true: a load port, and the NPU runs other networks without a new synthesis"),
             ("# networks = []", "loadable: the other networks it must run, e.g. [\"../jet_mlp_b\"]"),
             ("skip_zeros = false", "skip the zero weights (1 MAC, no conv1D)"),
+            ("# block_depth = 0", "fixed network: deepest memory block for the weights (Quartus max_depth): "
+                                  "0 (synthesis chooses) | 512 | 1024 | 2048 | 4096"),
             ("host = \"none\"", "none | sapho (the NPU on the link of a SAPHO processor)"),
             ("# sapho_program = \"loop\"", "host = \"sapho\": loop | unrolled (one line per word)"),
             ("# sapho_word_bits = 13", "host = \"sapho\": the processor word; default: the activation width")],

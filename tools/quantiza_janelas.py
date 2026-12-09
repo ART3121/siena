@@ -3,6 +3,7 @@
 Uso, da raiz do projeto:
 
     uv run --no-project --python 3.12 --with numpy python tools/quantiza_janelas.py PASTA [FW FA]
+        [--palavra P] [--saida DESTINO]
 
 Lê PASTA/rede.json (de exporta_keras.py) e PASTA/janelas.json, que traz
 janelas de verdade na unidade em que a rede foi treinada:
@@ -12,6 +13,13 @@ janelas de verdade na unidade em que a rede foi treinada:
 FW são os bits de fração dos pesos e FA os das ativações, entradas
 inclusive. Sem os dois, o script imprime a grade de erro contra o float e
 usa FW_PADRAO e FA_PADRAO.
+
+Com --palavra P, os pesos têm P bits em todas as camadas e a fração de cada
+camada é P menos os bits inteiros que o maior peso dela pede (escala por
+camada): a camada de pesos pequenos ganha os bits que o FW único deixava sem
+uso. FW deixa de valer; o deslocamento de cada camada passa a ser a fração
+dela, e a NPU gera o deslocador por camada. Com --saida, rede_fixa.json vai
+para DESTINO em vez de PASTA.
 
 Feito para a CNN de referência (networks/tile_cnn), que recebe 7 amostras do
 ADC sem o pedestal e devolve a amplitude. O que o script supõe sobre as
@@ -109,6 +117,11 @@ def satura(v, bits):
     return np.clip(v, -lim - 1, lim)
 
 
+def por_camada(FW, n):
+    """FW como lista, uma fração por camada"""
+    return list(FW) if isinstance(FW, (list, tuple)) else [FW] * n
+
+
 def quantiza(rede, FW, FA):
     """os pesos em inteiros, com FW bits de fração, e os vieses na escala do acumulador
 
@@ -117,8 +130,10 @@ def quantiza(rede, FW, FA):
     sem custo no circuito. Sem ele o erro de cada camada tem sempre o mesmo
     sinal e se acumula até a saída.
     """
-    Wq = [np.rint(c["W"] * 2.0 ** FW).astype(np.int64) for c in rede["camadas"]]
-    bq = [np.rint(c["b"] * 2.0 ** (FA + FW)).astype(np.int64) + (MEIO_BIT << (FW - 1)) for c in rede["camadas"]]
+    fw = por_camada(FW, len(rede["camadas"]))
+    Wq = [np.rint(c["W"] * 2.0 ** f).astype(np.int64) for c, f in zip(rede["camadas"], fw)]
+    bq = [np.rint(c["b"] * 2.0 ** (FA + f)).astype(np.int64) + (MEIO_BIT << (f - 1))
+          for c, f in zip(rede["camadas"], fw)]
     return Wq, bq
 
 
@@ -129,8 +144,9 @@ def entrada_fixa(X, FA):
 def passa_fixo(rede, Xq, Wq, bq, FW, FA, ia):
     """a rede em inteiros de 64 bits, com a aritmética de densa.py; devolve a saída em inteiros"""
     a = Xq
+    fw = por_camada(FW, len(rede["camadas"]))
     for l, c in enumerate(rede["camadas"]):
-        acc = (janelas(a, c) @ Wq[l].T + bq[l]).reshape(len(a), -1) >> FW
+        acc = (janelas(a, c) @ Wq[l].T + bq[l]).reshape(len(a), -1) >> fw[l]
         if c["ativacao"] == "relu":
             acc = np.maximum(acc, 0)
         a = satura(acc, ia[l + 1] + FA)
@@ -138,7 +154,17 @@ def passa_fixo(rede, Xq, Wq, bq, FW, FA, ia):
 
 
 def main():
+    args, opcoes = [], {}
+    resto = sys.argv[1:]
+    while resto:
+        a = resto.pop(0)
+        if a in ("--palavra", "--saida"):
+            opcoes[a] = resto.pop(0)
+        else:
+            args.append(a)
+    sys.argv = [sys.argv[0]] + args
     pasta = pathlib.Path(sys.argv[1])
+    destino = pathlib.Path(opcoes.get("--saida", pasta))
     rede = carrega_rede(pasta / "rede.json")
     reais = json.load(open(pasta / "janelas.json", encoding="utf-8"))
     ruido = np.array(reais["janelas"], dtype=np.float64)
@@ -168,7 +194,11 @@ def main():
         y = passa_fixo(rede, entrada_fixa(X, FA), Wq, bq, FW, FA, ia) / 2.0 ** FA
         return np.abs(y - passa_float(rede, X)[-1])
 
-    if len(sys.argv) > 3:
+    if "--palavra" in opcoes:
+        FA = int(sys.argv[3]) if len(sys.argv) > 3 else FA_PADRAO
+        FW = [int(opcoes["--palavra"]) - i for i in iw]
+        print("\npesos de %s bits, fração por camada: %s" % (opcoes["--palavra"], FW))
+    elif len(sys.argv) > 3:
         FW, FA = int(sys.argv[2]), int(sys.argv[3])
     else:
         FW, FA = FW_PADRAO, FA_PADRAO
@@ -194,8 +224,9 @@ def main():
     yq = passa_fixo(rede, xq, Wq, bq, FW, FA, ia)
 
     camadas = []
+    fw = por_camada(FW, len(rede["camadas"]))
     for l, c in enumerate(rede["camadas"]):
-        bits_e, bits_w = ia[l] + FA, iw[l] + FW
+        bits_e, bits_w = ia[l] + FA, iw[l] + fw[l]
         camadas.append({
             "nome": c["nome"],
             "entradas": c["entradas"],
@@ -204,7 +235,7 @@ def main():
             "bits_peso": bits_w,
             "bits_saida": ia[l + 1] + FA,
             "bits_acc": bits_e + bits_w + math.ceil(math.log2(c["entradas"])) + 1,
-            "desloca": FW,
+            "desloca": fw[l],
             "relu": c["ativacao"] == "relu",
             "pesos": Wq[l].tolist(),
             "vies": bq[l].tolist(),
@@ -232,9 +263,9 @@ def main():
         "jatos": xq.tolist(),
         "grupos": grupos,
         "saida_float": passa_float(rede, teste)[-1].ravel().tolist(),
-    }, open(pasta / "rede_fixa.json", "w", encoding="utf-8"))
+    }, open(destino / "rede_fixa.json", "w", encoding="utf-8"))
 
-    print("\ngravado %s: %d bits de fração nos pesos, %d nas ativações" % (pasta / "rede_fixa.json", FW, FA))
+    print("\ngravado %s: %s bits de fração nos pesos, %d nas ativações" % (destino / "rede_fixa.json", FW, FA))
     print("  |fixo - float| na saída, em contagens: ruído média %.4f máx %.4f; pulsos média %.4f máx %.4f"
           % (e_ruido.mean(), e_ruido.max(), e_pulsos.mean(), e_pulsos.max()))
     print("  %d vetores de teste (%s), iguais em numpy e em densa.py"

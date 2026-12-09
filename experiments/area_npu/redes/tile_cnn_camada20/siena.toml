@@ -1,0 +1,5 @@
+# a tile_cnn com escala por camada, pesos de 20 bits: experiments/area_npu/README.md
+
+[target]
+architecture = "npu"
+macs = 1

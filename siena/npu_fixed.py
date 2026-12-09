@@ -52,15 +52,17 @@ def latencia_serie(camadas, nm):
 
 
 
-def gera_serie(pasta, mult=1, jatos=None, esparsa=False, dentro=None, saida=None):
+def gera_serie(pasta, mult=1, jatos=None, esparsa=False, dentro=None, saida=None, bloco=0):
     """escreve o circuito em série e o testbench; devolve a pasta, os parâmetros e os ciclos previstos.
     Com `dentro`, uma pasta dentro do projeto de outro circuito, escreve só a rede (net.v, npu.v e as
-    memórias) ali, sem testbench e sem projeto próprio"""
+    memórias) ali, sem testbench e sem projeto próprio. `bloco` é o MAX_DEPTH da memória de pesos
+    (hardware/modules/mem/ram.v); 0 deixa a síntese escolher"""
     pasta = pathlib.Path(pasta)
     rede = json.load(open(pasta / "rede_fixa.json", encoding="utf-8"))
     camadas = rede["camadas"]
     nm = npu_compiler.macs_uteis(camadas, mult)
     npu, [(pesos, vies)] = npu_compiler.dimensiona([rede], nm, esparsa)
+    npu["BLOCK_DEPTH"] = bloco
     nome = pasta.name
     if dentro:
         destino = pathlib.Path(dentro)

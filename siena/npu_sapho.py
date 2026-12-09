@@ -163,7 +163,7 @@ def hexa(valores, bits):
     return "".join("%0*x\n" % ((bits + 3) // 4, v & ((1 << bits) - 1)) for v in valores)
 
 
-def gera(pasta, mult=1, bits=None, jatos=None, sem_laco=False, saida=None):
+def gera(pasta, mult=1, bits=None, jatos=None, sem_laco=False, saida=None, bloco=0):
     """escreve a rede, o processador, o conjunto e o testbench; devolve o que foi escrito"""
     pasta = pathlib.Path(pasta)
     rede = json.load(open(pasta / "rede_fixa.json", encoding="utf-8"))
@@ -185,7 +185,7 @@ def gera(pasta, mult=1, bits=None, jatos=None, sem_laco=False, saida=None):
     nome = "sapho_%s_m%d" % (proc, nm)
     destino = pasta_saida(saida, nome)
     # a rede é gerada de novo a cada vez: uma pasta antiga pode ser de outra versão do gerador
-    _, npu, previsto = npu_fixed.gera_serie(pasta, mult, jatos, dentro=destino / "net")
+    _, npu, previsto = npu_fixed.gera_serie(pasta, mult, jatos, dentro=destino / "net", bloco=bloco)
     pproc = destino / proc
     registra_processador(destino, proc)
     (pproc / (proc + ".cmm")).write_text(fonte(pasta.name, ne, ns, bits, sem_laco), encoding="utf-8")

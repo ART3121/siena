@@ -17,18 +17,23 @@ import math
 LINHA = "// " + "=" * 72 + " //"
 
 
+def endereco(palavras):
+    """the bits of an address into a memory of `palavras` words, which need not be a power of 2"""
+    return max(1, (palavras - 1).bit_length())
+
+
 def campos(npu):
     """the widths of the NPU and the place of each field in a command"""
     kb = int(math.log2(npu["AMAX"]))
     f = {"KB": kb,
-         "PB": int(math.log2(npu["WMAX"])),
-         "VB": int(math.log2(npu["BMAX"])),
-         "LB": int(math.log2(npu["LMAX"]))}
+         "PB": endereco(npu["WMAX"]),
+         "VB": endereco(npu["BMAX"]),
+         "LB": endereco(npu["LMAX"])}
     conv, pad, posb = npu["HAS_CONV"], npu["HAS_CONV"] and npu["HAS_PAD"], npu["HAS_CONV"] and npu["HAS_POS_BIAS"]
     f["EB"] = 2 * kb + 1 if pad else 0
     f["UB"] = 1 if posb else 0
     f["OB"] = 2 * kb + f["EB"] + f["UB"] if conv else 0
-    f["DB"] = npu["SB"] if npu["FIXED_SHIFT"] < 0 else 0
+    f["DB"] = npu["SB"]
     f["RB"] = 1 if npu["HAS_RELU"] else 0
     f["CB"] = 2 * kb + f["OB"] + f["DB"] + f["RB"] + 1
     f["BB"] = kb + 1 if pad else kb
@@ -60,7 +65,7 @@ def npu_v(npu, fixa=None):
     xb, wb, ab, nm = npu["XB"], npu["WB"], npu["AB"], npu["NM"]
     conv, pad = npu["HAS_CONV"], npu["HAS_CONV"] and npu["HAS_PAD"]
     posb, esparsa = npu["HAS_CONV"] and npu["HAS_POS_BIAS"], npu["SPARSE"]
-    var = npu["FIXED_SHIFT"] < 0
+    var = npu["SB"] > 0
     junto = "" if not fixa or fixa["dir"] in ("", ".") else fixa["dir"] + "/"
     arq = (lambda nome: '"%s%s"' % (junto, nome)) if fixa else (lambda nome: '""')
 
@@ -103,7 +108,7 @@ def npu_v(npu, fixa=None):
     if pad:
         v += [fio(kb, "pad_pre"), fio(kb + 1, "pad_end")]
     v += [fio(1, "keep_vp")]
-    v += [fio(npu["SB"] if var else 8, "shift"), fio(1, "relu_en")]
+    v += [fio(max(1, npu["SB"]), "shift"), fio(1, "relu_en")]
     v += [fio(1, "recv"), fio(1, "run"), fio(1, "load"), fio(1, "start"), fio(1, "clr_kj"), fio(1, "clr_ptr"),
           fio(lb, "layer"), fio(1, "half"), fio(kb, "cnt"), fio(kb, "inputs_m1"), fio(1, "run_end")]
     v += [fio(pb, "pp"), fio(kb, "rd")]
@@ -129,8 +134,7 @@ def npu_v(npu, fixa=None):
               "    assign pad_end    = cmd[%d:%d];" % (6 * kb, 5 * kb)]
     v.append("    assign keep_vp    = %s;" % ("cmd[%d]" % (4 * kb + f["EB"]) if posb else "1'b0"))
     o = 2 * kb + f["OB"]
-    v.append("    assign shift      = %s;" % ("cmd[%d:%d]" % (o + npu["SB"] - 1, o) if var
-                                          else "8'd%d" % npu["FIXED_SHIFT"]))
+    v.append("    assign shift      = %s;" % ("cmd[%d:%d]" % (o + npu["SB"] - 1, o) if var else "1'b0"))
     v.append("    assign relu_en    = %s;" % ("cmd[%d]" % (o + f["DB"]) if npu["HAS_RELU"] else "1'b0"))
     v.append("    assign cfg_cmd    = %s;" % ("cfg_data[%d:0]" % (cb - 1) if cb <= ab
                                           else "{%d'd0, cfg_data}" % (cb - ab)))
@@ -191,7 +195,8 @@ def npu_v(npu, fixa=None):
                        [("clk", "clk"), ("base", "base"), ("k", "k"), ("pad_pre", "pad_pre"), ("pad_end", "pad_end"),
                         ("window", "window"), ("zero_x", "zero_x")])
     v += instancia("ram", "u_weights", [("WIDTH", f["PW"]), ("LANES", nm), ("DEPTH", npu["WMAX"]),
-                                        ("INIT_FILE", arq("pesos.hex"))],
+                                        ("INIT_FILE", arq("pesos.hex"))]
+                   + ([("MAX_DEPTH", npu["BLOCK_DEPTH"])] if fixa and npu.get("BLOCK_DEPTH") else []),
                    [("clk", "clk"), ("we", "we_w"), ("waddr", "cfg_word[%d:0]" % (pb - 1)),
                     ("wdata", "{%d{cfg_data[%d:0]}}" % (nm, f["PW"] - 1)), ("raddr", "pp"), ("rdata", "w")])
     v += instancia("ram", "u_bias", [("WIDTH", ab), ("LANES", nm), ("DEPTH", npu["BMAX"]),
@@ -212,7 +217,8 @@ def npu_v(npu, fixa=None):
                        [("clk", "clk"), ("rst", "rst"), ("run", "run"), ("k", "k"), ("last_k", "last_k"),
                         ("vp", "vp"), ("w", "w"), ("a", "a"), ("zero_x", "zero_x"), ("acc", "acc"),
                         ("bias_addr", "bias_addr"), ("sum_done", "sum_done")])
-    v += instancia("requant_bank", "u_requant", [("NM", nm), ("AB", ab), ("YB", xb), ("SB", npu["SB"] if var else 8)],
+    v += instancia("requant_bank", "u_requant", [("NM", nm), ("AB", ab), ("YB", xb), ("SB", max(1, npu["SB"])),
+                                                 ("SHIFT_MIN", npu["SHIFT_MIN"])],
                    [("acc", "acc"), ("bias", "bias"), ("shift", "shift"), ("relu_en", "relu_en"), ("y", "sat")])
     v += instancia("npu_out", "u_out", [("NM", nm), ("XB", xb)],
                    [("clk", "clk"), ("rst", "rst"), ("sum_done", "sum_done"), ("last_layer", "last_layer"),

@@ -93,7 +93,7 @@ def generate_npu(cfg):
     t = cfg.target
     if t["host"] == "sapho":
         g = npu_sapho.gera(cfg.network, t["macs"], t["sapho_word_bits"], cfg.samples,
-                           t["sapho_program"] == "unrolled", saida=cfg.output)
+                           t["sapho_program"] == "unrolled", saida=cfg.output, bloco=t["block_depth"])
         return {"architecture": "npu", "loadable": False, "host": "sapho", "macs": g["npu"]["NM"],
                 "processor": g["proc"], "word_bits": g["bits"], "predicted_npu_latency": g["previsto"],
                 "top": g["nome"], "testbench": "sapho_npu_tb.v"}
@@ -106,7 +106,8 @@ def generate_npu(cfg):
                 "networks": [n.name for n in networks],
                 "envelope": {k: npu[k] for k in ("XB", "WB", "AB", "AMAX", "WMAX", "BMAX", "LMAX")},
                 "blocks": blocks(npu), "top": "npu", "testbench": "npu_tb.v"}
-    _, npu, predicted = npu_fixed.gera_serie(cfg.network, t["macs"], cfg.samples, t["skip_zeros"], saida=cfg.output)
+    _, npu, predicted = npu_fixed.gera_serie(cfg.network, t["macs"], cfg.samples, t["skip_zeros"], saida=cfg.output,
+                                             bloco=t["block_depth"])
     return {"architecture": "npu", "loadable": False, "macs": npu["NM"], "skip_zeros": t["skip_zeros"],
             "predicted_latency": predicted, "top": "net_" + cfg.network.name, "testbench": "net_tb.v"}
 

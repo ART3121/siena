@@ -24,8 +24,13 @@ What the compiler decides from the networks:
   XB, WB, AB       the widest activation and weight, and the accumulator that
                    holds the largest sum
   AMAX             the most activations between two layers
-  WMAX, BMAX, LMAX the size of the weight, bias and command memories
+  WMAX, BMAX, LMAX the size of the weight, bias and command memories. WMAX is
+                   the words the largest network uses; BMAX and LMAX are
+                   rounded up to a power of 2
   HAS_RELU         0 if no layer has ReLU: the block is not generated
+  SHIFT_MIN, SB    the smallest shift of the layers, and the bits of what a
+                   layer adds to it (0 when every layer has the same shift):
+                   the variable shifter covers only that range
   FIXED_SHIFT      the shift, if every layer has the same one: the variable
                    shifter is not generated; otherwise -1
   HAS_CONV         0 if no layer is conv1D: the block is not generated
@@ -54,7 +59,7 @@ One command per layer, in one word, from bit 0 up:
                                    the sequence ends, counting from the
                                    start of the padding)
   1 bit      per-position bias     (only with HAS_POS_BIAS = 1)
-  SB bits    shift                 (only with FIXED_SHIFT = -1)
+  SB bits    shift - SHIFT_MIN     (only with FIXED_SHIFT = -1)
   1 bit      ReLU                  (only with HAS_RELU = 1)
   1 bit      last layer
 
@@ -93,8 +98,7 @@ from .paths import RAIZ, HARDWARE, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES,
 from . import npu_writer as escreve_npu
 PADRAO = [REDES / "jet_tagger", REDES / "jet_mlp_b"]
 
-SB = 6     # bits do campo de deslocamento
-NOMES = ("XB", "WB", "AB", "AMAX", "WMAX", "BMAX", "LMAX", "SB", "HAS_RELU", "HAS_CONV", "FIXED_SHIFT",
+NOMES = ("XB", "WB", "AB", "AMAX", "WMAX", "BMAX", "LMAX", "SB", "SHIFT_MIN", "HAS_RELU", "HAS_CONV", "FIXED_SHIFT",
          "NM", "SPARSE", "HAS_PAD", "HAS_POS_BIAS")     # os parâmetros da NPU que o compilador escolhe
 
 # operações do roteiro
@@ -191,14 +195,21 @@ def dimensiona(redes, mult=1, esparsa=False):
         raise SienaError("the conv1D padding is too large for the window index")
     npu["AB"] = npu["XB"] + npu["WB"] + kb + 1
     programas = [programa(r["camadas"], nm, esparsa, kb, npu["WB"]) for r in redes]
-    npu["WMAX"] = pot2(max(len(p) // nm for p, _ in programas))
+    # the weight memory holds exactly what the largest network uses: rounded up to a power of 2 it left
+    # a third of it empty in tile_cnn (16384 words for 10944 weights; experiments/area_npu). The
+    # bias and command memories are small and keep the power of 2: sized exactly, synthesis builds
+    # some of them out of logic and registers, for a few bits saved
+    npu["WMAX"] = max(2, max(len(p) // nm for p, _ in programas))
     npu["BMAX"] = pot2(max(len(v) // nm for _, v in programas))
     npu["LMAX"] = pot2(max(len(r["camadas"]) for r in redes))
-    npu["SB"] = SB
+    # the shift of a layer is SHIFT_MIN plus an SB-bit field of its command: the shifter is only as wide
+    # as the range the networks use (against a 0-63 shifter, 73 to 86 LUTs less in tile_cnn with a scale
+    # per layer, in Yosys; experiments/area_npu)
     deslocamentos = sorted(set(c["desloca"] for c in todas))
+    npu["SHIFT_MIN"] = deslocamentos[0]
+    npu["SB"] = (deslocamentos[-1] - deslocamentos[0]).bit_length()
     npu["FIXED_SHIFT"] = deslocamentos[0] if len(deslocamentos) == 1 else -1
-    assert max(deslocamentos) < (1 << SB)
-    DB = SB if npu["FIXED_SHIFT"] < 0 else 0
+    DB = npu["SB"]
     OB = campos_conv(npu, kb)[0]
     npu["bits_comando"] = 2 * kb + OB + DB + npu["HAS_RELU"] + 1
     return npu, programas
@@ -207,7 +218,7 @@ def dimensiona(redes, mult=1, esparsa=False):
 def comandos(camadas, npu):
     """a palavra de comando de cada camada"""
     kb = int(math.log2(npu["AMAX"]))
-    DB = SB if npu["FIXED_SHIFT"] < 0 else 0
+    DB = npu["SB"]
     OB, EB, UB = campos_conv(npu, kb)
     RB = npu["HAS_RELU"]
     cmds = []
@@ -223,7 +234,7 @@ def comandos(camadas, npu):
         if UB:
             cmd |= int(bool(c.get("vies_por_posicao"))) << (4 * kb + EB)
         if DB:
-            cmd |= c["desloca"] << (2 * kb + OB)
+            cmd |= (c["desloca"] - npu["SHIFT_MIN"]) << (2 * kb + OB)
         if RB:
             cmd |= int(c["relu"]) << (2 * kb + OB + DB)
         cmd |= int(l == len(camadas) - 1) << (2 * kb + OB + DB + RB)

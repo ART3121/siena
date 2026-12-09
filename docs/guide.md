@@ -205,6 +205,15 @@ noise windows in ADC counts) and adds synthetic pulses. The pulse shape and
 the input range are constants at the top of the script, written for the
 TileCal CNN: check them before using it on another network.
 
+With `--palavra P` the weights of every layer take P bits, and each layer
+gets its own fraction: P minus the integer bits its largest weight needs.
+A layer of small weights keeps the bits a single FW would leave unused, and
+the NPU gets a shifter for the per-layer shifts. In tile_cnn, `--palavra 20`
+gives the fractions 18, 16, 18, 14, 17 and, on the synthetic pulses, an
+error of 0.085 counts on average against 0.198 with FW = 14 for every
+layer, in the same 20-bit words. `--saida DIR` writes `rede_fixa.json` into
+DIR instead of the network folder.
+
 **Choosing FW and FA.** Each quantizer prints the accuracy (or the error)
 in floating point and in fixed point:
 
@@ -249,6 +258,7 @@ macs = 16                       # MACs in parallel; rounded down to a power of 2
 loadable = false                # true: a load port, and the NPU runs other networks without a new synthesis
 # networks = []                 # loadable: the other networks it must run, e.g. ["../jet_mlp_b"]
 skip_zeros = false              # skip the zero weights (1 MAC, no conv1D)
+# block_depth = 0               # fixed network: deepest memory block for the weights (Quartus max_depth): 0 (synthesis chooses) | 512 | 1024 | 2048 | 4096
 host = "none"                   # none | sapho (the NPU on the link of a SAPHO processor)
 ```
 
@@ -546,6 +556,7 @@ letters, digits and `_`, up to 64 characters.
 | `loadable` | always | `true`, `false` | `false` | `true`: a load port, and the NPU runs the networks of `networks` without a new synthesis |
 | `networks` | `loadable = true` | a list of folders | `[]` | the other networks the NPU must run, relative to this file, e.g. `["../jet_mlp_b"]` |
 | `skip_zeros` | always | `true`, `false` | `false` | skip the zero weights (for pruned networks); only with 1 MAC and no conv1D |
+| `block_depth` | `loadable = false` | `0`, `512`, `1024`, `2048`, `4096` | `0` | the deepest memory block configuration the weight memory may use (the Quartus `max_depth` attribute; Yosys ignores it). `0` leaves it to synthesis, which may take more M10K than needed: Quartus built 16384 x 20 from 8K x 1 blocks, 40 M10K where 32 fit. Shallower blocks take fewer M10K and a wider multiplexer on the output |
 | `host` | always | `"none"`, `"sapho"` | `"none"` | `"sapho"`: the NPU on link 0 of a SAPHO processor; with the network fixed in memory and no `skip_zeros` |
 | `sapho_program` | `host = "sapho"` | `"loop"`, `"unrolled"` | `"loop"` | the processor's program: loops, or one line per word (fewer cycles, larger program) |
 | `sapho_word_bits` | `host = "sapho"` | up to 32 | the activation width | the processor word |
