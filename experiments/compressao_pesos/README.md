@@ -111,6 +111,23 @@ O que se lê disso:
   por peso (15,9 contra 13,1). A combinação dá o erro menor, com 4 M10K a
   menos em vez de 8.
 
+## Ao lado do SAPHO
+
+Mesmo roteiro do Yosys, tile_cnn (`experiments/sapho_vs_npu/mede_yosys.py`,
+saída em `experiments/sapho_vs_npu/results/yosys.md`):
+
+| circuito | LUTs | registradores | multiplicadores | M10K | MLAB | latência (ciclos) |
+|---|---|---|---|---|---|---|
+| NPU, 1 MAC, memória exata | 685 | 220 | 1 | 25 | 0 | 21147 |
+| NPU, 1 MAC, pesos comprimidos (serial) | 721 | 317 | 1 | 17 | 0 | 268899 |
+| SAPHO com a CNN em C± | 3106 | 347 | 4 | 49 | 73 | 432695 |
+
+A pilha de dados do SAPHO fica em MLAB no Yosys e em 2054 registradores no
+Quartus: os registradores só se comparam no Quartus (2560 no SAPHO, 203 na
+NPU de antes). O erro da NPU contra o SAPHO (0,198 de média e 0,518 de
+máximo em 2000 pulsos, `experiments/sapho_vs_npu/results/compara.md`) não
+muda com a compressão, que não toca nos pesos.
+
 ## O que não cobre
 
 - Só a NPU de 1 MAC com a rede fixa em memória, sem `skip_zeros`. Com NM
