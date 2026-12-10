@@ -3,6 +3,7 @@ name = "siena"
 version = "0.1.0"
 description = "SIENA: Synthesis of Inference Engines for Neural Acceleration. The hardware of a fixed-point neural network, generated, checked bit for bit in AURORA and measured."
 readme = "README.md"
+license-files = ["LICENSE"]
 requires-python = ">=3.11"
 dependencies = []
 

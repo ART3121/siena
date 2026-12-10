@@ -140,3 +140,23 @@ Downloaded datasets stay out of git (`networks/*/dados/`):
   dataset (30 particles)" (Zenodo, DOI 10.5281/zenodo.3601436, CC BY 4.0).
 
 They are only needed to train, quantize or analyze again.
+
+## License
+
+SIENA is distributed under the [NIPS-CERN License](LICENSE), version 1.0:
+free to use, study and modify, also inside companies; redistribution without
+charge, under the same terms; commercial exploitation needs written
+authorization from NIPS-CERN. The Portuguese text prevails over the English
+translation.
+
+These files are not covered by it and keep their authors' terms. Their
+sources declare no license:
+
+- `networks/jet_tagger/`, `networks/jet_podada/`, `networks/jet_norm_lote/`:
+  the Keras models `KERAS_3layer*` from the hls4ml examples
+  (fastmachinelearning/example-models), and the `rede.json` and
+  `rede_fixa.json` taken from them.
+- `networks/tile_cnn/`: `modelo_cnn.keras` from
+  DiogoCardinot/RedeNeuralConvolucionalFPGA, `janelas.json` from the test
+  windows of the SAPHO port (ClethieB-cmd/sapho_cnn), and the `rede.json`
+  and `rede_fixa.json` taken from them.
