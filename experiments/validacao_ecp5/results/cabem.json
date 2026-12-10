@@ -1,0 +1,127 @@
+{
+ "conta": [
+  {
+   "circuito": "NPU, 1 MAC, sem compressão",
+   "LFE5U-25F": [
+    3,
+    "DP16KD"
+   ],
+   "LFE5U-45F": [
+    6,
+    "DP16KD"
+   ],
+   "LFE5U-85F": [
+    13,
+    "DP16KD"
+   ]
+  },
+  {
+   "circuito": "NPU, 1 MAC, pesos em Rice, serial",
+   "LFE5U-25F": [
+    5,
+    "DP16KD"
+   ],
+   "LFE5U-45F": [
+    9,
+    "DP16KD"
+   ],
+   "LFE5U-85F": [
+    18,
+    "DP16KD"
+   ]
+  },
+  {
+   "circuito": "NPU, 1 MAC, pesos em Rice, CH = 8",
+   "LFE5U-25F": [
+    5,
+    "DP16KD"
+   ],
+   "LFE5U-45F": [
+    9,
+    "DP16KD"
+   ],
+   "LFE5U-85F": [
+    18,
+    "DP16KD"
+   ]
+  },
+  {
+   "circuito": "SAPHO com a CNN em C±",
+   "LFE5U-25F": [
+    2,
+    "DP16KD"
+   ],
+   "LFE5U-45F": [
+    4,
+    "DP16KD"
+   ],
+   "LFE5U-85F": [
+    8,
+    "DP16KD"
+   ]
+  }
+ ],
+ "prova": [
+  {
+   "circuito": "NPU, 1 MAC, sem compressão",
+   "copias": 13,
+   "uso": {
+    "DCCA": 1,
+    "DP16KD": 208,
+    "GND": 1,
+    "MULT18X18D": 26,
+    "TRELLIS_COMB": 10750,
+    "TRELLIS_FF": 3198,
+    "TRELLIS_IO": 41,
+    "VCC": 1
+   },
+   "fmax": 35.20383071899414
+  },
+  {
+   "circuito": "NPU, 1 MAC, pesos em Rice, serial",
+   "copias": 18,
+   "uso": {
+    "DCCA": 1,
+    "DP16KD": 198,
+    "GND": 1,
+    "MULT18X18D": 36,
+    "TRELLIS_COMB": 15475,
+    "TRELLIS_FF": 6102,
+    "TRELLIS_IO": 41,
+    "VCC": 1
+   },
+   "fmax": 43.92515182495117
+  },
+  {
+   "circuito": "NPU, 1 MAC, pesos em Rice, CH = 8",
+   "copias": 18,
+   "uso": {
+    "DCCA": 1,
+    "DP16KD": 198,
+    "GND": 1,
+    "MULT18X18D": 36,
+    "TRELLIS_COMB": 24241,
+    "TRELLIS_FF": 6534,
+    "TRELLIS_IO": 41,
+    "VCC": 1
+   },
+   "fmax": 43.544525146484375
+  },
+  {
+   "circuito": "SAPHO com a CNN em C±",
+   "copias": 8,
+   "uso": {
+    "DCCA": 1,
+    "DP16KD": 200,
+    "GND": 1,
+    "MULT18X18D": 32,
+    "TRELLIS_COMB": 36669,
+    "TRELLIS_FF": 3408,
+    "TRELLIS_IO": 68,
+    "TRELLIS_RAMW": 280,
+    "VCC": 1
+   },
+   "fmax": 18.41077995300293
+  }
+ ]
+}

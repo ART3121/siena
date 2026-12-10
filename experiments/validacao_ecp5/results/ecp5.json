@@ -1,0 +1,366 @@
+{
+ "dispositivo": "LFE5U-85F-6BG381",
+ "alvo_mhz": 100,
+ "versoes": {
+  "yosys": "Yosys 0.71+220 (git sha1 0717fcbab, Release, Clang /usr/bin/clang++ 21.1.8)",
+  "nextpnr": "\"nextpnr-ecp5\" -- Next Generation Place and Route (Version nextpnr-0.11.1-147-g4a262a28)"
+ },
+ "circuitos": [
+  {
+   "circuito": "NPU, 1 MAC, sem compressão",
+   "pasta": "build/compressao_pesos/serial/tile_cnn_plana",
+   "topo": "net_tile_cnn",
+   "latencia": 21147,
+   "celulas_yosys": {
+    "$scopeinfo": 19,
+    "CCU2C": 150,
+    "DP16KD": 16,
+    "LUT4": 458,
+    "MULT18X18D": 2,
+    "PFUMX": 61,
+    "TRELLIS_FF": 246
+   },
+   "rodadas": [
+    {
+     "semente": 1,
+     "uso": {
+      "DCCA": 1,
+      "DP16KD": 16,
+      "GND": 1,
+      "MULT18X18D": 2,
+      "TRELLIS_COMB": 826,
+      "TRELLIS_FF": 246,
+      "TRELLIS_IO": 42,
+      "VCC": 1
+     },
+     "fmax": 41.96215057373047
+    },
+    {
+     "semente": 2,
+     "uso": {
+      "DCCA": 1,
+      "DP16KD": 16,
+      "GND": 1,
+      "MULT18X18D": 2,
+      "TRELLIS_COMB": 826,
+      "TRELLIS_FF": 246,
+      "TRELLIS_IO": 42,
+      "VCC": 1
+     },
+     "fmax": 43.67765808105469
+    },
+    {
+     "semente": 3,
+     "uso": {
+      "DCCA": 1,
+      "DP16KD": 16,
+      "GND": 1,
+      "MULT18X18D": 2,
+      "TRELLIS_COMB": 826,
+      "TRELLIS_FF": 246,
+      "TRELLIS_IO": 42,
+      "VCC": 1
+     },
+     "fmax": 42.186973571777344
+    },
+    {
+     "semente": 4,
+     "uso": {
+      "DCCA": 1,
+      "DP16KD": 16,
+      "GND": 1,
+      "MULT18X18D": 2,
+      "TRELLIS_COMB": 826,
+      "TRELLIS_FF": 246,
+      "TRELLIS_IO": 42,
+      "VCC": 1
+     },
+     "fmax": 44.53152847290039
+    },
+    {
+     "semente": 5,
+     "uso": {
+      "DCCA": 1,
+      "DP16KD": 16,
+      "GND": 1,
+      "MULT18X18D": 2,
+      "TRELLIS_COMB": 826,
+      "TRELLIS_FF": 246,
+      "TRELLIS_IO": 42,
+      "VCC": 1
+     },
+     "fmax": 44.27325439453125
+    }
+   ]
+  },
+  {
+   "circuito": "NPU, 1 MAC, pesos em Rice, serial",
+   "pasta": "build/compressao_pesos/serial/tile_cnn_rice",
+   "topo": "net_tile_cnn",
+   "latencia": 268899,
+   "celulas_yosys": {
+    "$scopeinfo": 20,
+    "CCU2C": 156,
+    "DP16KD": 11,
+    "LUT4": 467,
+    "MULT18X18D": 2,
+    "PFUMX": 23,
+    "TRELLIS_FF": 339
+   },
+   "rodadas": [
+    {
+     "semente": 1,
+     "uso": {
+      "DCCA": 1,
+      "DP16KD": 11,
+      "GND": 1,
+      "MULT18X18D": 2,
+      "TRELLIS_COMB": 855,
+      "TRELLIS_FF": 339,
+      "TRELLIS_IO": 42,
+      "VCC": 1
+     },
+     "fmax": 50.382911682128906
+    },
+    {
+     "semente": 2,
+     "uso": {
+      "DCCA": 1,
+      "DP16KD": 11,
+      "GND": 1,
+      "MULT18X18D": 2,
+      "TRELLIS_COMB": 855,
+      "TRELLIS_FF": 339,
+      "TRELLIS_IO": 42,
+      "VCC": 1
+     },
+     "fmax": 51.4033088684082
+    },
+    {
+     "semente": 3,
+     "uso": {
+      "DCCA": 1,
+      "DP16KD": 11,
+      "GND": 1,
+      "MULT18X18D": 2,
+      "TRELLIS_COMB": 855,
+      "TRELLIS_FF": 339,
+      "TRELLIS_IO": 42,
+      "VCC": 1
+     },
+     "fmax": 50.792362213134766
+    },
+    {
+     "semente": 4,
+     "uso": {
+      "DCCA": 1,
+      "DP16KD": 11,
+      "GND": 1,
+      "MULT18X18D": 2,
+      "TRELLIS_COMB": 855,
+      "TRELLIS_FF": 339,
+      "TRELLIS_IO": 42,
+      "VCC": 1
+     },
+     "fmax": 50.856937408447266
+    },
+    {
+     "semente": 5,
+     "uso": {
+      "DCCA": 1,
+      "DP16KD": 11,
+      "GND": 1,
+      "MULT18X18D": 2,
+      "TRELLIS_COMB": 855,
+      "TRELLIS_FF": 339,
+      "TRELLIS_IO": 42,
+      "VCC": 1
+     },
+     "fmax": 51.085567474365234
+    }
+   ]
+  },
+  {
+   "circuito": "NPU, 1 MAC, pesos em Rice, CH = 8",
+   "pasta": "build/compressao_pesos/ch8/tile_cnn_rice",
+   "topo": "net_tile_cnn",
+   "latencia": 86529,
+   "celulas_yosys": {
+    "$scopeinfo": 20,
+    "CCU2C": 167,
+    "DP16KD": 11,
+    "L6MUX21": 40,
+    "LUT4": 900,
+    "MULT18X18D": 2,
+    "PFUMX": 131,
+    "TRELLIS_FF": 363
+   },
+   "rodadas": [
+    {
+     "semente": 1,
+     "uso": {
+      "DCCA": 1,
+      "DP16KD": 11,
+      "GND": 1,
+      "MULT18X18D": 2,
+      "TRELLIS_COMB": 1326,
+      "TRELLIS_FF": 363,
+      "TRELLIS_IO": 42,
+      "VCC": 1
+     },
+     "fmax": 50.7897834777832
+    },
+    {
+     "semente": 2,
+     "uso": {
+      "DCCA": 1,
+      "DP16KD": 11,
+      "GND": 1,
+      "MULT18X18D": 2,
+      "TRELLIS_COMB": 1326,
+      "TRELLIS_FF": 363,
+      "TRELLIS_IO": 42,
+      "VCC": 1
+     },
+     "fmax": 51.6448860168457
+    },
+    {
+     "semente": 3,
+     "uso": {
+      "DCCA": 1,
+      "DP16KD": 11,
+      "GND": 1,
+      "MULT18X18D": 2,
+      "TRELLIS_COMB": 1326,
+      "TRELLIS_FF": 363,
+      "TRELLIS_IO": 42,
+      "VCC": 1
+     },
+     "fmax": 49.27322006225586
+    },
+    {
+     "semente": 4,
+     "uso": {
+      "DCCA": 1,
+      "DP16KD": 11,
+      "GND": 1,
+      "MULT18X18D": 2,
+      "TRELLIS_COMB": 1326,
+      "TRELLIS_FF": 363,
+      "TRELLIS_IO": 42,
+      "VCC": 1
+     },
+     "fmax": 50.80010223388672
+    },
+    {
+     "semente": 5,
+     "uso": {
+      "DCCA": 1,
+      "DP16KD": 11,
+      "GND": 1,
+      "MULT18X18D": 2,
+      "TRELLIS_COMB": 1326,
+      "TRELLIS_FF": 363,
+      "TRELLIS_IO": 42,
+      "VCC": 1
+     },
+     "fmax": 51.3663444519043
+    }
+   ]
+  },
+  {
+   "circuito": "SAPHO com a CNN em C±",
+   "pasta": "build/sapho_vs_npu/cnn_sapho/cnn_sapho",
+   "topo": "cnn_sapho",
+   "latencia": 432695,
+   "celulas_yosys": {
+    "$scopeinfo": 35,
+    "CCU2C": 579,
+    "DP16KD": 25,
+    "L6MUX21": 189,
+    "LUT4": 2884,
+    "MULT18X18D": 4,
+    "PFUMX": 564,
+    "TRELLIS_DPR16X4": 35,
+    "TRELLIS_FF": 426
+   },
+   "rodadas": [
+    {
+     "semente": 1,
+     "uso": {
+      "DCCA": 1,
+      "DP16KD": 25,
+      "GND": 1,
+      "MULT18X18D": 4,
+      "TRELLIS_COMB": 4480,
+      "TRELLIS_FF": 426,
+      "TRELLIS_IO": 68,
+      "TRELLIS_RAMW": 35,
+      "VCC": 1
+     },
+     "fmax": 20.519975662231445
+    },
+    {
+     "semente": 2,
+     "uso": {
+      "DCCA": 1,
+      "DP16KD": 25,
+      "GND": 1,
+      "MULT18X18D": 4,
+      "TRELLIS_COMB": 4480,
+      "TRELLIS_FF": 426,
+      "TRELLIS_IO": 68,
+      "TRELLIS_RAMW": 35,
+      "VCC": 1
+     },
+     "fmax": 19.962072372436523
+    },
+    {
+     "semente": 3,
+     "uso": {
+      "DCCA": 1,
+      "DP16KD": 25,
+      "GND": 1,
+      "MULT18X18D": 4,
+      "TRELLIS_COMB": 4480,
+      "TRELLIS_FF": 426,
+      "TRELLIS_IO": 68,
+      "TRELLIS_RAMW": 35,
+      "VCC": 1
+     },
+     "fmax": 19.733985900878906
+    },
+    {
+     "semente": 4,
+     "uso": {
+      "DCCA": 1,
+      "DP16KD": 25,
+      "GND": 1,
+      "MULT18X18D": 4,
+      "TRELLIS_COMB": 4480,
+      "TRELLIS_FF": 426,
+      "TRELLIS_IO": 68,
+      "TRELLIS_RAMW": 35,
+      "VCC": 1
+     },
+     "fmax": 19.90247917175293
+    },
+    {
+     "semente": 5,
+     "uso": {
+      "DCCA": 1,
+      "DP16KD": 25,
+      "GND": 1,
+      "MULT18X18D": 4,
+      "TRELLIS_COMB": 4480,
+      "TRELLIS_FF": 426,
+      "TRELLIS_IO": 68,
+      "TRELLIS_RAMW": 35,
+      "VCC": 1
+     },
+     "fmax": 19.99799919128418
+    }
+   ]
+  }
+ ]
+}
