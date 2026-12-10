@@ -1,12 +1,13 @@
 """Dataflow with a handshake input: one block of hardware per layer, sized by a number of multipliers.
 
 siena uses it for architecture = "dataflow" with input = "handshake"
-(target.multipliers). Each layer is one hardware/modules/sys/dense.v, with
-its own multipliers and its weights in its own memories, and the layers are
-chained by data, valid and ready: a layer takes the next sample when the one
-after it is ready, so the input waits when the accelerator is busy. The
-activations stay in registers between layers. Dense layers only (a network
-with conv1D goes to the NPU or to the stream input).
+(target.multipliers). Each layer is one
+hardware/modules/dataflow/handshake/dense.v, with its own multipliers and
+its weights in its own memories, and the layers are chained by data, valid
+and ready: a layer takes the next sample when the one after it is ready, so
+the input waits when the accelerator is busy. The activations stay in
+registers between layers. Dense layers only (a network with conv1D goes to
+the NPU or to the stream input).
 
 The planner splits the M multipliers among the layers for the lowest
 latency. A layer has NM MACs (outputs in parallel) of NP products per cycle
@@ -24,7 +25,7 @@ modules/ of the modules of hardware/modules/ it uses):
 
   net.v                 module net_NAME, one dense per layer
   camadaL_pesos.hex     the memories of layer L, in the format of
-  camadaL_vies.hex      hardware/modules/sys/dense.v
+  camadaL_vies.hex      hardware/modules/dataflow/handshake/dense.v
   net_tb.v              the testbench: the first N test samples of the
   net_x.hex, net_y.hex  network (all, when N is not given) and the outputs
                         the reference model gives for them

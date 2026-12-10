@@ -22,7 +22,7 @@ module weights_rice_serial #(
     parameter LB          = 3,          // bits of a layer index
     parameter QE          = 8,          // ones of the escape prefix
     parameter CH          = 1,          // not used: one bit per cycle
-    parameter MAX_DEPTH   = 0,          // see hardware/modules/mem/ram.v
+    parameter MAX_DEPTH   = 0,          // see hardware/modules/common/ram.v
     parameter STREAM_FILE = "",
     parameter TABLE_FILE  = ""
 )(

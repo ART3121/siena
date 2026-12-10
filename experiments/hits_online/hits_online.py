@@ -19,7 +19,7 @@ pacotes, 40 MHz), a cadeia:
   win_link     entrega as 7 palavras da janela mais antiga no link 1 do SAPHO
   SAPHO        o programa só repassa: toma_sync(0, cade_sync(1)) sete vezes e
                out(0, cade_sync(0)); o YANC e o processador ficam como são
-  link_sapho   o adaptador do link 0 para a NPU (hardware/modules/sys/)
+  link_sapho   o adaptador do link 0 para a NPU (hardware/modules/sapho/)
   net          a tile_cnn em série com M MACs, de siena/npu_fixed.py
 
 O HITS vem de SIENA_HITS ou, sem ela, de local/vendor/hits (um clone, fora do

@@ -34,8 +34,9 @@ $readmemb valer com o nome de arquivo de cada processador, e roda na pasta
 do processador, onde estão os .mif.
 
 Os SAPHOs com NPU são os conjuntos de demo_sapho_npu.py que já foram gerados
-e compilados: o processador, hardware/modules/sys/link_sapho.v e a rede em série,
-sintetizados juntos, e o processador sozinho, para ver quanto dele sobrou.
+e compilados: o processador, hardware/modules/sapho/link_sapho.v e a rede em
+série, sintetizados juntos, e o processador sozinho, para ver quanto dele
+sobrou.
 O conjunto é sintetizado da pasta dele, por causa dos caminhos dos .hex da
 rede, e os .mif do processador são copiados para lá (siena/simulate.py faz o mesmo
 quando simula).

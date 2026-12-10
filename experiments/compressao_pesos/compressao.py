@@ -4,7 +4,7 @@ Da raiz do repositório, com o OSS CAD Suite:
 
     python3 experiments/compressao_pesos/compressao.py [--rede PASTA ...] [--serial | --ch 4] [--sem-medir]
 
-A compressão está no gerador (compress_weights, siena/rice.py, hardware/modules/mem/weights_rice*.v).
+A compressão está no gerador (compress_weights, siena/rice.py, hardware/modules/npu/compress_weights/weights_rice*.v).
 Para cada rede (padrão: networks/tile_cnn e a tile_cnn com escala por camada de 20 bits de
 experiments/area_npu/redes/tile_cnn_camada20), em build/compressao_pesos/VARIANTE/ (serial, ch4...):
 

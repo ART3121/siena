@@ -433,8 +433,8 @@ trades time for it. For `tile_cnn`, 10944 weights of 20 bits:
 | tile_cnn, NPU, `macs = 1` | bits per weight | latency | LUTs | M10K |
 |---|---|---|---|---|
 | plain | 20 | 21147 cycles | 685 | 25 |
-| `compress_weights`, `decode_bits = 1` | 13.1 | 268899 cycles | 726 | 17 |
-| `compress_weights`, `decode_bits = 8` | 13.1 | 86529 cycles | 987 | 17 |
+| `compress_weights`, `decode_bits = 1` | 13.1 | 268899 cycles | 722 | 17 |
+| `compress_weights`, `decode_bits = 8` | 13.1 | 86529 cycles | 988 | 17 |
 
 (Yosys, Cyclone V; `experiments/compressao_pesos`.) The code depends on the
 weights: a network whose weights use their whole width gains less.
@@ -579,7 +579,7 @@ letters, digits and `_`, up to 64 characters.
 | `networks` | `loadable = true` | a list of folders | `[]` | the other networks the NPU must run, relative to this file, e.g. `["../jet_mlp_b"]` |
 | `skip_zeros` | always | `true`, `false` | `false` | skip the zero weights (for pruned networks); only with 1 MAC and no conv1D |
 | `block_depth` | `loadable = false` | `0`, `512`, `1024`, `2048`, `4096` | `0` | the deepest memory block configuration the weight memory may use (the Quartus `max_depth` attribute; Yosys ignores it). `0` leaves it to synthesis, which may take more M10K than needed: Quartus built 16384 x 20 from 8K x 1 blocks, 40 M10K where 32 fit. Shallower blocks take fewer M10K and a wider multiplexer on the output |
-| `compress_weights` | `loadable = false` | `true`, `false` | `false` | keep the weights Rice-coded, without loss, and decode them in hardware (`siena/rice.py`, `hardware/modules/mem/weights_rice*.v`): less memory, more cycles. Only with `macs = 1` and no `skip_zeros` |
+| `compress_weights` | `loadable = false` | `true`, `false` | `false` | keep the weights Rice-coded, without loss, and decode them in hardware (`siena/rice.py`, `hardware/modules/npu/compress_weights/weights_rice*.v`): less memory, more cycles. Only with `macs = 1` and no `skip_zeros` |
 | `decode_bits` | `compress_weights = true` | `1`, `2`, `4`, `8` | `1` | bits the decoder reads per cycle after the first ones of a code: `1` is the smallest decoder; more bits, more LUTs and fewer cycles |
 | `host` | always | `"none"`, `"sapho"` | `"none"` | `"sapho"`: the NPU on link 0 of a SAPHO processor; with the network fixed in memory and no `skip_zeros` |
 | `sapho_program` | `host = "sapho"` | `"loop"`, `"unrolled"` | `"loop"` | the processor's program: loops, or one line per word (fewer cycles, larger program) |

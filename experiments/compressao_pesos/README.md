@@ -18,8 +18,8 @@ chave `compress_weights` do `siena.toml`, com `decode_bits` (`docs/guide.md`).
 |---|---|
 | `compressao.py` | gera com o siena a NPU de 1 MAC sem e com `compress_weights`, testa e mede |
 | `siena/rice.py` | o código: escolhe k e QE, codifica, confere a volta, conta os ciclos |
-| `hardware/modules/mem/weights_rice_serial.v` | descompressor de um bit por ciclo, num registrador de deslocamento (`decode_bits = 1`) |
-| `hardware/modules/mem/weights_rice.v` | descompressor que lê CH bits por ciclo de uma janela de duas palavras (`decode_bits` = 2, 4 ou 8) |
+| `hardware/modules/npu/compress_weights/weights_rice_serial.v` | descompressor de um bit por ciclo, num registrador de deslocamento (`decode_bits = 1`) |
+| `hardware/modules/npu/compress_weights/weights_rice.v` | descompressor que lê CH bits por ciclo de uma janela de duas palavras (`decode_bits` = 2, 4 ou 8) |
 | `results/compressao_*.md`, `.json` | a saída de cada rodada |
 
 ## O código
@@ -38,7 +38,7 @@ o k e a primeira palavra de cada camada.
 ## O hardware
 
 A NPU lê os pesos de uma camada em ordem, e numa conv1D volta ao primeiro
-a cada posição (`hardware/modules/core/npu_agu.v`: o endereço só avança
+a cada posição (`hardware/modules/npu/npu_agu.v`: o endereço só avança
 de um ou volta ao início da camada). O descompressor faz o mesmo:
 recomeça no início da camada (`restart`) quando a FSM começa uma camada ou
 quando a conv1D volta, e entrega os pesos em sequência. Enquanto o próximo
@@ -86,10 +86,10 @@ ramo `quartus-area`).
 
 As tabelas desta seção foram medidas com a primeira versão, a que mudava a
 cópia gerada. O siena gera o mesmo circuito: o mesmo fluxo, a mesma tabela,
-as mesmas ligações e a mesma latência. O Yosys, porém, dá 726 LUTs no serial
-e 987 com CH = 8, 5 e 2 a mais, só pela ordem dos arquivos na síntese: com
-os arquivos gerados pelo siena na ordem antiga, o serial volta a 721. A
-linha "janela, CH = 1" é só da primeira versão. No gerador,
+as mesmas ligações e a mesma latência. O Yosys, porém, dá 722 LUTs no serial
+e 988 com CH = 8, 1 e 3 a mais, só pela ordem em que lê os arquivos: o siena
+passa os módulos em ordem de nome de arquivo, e a primeira versão os passava
+em outra ordem. A linha "janela, CH = 1" é só da primeira versão. No gerador,
 `decode_bits = 1` é o serial, que leva os mesmos ciclos com menos LUTs.
 
 Os pesos de hoje (FW = 14) ocupam 13,1 bits cada no fluxo: 7144 palavras de

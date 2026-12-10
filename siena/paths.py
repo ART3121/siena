@@ -44,7 +44,7 @@ QUARTUS = GERADO / "quartus"
 REDES = RAIZ / "networks"
 MEDIDAS = RAIZ / "results"
 
-MODULOS = [str(p) for p in sorted((HARDWARE / "modules").glob("*/*.v"))]
+MODULOS = [str(p) for p in sorted((HARDWARE / "modules").rglob("*.v"))]
 
 # an instance line: the module name, then a parameter list or an instance name and its port list
 INSTANCIA = re.compile(r"^\s*(\w+)\s*(?:#\s*\(|\w+\s*\()", re.M)
@@ -146,7 +146,9 @@ def modulos_usados(fontes):
             if m and m not in usados:
                 usados.append(m)
                 falta.append(m)
-    return sorted(usados)
+    # in the order of the file names, not of the folders: Yosys gives a few LUTs more or less with the
+    # order it reads the files in, and moving a module to another folder must not change the area
+    return sorted(usados, key=lambda m: m.name)
 
 
 def arquivos_do_projeto(destino):
@@ -168,6 +170,9 @@ def fecha_projeto(destino, fontes=(), topo=None, tb=None):
     for velho in sorted((destino / "modules").glob("**/*.v")):
         if rel(velho) not in copias:
             velho.unlink()
+    for pasta in sorted((destino / "modules").glob("**/"), reverse=True):   # the folders left empty
+        if pasta.is_dir() and not any(pasta.iterdir()):
+            pasta.rmdir()
     _muda_projeto(destino, sources=copias + list(fontes), top=topo, testbench=tb)
     return destino
 

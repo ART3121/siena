@@ -76,9 +76,14 @@ SIENA's own hardware and what SIENA generates never share a folder.
 | Path | What it holds |
 |---|---|
 | `hardware/` | **SIENA's own hardware**, written by hand, with an AURORA project (`siena.spf`) to simulate the modules |
-| `hardware/modules/core/` | units: `mac`, `mac_par`, `requant`, `lane_dec`, the pieces of the NPU (`npu_*`), of the handshake dataflow layer (`dense_*`, `x_rot_reg`), of the stream dataflow layer (`stream_*`, `mac_tree`, `delay`) and of the SAPHO link (`link_*`) |
-| `hardware/modules/mem/` | `rom`, `ram`, the NPU activation memory, and the decoders of the Rice-coded weights (`weights_rice_serial`, `weights_rice`) |
-| `hardware/modules/sys/` | blocks that only connect units: `dense` (one layer of the handshake dataflow), `stream_layer` (one layer of the stream dataflow) and `link_sapho` (the SAPHO link to an NPU) |
+| `hardware/modules/common/` | pieces tied to no architecture: `requant` and `requant_bank` (both use them), `ram` (the memories of the NPU) and `rom` (the weights of the dataflow) |
+| `hardware/modules/npu/` | the NPU: `mac`, `lane_dec`, the activation memory and the pieces of `npu_*` the compiler picks for a network (the conv1D window and padding among them) |
+| `hardware/modules/npu/loadable/` | only with `loadable = true`: `npu_ninputs` |
+| `hardware/modules/npu/skip_zeros/` | only with `skip_zeros = true`: `npu_agu_sparse`, `npu_lanes_sparse` |
+| `hardware/modules/npu/compress_weights/` | only with `compress_weights = true`: the decoders of the Rice-coded weights (`weights_rice_serial`, `weights_rice`) |
+| `hardware/modules/dataflow/handshake/` | the dataflow with `input = "handshake"`: `dense` (one layer) and its pieces (`dense_*`, `x_rot_reg`, `mac_par`) |
+| `hardware/modules/dataflow/stream/` | the dataflow with `input = "stream"`: `stream_layer` (one layer) and its pieces (`stream_*`, `mac_tree`, `delay`) |
+| `hardware/modules/sapho/` | the link of a SAPHO processor, outside the accelerator: `link_sapho` and its pieces (`link_*`), used with `host = "sapho"` |
 | `hardware/tb/` | testbenches of the modules; `vectors/` is written by `tools/gera_vetores.py` |
 | `build/` | **what SIENA generates** (not in git): one folder per accelerator, with its `siena.json` (sources, top module, testbench) and a copy, in `modules/`, of the modules of `hardware/modules/` it uses. A folder can be sent alone: it simulates and synthesizes without the repository |
 | `siena/` | **the `siena` package and command**. The generators, one module per architecture and option: `npu_compiler` (sizing, commands, the loadable NPU), `npu_writer` (the NPU top), `npu_fixed` (the network fixed in memory), `rice` (the code of the compressed weights), `npu_sapho` (on a SAPHO processor), `dataflow_handshake`, `dataflow_stream`. Around them: the reference model, simulation, synthesis, tool discovery, the configuration and the command line; `templates/` holds the testbenches it fills |
@@ -100,7 +105,7 @@ top uses.
 SIENA's own modules, from `hardware/`, with Icarus:
 
 ```sh
-iverilog -grelative-include -I . -s dense_tb -o dense_tb.vvp modules/*/*.v tb/dense_tb.v
+iverilog -grelative-include -I . -s dense_tb -o dense_tb.vvp $(find modules -name '*.v') tb/dense_tb.v
 vvp -n dense_tb.vvp                      # also mac_tb, link_sapho_tb
 ```
 

@@ -2,7 +2,7 @@
   "metadata": {
     "projectName": "siena",
     "createdAt": "2026-12-03T21:53:45.858Z",
-    "lastModified": "2026-12-07T22:05:54.274Z",
+    "lastModified": "2026-12-10T14:58:17.614Z",
     "computerName": "",
     "appVersion": "aurora 1.1.0",
     "projectPath": "/home/aaraujo/Projetos/siena/hardware"
@@ -11,142 +11,187 @@
     "basePath": "/home/aaraujo/Projetos/siena/hardware",
     "processors": [],
     "folders": [],
-    "topLevelFile": "modules/sys/dense.v",
+    "topLevelFile": "modules/dataflow/handshake/dense.v",
     "testbenchFile": "tb/link_sapho_tb.v",
     "synthesizableFiles": [
       {
-        "name": "dense_out.v",
-        "path": "modules/core/dense_out.v",
-        "isTopLevel": false
-      },
-      {
-        "name": "dense_pipe.v",
-        "path": "modules/core/dense_pipe.v",
-        "isTopLevel": false
-      },
-      {
-        "name": "dense_seq.v",
-        "path": "modules/core/dense_seq.v",
-        "isTopLevel": false
-      },
-      {
-        "name": "lane_dec.v",
-        "path": "modules/core/lane_dec.v",
-        "isTopLevel": false
-      },
-      {
-        "name": "link_rx.v",
-        "path": "modules/core/link_rx.v",
-        "isTopLevel": false
-      },
-      {
-        "name": "link_store.v",
-        "path": "modules/core/link_store.v",
-        "isTopLevel": false
-      },
-      {
-        "name": "link_tx.v",
-        "path": "modules/core/link_tx.v",
-        "isTopLevel": false
-      },
-      {
-        "name": "mac.v",
-        "path": "modules/core/mac.v",
-        "isTopLevel": false
-      },
-      {
-        "name": "mac_par.v",
-        "path": "modules/core/mac_par.v",
-        "isTopLevel": false
-      },
-      {
-        "name": "npu_agu.v",
-        "path": "modules/core/npu_agu.v",
-        "isTopLevel": false
-      },
-      {
-        "name": "npu_agu_sparse.v",
-        "path": "modules/core/npu_agu_sparse.v",
-        "isTopLevel": false
-      },
-      {
-        "name": "npu_cfg_dec.v",
-        "path": "modules/core/npu_cfg_dec.v",
-        "isTopLevel": false
-      },
-      {
-        "name": "npu_fsm.v",
-        "path": "modules/core/npu_fsm.v",
-        "isTopLevel": false
-      },
-      {
-        "name": "npu_lanes_full.v",
-        "path": "modules/core/npu_lanes_full.v",
-        "isTopLevel": false
-      },
-      {
-        "name": "npu_lanes_sparse.v",
-        "path": "modules/core/npu_lanes_sparse.v",
-        "isTopLevel": false
-      },
-      {
-        "name": "npu_ninputs.v",
-        "path": "modules/core/npu_ninputs.v",
-        "isTopLevel": false
-      },
-      {
-        "name": "npu_out.v",
-        "path": "modules/core/npu_out.v",
-        "isTopLevel": false
-      },
-      {
-        "name": "npu_pad.v",
-        "path": "modules/core/npu_pad.v",
-        "isTopLevel": false
-      },
-      {
-        "name": "npu_window.v",
-        "path": "modules/core/npu_window.v",
+        "name": "ram.v",
+        "path": "modules/common/ram.v",
         "isTopLevel": false
       },
       {
         "name": "requant.v",
-        "path": "modules/core/requant.v",
+        "path": "modules/common/requant.v",
         "isTopLevel": false
       },
       {
         "name": "requant_bank.v",
-        "path": "modules/core/requant_bank.v",
-        "isTopLevel": false
-      },
-      {
-        "name": "x_rot_reg.v",
-        "path": "modules/core/x_rot_reg.v",
-        "isTopLevel": false
-      },
-      {
-        "name": "npu_act_mem.v",
-        "path": "modules/mem/npu_act_mem.v",
-        "isTopLevel": false
-      },
-      {
-        "name": "ram.v",
-        "path": "modules/mem/ram.v",
+        "path": "modules/common/requant_bank.v",
         "isTopLevel": false
       },
       {
         "name": "rom.v",
-        "path": "modules/mem/rom.v",
+        "path": "modules/common/rom.v",
         "isTopLevel": false
       },
       {
         "name": "dense.v",
-        "path": "modules/sys/dense.v",
-        "isTopLevel": true
+        "path": "modules/dataflow/handshake/dense.v",
+        "isTopLevel": false
+      },
+      {
+        "name": "dense_out.v",
+        "path": "modules/dataflow/handshake/dense_out.v",
+        "isTopLevel": false
+      },
+      {
+        "name": "dense_pipe.v",
+        "path": "modules/dataflow/handshake/dense_pipe.v",
+        "isTopLevel": false
+      },
+      {
+        "name": "dense_seq.v",
+        "path": "modules/dataflow/handshake/dense_seq.v",
+        "isTopLevel": false
+      },
+      {
+        "name": "mac_par.v",
+        "path": "modules/dataflow/handshake/mac_par.v",
+        "isTopLevel": false
+      },
+      {
+        "name": "x_rot_reg.v",
+        "path": "modules/dataflow/handshake/x_rot_reg.v",
+        "isTopLevel": false
+      },
+      {
+        "name": "delay.v",
+        "path": "modules/dataflow/stream/delay.v",
+        "isTopLevel": false
+      },
+      {
+        "name": "mac_tree.v",
+        "path": "modules/dataflow/stream/mac_tree.v",
+        "isTopLevel": false
+      },
+      {
+        "name": "stream_layer.v",
+        "path": "modules/dataflow/stream/stream_layer.v",
+        "isTopLevel": false
+      },
+      {
+        "name": "stream_out.v",
+        "path": "modules/dataflow/stream/stream_out.v",
+        "isTopLevel": false
+      },
+      {
+        "name": "stream_sel.v",
+        "path": "modules/dataflow/stream/stream_sel.v",
+        "isTopLevel": false
+      },
+      {
+        "name": "stream_seq.v",
+        "path": "modules/dataflow/stream/stream_seq.v",
+        "isTopLevel": false
+      },
+      {
+        "name": "stream_window.v",
+        "path": "modules/dataflow/stream/stream_window.v",
+        "isTopLevel": false
+      },
+      {
+        "name": "weights_rice.v",
+        "path": "modules/npu/compress_weights/weights_rice.v",
+        "isTopLevel": false
+      },
+      {
+        "name": "weights_rice_serial.v",
+        "path": "modules/npu/compress_weights/weights_rice_serial.v",
+        "isTopLevel": false
+      },
+      {
+        "name": "lane_dec.v",
+        "path": "modules/npu/lane_dec.v",
+        "isTopLevel": false
+      },
+      {
+        "name": "npu_ninputs.v",
+        "path": "modules/npu/loadable/npu_ninputs.v",
+        "isTopLevel": false
+      },
+      {
+        "name": "mac.v",
+        "path": "modules/npu/mac.v",
+        "isTopLevel": false
+      },
+      {
+        "name": "npu_act_mem.v",
+        "path": "modules/npu/npu_act_mem.v",
+        "isTopLevel": false
+      },
+      {
+        "name": "npu_agu.v",
+        "path": "modules/npu/npu_agu.v",
+        "isTopLevel": false
+      },
+      {
+        "name": "npu_cfg_dec.v",
+        "path": "modules/npu/npu_cfg_dec.v",
+        "isTopLevel": false
+      },
+      {
+        "name": "npu_fsm.v",
+        "path": "modules/npu/npu_fsm.v",
+        "isTopLevel": false
+      },
+      {
+        "name": "npu_lanes_full.v",
+        "path": "modules/npu/npu_lanes_full.v",
+        "isTopLevel": false
+      },
+      {
+        "name": "npu_out.v",
+        "path": "modules/npu/npu_out.v",
+        "isTopLevel": false
+      },
+      {
+        "name": "npu_pad.v",
+        "path": "modules/npu/npu_pad.v",
+        "isTopLevel": false
+      },
+      {
+        "name": "npu_window.v",
+        "path": "modules/npu/npu_window.v",
+        "isTopLevel": false
+      },
+      {
+        "name": "npu_agu_sparse.v",
+        "path": "modules/npu/skip_zeros/npu_agu_sparse.v",
+        "isTopLevel": false
+      },
+      {
+        "name": "npu_lanes_sparse.v",
+        "path": "modules/npu/skip_zeros/npu_lanes_sparse.v",
+        "isTopLevel": false
+      },
+      {
+        "name": "link_rx.v",
+        "path": "modules/sapho/link_rx.v",
+        "isTopLevel": false
       },
       {
         "name": "link_sapho.v",
-        "path": "modules/sys/link_sapho.v",
+        "path": "modules/sapho/link_sapho.v",
+        "isTopLevel": false
+      },
+      {
+        "name": "link_store.v",
+        "path": "modules/sapho/link_store.v",
+        "isTopLevel": false
+      },
+      {
+        "name": "link_tx.v",
+        "path": "modules/sapho/link_tx.v",
         "isTopLevel": false
       }
     ],

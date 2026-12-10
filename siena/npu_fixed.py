@@ -89,7 +89,7 @@ def gera_serie(pasta, mult=1, jatos=None, esparsa=False, dentro=None, saida=None
     """escreve o circuito em série e o testbench; devolve a pasta, os parâmetros e os ciclos previstos.
     Com `dentro`, uma pasta dentro do projeto de outro circuito, escreve só a rede (net.v, npu.v e as
     memórias) ali, sem testbench e sem projeto próprio. `bloco` é o MAX_DEPTH da memória de pesos
-    (hardware/modules/mem/ram.v); 0 deixa a síntese escolher. `rice`, de 0 (sem compressão), são os
+    (hardware/modules/common/ram.v); 0 deixa a síntese escolher. `rice`, de 0 (sem compressão), são os
     bits que o descompressor lê por ciclo (decode_bits): os pesos ficam em Rice, e npu["RICE"] diz como"""
     pasta = pathlib.Path(pasta)
     rede = json.load(open(pasta / "rede_fixa.json", encoding="utf-8"))

@@ -3,12 +3,11 @@
 siena uses it for architecture = "npu" with host = "sapho": target.macs,
 target.sapho_program and target.sapho_word_bits. The network (dense or
 conv1D layers) becomes the NPU with the network fixed in memory, of
-npu_fixed.py, with M MACs, on link 0 of a SAPHO
-processor, behind hardware/modules/sys/link_sapho.v. The processor's program
-does none of the network's computation: it reads the inputs on port 0,
-hands each one over with toma_sync, takes the outputs with cade_sync and
-writes them on port 0. YANC and the processor are used as they
-are, unchanged.
+npu_fixed.py, with M MACs, on link 0 of a SAPHO processor, behind
+hardware/modules/sapho/link_sapho.v. The processor's program does none
+of the network's computation: it reads the inputs on port 0, hands each one
+over with toma_sync, takes the outputs with cade_sync and writes them on
+port 0. YANC and the processor are used as they are, unchanged.
 
 The program has two forms. By default ("loop"), one loop for the inputs and
 another for the outputs: the program does not grow with the network, and
@@ -70,7 +69,7 @@ def fonte(rede, ne, ns, bits, sem_laco):
                  "        " + devolve if ns == 1 else "        for (j = 0; j < %d; j++) %s" % (ns, devolve)]
     return "\n".join([
         "// Escrito por siena/npu_sapho.py: não editar.",
-        "// A rede %s roda na NPU que está no link 0 (hardware/modules/sys/link_sapho.v)." % rede,
+        "// A rede %s roda na NPU que está no link 0 (hardware/modules/sapho/link_sapho.v)." % rede,
         "// Lê as %d entradas de uma janela na porta 0, entrega à NPU, pega as %d" % (ne, ns),
         "// saídas e escreve na porta 0.",
         "#NUBITS %d" % bits, "#NUIOIN 1", "#NUIOOU 1", "",

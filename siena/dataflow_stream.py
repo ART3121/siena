@@ -14,19 +14,19 @@ The input:
   first layer conv1D  one time step per sample (the channels of one moment,
                       one value for a calorimeter channel). The circuit keeps
                       the last W time steps in a window (hardware/modules/
-                      core/stream_window.v), W the time steps the first layer
-                      reads, and computes the network on that window at every
-                      sample: one output per sample. After reset the window
-                      is zeros.
+                      dataflow/stream/stream_window.v), W the time steps the
+                      first layer reads, and computes the network on that
+                      window at every sample: one output per sample. After
+                      reset the window is zeros.
   first layer dense   the whole input vector per sample.
 
-Every layer is a hardware/modules/sys/stream_layer.v: NM lanes of NP
-products per cycle, E = ceil(jobs / NM) * ceil(terms / NP) cycles per sample,
-where a dense layer has one job per output and a conv1D one per position and
-filter. The planner (plan) gives each layer, on its own, the fewest
-multipliers NM * NP with E <= K; on a tie, the smaller NP (a shorter adder
-tree), then the smaller E. The layers work on different samples at once, so
-the network takes a sample every K cycles; the latency is
+Every layer is a hardware/modules/dataflow/stream/stream_layer.v: NM lanes of
+NP products per cycle, E = ceil(jobs / NM) * ceil(terms / NP) cycles per
+sample, where a dense layer has one job per output and a conv1D one per
+position and filter. The planner (plan) gives each layer, on its own, the
+fewest multipliers NM * NP with E <= K; on a tie, the smaller NP (a shorter
+adder tree), then the smaller E. The layers work on different samples at once,
+so the network takes a sample every K cycles; the latency is
 
     1 + sum over the layers of (E + clog2(NP) + 4) cycles.
 

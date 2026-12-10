@@ -6,7 +6,7 @@ testado. O que é medido, estimado ou deduzido está marcado.
 ## A ideia
 
 Hoje o processador SAPHO e a NPU rodam no mesmo relógio, e
-`hardware/modules/sys/link_sapho.v` supõe isso. Se um dos dois fecha numa frequência
+`hardware/modules/sapho/link_sapho.v` supõe isso. Se um dos dois fecha numa frequência
 menor, o outro fica preso a ela. A ideia é cada bloco no relógio que ele
 aguenta, com o cruzamento entre os dois relógios feito no adaptador. Para o
 programa nada muda: ele chama `cade` e a resposta aparece, só que antes.

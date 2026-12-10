@@ -4,8 +4,8 @@
 // Author:      Arthur Araújo Martins
 // Date:        2026-12-05
 //
-// Description: Checks modules/sys/link_sapho.v alone, with no processor and
-//              no network: both sides are models that follow the protocol
+// Description: Checks modules/sapho/link_sapho.v alone, with no processor
+//              and no network: both sides are models that follow the protocol
 //              and get in the way on purpose.
 //                writer   plays the processor's toma: flips toma with the
 //                         word on toma_dado, waits for valeu to match and

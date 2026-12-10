@@ -61,7 +61,7 @@ de 2 fatias de 8K, e daria os mesmos 40 blocos.
 
 A opção nova `block_depth` (em `[target]`, só com a rede fixa em memória)
 passa ao Quartus o atributo `max_depth` na memória de pesos
-(`hardware/modules/mem/ram.v`, parâmetro `MAX_DEPTH`): a configuração de
+(`hardware/modules/common/ram.v`, parâmetro `MAX_DEPTH`): a configuração de
 bloco mais funda que ele pode usar. Valores: 0 (livre, o padrão), 512,
 1024, 2048, 4096. O valor do atributo tem de ser literal, então `ram.v` tem
 um ramo de `generate` por valor. O Yosys ignora o atributo.
@@ -95,7 +95,7 @@ Com frações diferentes, cada camada desloca o acumulador por um valor
 diferente, e a NPU gera o deslocador variável. Ele cobria de 0 a 63 (6
 bits no comando). Agora o deslocamento é `SHIFT_MIN` mais um campo de `SB`
 bits no comando, só a faixa que as camadas usam (`siena/npu_compiler.py`,
-`hardware/modules/core/requant.v`): de 14 a 18 com P = 20, 3 bits. Uma
+`hardware/modules/common/requant.v`): de 14 a 18 com P = 20, 3 bits. Uma
 rede com o mesmo deslocamento em todas as camadas fica como antes, sem
 deslocador.
 
@@ -133,7 +133,16 @@ registradores / M10K), só onde algo mudou:
 | tile_cnn, escala por camada, 18 bits | 1 | 691 / 214 / 39 | 606 / 213 / 30 |
 
 jet_conv, jet_mlp_b, jet_norm_lote, jet_podada e jet_tagger sobre o SAPHO
-dão os mesmos números antes e depois. As três redes dataflow passam no
+dão os mesmos números antes e depois.
+
+Desde a reorganização de `hardware/modules/` por arquitetura, o siena passa
+os módulos ao Yosys em ordem de nome de arquivo, e não mais de pasta. O
+circuito é o mesmo, arquivo por arquivo, e os testes, a latência, os
+registradores e os blocos de memória não mudam, mas o Yosys conta alguns
+LUTs a mais ou a menos com a ordem: tile_cnn com 16 MACs 5705 (5695 na
+tabela), jet_norm_lote 3588 (3592), jet_tagger carregável 447 (446), escala
+por camada 746 (744) e 620 (619). As outras configurações dão os mesmos
+números. As três redes dataflow passam no
 teste. "Antes", nas duas linhas de escala por camada, é o gerador antigo
 (memória em potência de 2, deslocador de 0 a 63) com a quantização nova.
 

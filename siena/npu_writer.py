@@ -13,7 +13,7 @@ relative to its circuit's project ("." for the project's own folder),
 (comandos.hex, pesos.hex, vies.hex) and the number of inputs is a constant.
 
 With npu["RICE"] (compress_weights) the weight memory is a decoder of the
-Rice-coded weights (hardware/modules/mem/weights_rice*.v, from pesos_rice.hex
+Rice-coded weights (hardware/modules/npu/compress_weights/, from pesos_rice.hex
 and rice_camadas.hex), and the NPU waits for it: the address generator and
 the MAC lanes run on run & w_ok, so the next weight is there when they move.
 """
@@ -95,7 +95,7 @@ def npu_v(npu, fixa=None):
     v += [
          "//              %s" % ("Network fixed in memory (the .hex files next to this file); the load port is unused."
                                  if fixa else "The network is loaded through the cfg port."),
-         "//              Modules and memory formats: hardware/modules/core/npu_*.v and",
+         "//              Modules and memory formats: hardware/modules/npu/ and",
          "//              siena/npu_compiler.py.",
          LINHA,
          "module npu (",

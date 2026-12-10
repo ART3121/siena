@@ -104,7 +104,7 @@ def main():
     texto = ["# O SAPHO com a NPU no link", "",
              "Escrito por experiments/demo_sapho_npu.py. Em cada conjunto, um processador SAPHO lê a janela em",
              "`in(0)`, entrega à NPU pelo link 0 (`toma_sync`), pega as saídas (`cade_sync`) e escreve em",
-             "`out(0)`; entre os dois fica hardware/modules/sys/link_sapho.v. O testbench de build/sapho_NOME/",
+             "`out(0)`; entre os dois fica hardware/modules/sapho/link_sapho.v. O testbench de build/sapho_NOME/",
              "confere as saídas contra o modelo de referência e conta os ciclos. A latência vai do ciclo em",
              "que o programa pede a primeira entrada ao ciclo em que entrega a última saída, e sai em três",
              "trechos: a entrega (até a NPU receber a última entrada), a rede (daí ao fim da NPU) e a",

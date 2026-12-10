@@ -2,10 +2,10 @@
 
 The NPU with one MAC and the network fixed in memory reads the weights of a
 layer in order, and a conv1D goes back to the layer's first weight at every
-position (hardware/modules/core/npu_agu.v). In that order the weights can be
+position (hardware/modules/npu/npu_agu.v). In that order the weights can be
 kept as a stream of variable-length codes and decoded as the MAC asks for
-them (hardware/modules/mem/weights_rice*.v). No weight changes: the decoder
-gives back the same integers, and the test stays bit for bit.
+them (hardware/modules/npu/compress_weights/). No weight changes: the
+decoder gives back the same integers, and the test stays bit for bit.
 
 The code. A weight w becomes u = 2w (w >= 0) or -2w - 1 (w < 0), a number
 without sign that is small when |w| is small. With the layer's parameter k,
