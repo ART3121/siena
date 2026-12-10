@@ -20,20 +20,27 @@ gera_serie() writes:
   npu.v                 the NPU top, with only the blocks the network uses
   comandos.hex          the memories: one command per layer, the weights and
   pesos.hex, vies.hex   the biases in the order the NPU reads them
+  pesos_rice.hex,       with compress_weights, in place of pesos.hex: the
+  rice_camadas.hex      weights Rice-coded and the table of the layers
+                        (siena/rice.py)
   net_tb.v              the testbench (templates/npu_fixed_tb.v.template)
   net_x.hex, net_y.hex  the test samples and the outputs the reference model
                         gives for them, with every layer saturated at XB bits
 
 With `dentro`, a folder inside the project of another circuit (npu_sapho.py),
 it writes only the NPU there, with no testbench and no project of its own.
+
+With `rice` (compress_weights, one MAC, no skip_zeros) the weight memory
+keeps the weights Rice-coded, without loss, and a decoder gives them to the
+MAC: less memory, more cycles (siena/rice.py, experiments/compressao_pesos).
 """
 import json
 import pathlib
 
-from . import npu_compiler, npu_writer
+from . import npu_compiler, npu_writer, rice as rice_code
 from .reference import camada as passa_camada
 
-from .paths import MODELOS, rel, pasta_saida, fecha_projeto
+from .paths import MODELOS, SienaError, rel, pasta_saida, fecha_projeto
 
 
 def teto(a, b):
@@ -51,18 +58,48 @@ def latencia_serie(camadas, nm):
         npu_compiler.posicoes(c) * c["entradas"] * teto(c["saidas"], nm) + 4 for c in camadas)
 
 
+def latencia_rice(camadas, partes, fluxo, wb, ch):
+    """ciclos da série de 1 MAC com os pesos em Rice: a cada posição, o descompressor recomeça a camada e
+    leva os ciclos dos códigos dela (siena/rice.py); o MAC espera por ele"""
+    recomeco = rice_code.RESTART["serial" if ch == 1 else "window"]
+    return npu_compiler.ativacoes_entrada(camadas[0]) + sum(
+        npu_compiler.posicoes(c) * (rice_code.layer_cycles(p, k, fluxo["qe"], wb, ch) + recomeco) + 4
+        for c, p, k in zip(camadas, partes, fluxo["k"]))
 
-def gera_serie(pasta, mult=1, jatos=None, esparsa=False, dentro=None, saida=None, bloco=0):
+
+def comprime(camadas, pesos, wb):
+    """os pesos de 1 MAC (na ordem da memória) em Rice: o fluxo de rice.compress, com os pesos de cada
+    camada e a profundidade da memória"""
+    contas = [c["entradas"] * c["saidas"] for c in camadas]
+    if sum(contas) != len(pesos):
+        raise SienaError("compress_weights: the weight memory has %d words and the layers %d weights"
+                         % (len(pesos), sum(contas)))
+    partes, i, m = [], 0, (1 << wb) - 1
+    for n in contas:
+        cru = [x & m for x in pesos[i:i + n]]
+        partes.append([w - (1 << wb) if w >> (wb - 1) else w for w in cru])
+        i += n
+    fluxo = rice_code.compress(partes, wb)
+    # o descompressor lê até 2 palavras adiante: duas palavras de folga no fim
+    fluxo.update(partes=partes, WW=rice_code.WORD, DEPTH=len(fluxo["words"]) + 2)
+    return fluxo
+
+
+def gera_serie(pasta, mult=1, jatos=None, esparsa=False, dentro=None, saida=None, bloco=0, rice=0):
     """escreve o circuito em série e o testbench; devolve a pasta, os parâmetros e os ciclos previstos.
     Com `dentro`, uma pasta dentro do projeto de outro circuito, escreve só a rede (net.v, npu.v e as
     memórias) ali, sem testbench e sem projeto próprio. `bloco` é o MAX_DEPTH da memória de pesos
-    (hardware/modules/mem/ram.v); 0 deixa a síntese escolher"""
+    (hardware/modules/mem/ram.v); 0 deixa a síntese escolher. `rice`, de 0 (sem compressão), são os
+    bits que o descompressor lê por ciclo (decode_bits): os pesos ficam em Rice, e npu["RICE"] diz como"""
     pasta = pathlib.Path(pasta)
     rede = json.load(open(pasta / "rede_fixa.json", encoding="utf-8"))
     camadas = rede["camadas"]
     nm = npu_compiler.macs_uteis(camadas, mult)
     npu, [(pesos, vies)] = npu_compiler.dimensiona([rede], nm, esparsa)
     npu["BLOCK_DEPTH"] = bloco
+    if rice and (nm != 1 or esparsa):
+        raise SienaError("compress_weights needs a single MAC and no skip_zeros: each MAC would read a "
+                         "stream of its own")
     nome = pasta.name
     if dentro:
         destino = pathlib.Path(dentro)
@@ -80,11 +117,28 @@ def gera_serie(pasta, mult=1, jatos=None, esparsa=False, dentro=None, saida=None
 
     cmds = npu_compiler.comandos(camadas, npu)
     (destino / "comandos.hex").write_text(hexa(cmds + [0] * (npu["LMAX"] - len(cmds)), npu["bits_comando"]), encoding="utf-8")
-    (destino / "pesos.hex").write_text(palavras(pesos, pw, npu["WMAX"]), encoding="utf-8")
+    if rice:
+        fluxo = npu["RICE"] = comprime(camadas, pesos, npu["WB"])
+        aw = npu_writer.endereco(fluxo["DEPTH"])
+        (destino / "pesos_rice.hex").write_text(hexa(fluxo["words"] + [0, 0], rice_code.WORD), encoding="utf-8")
+        tabela = [(k << aw) | inicio for k, inicio in fluxo["table"]]
+        (destino / "rice_camadas.hex").write_text(hexa(tabela + [0] * (npu["LMAX"] - len(tabela)), 5 + aw),
+                                                  encoding="utf-8")
+    else:
+        (destino / "pesos.hex").write_text(palavras(pesos, pw, npu["WMAX"]), encoding="utf-8")
     (destino / "vies.hex").write_text(palavras(vies, npu["AB"], npu["BMAX"]), encoding="utf-8")
 
     entradas = npu_compiler.ativacoes_entrada(camadas[0])
-    previsto = entradas + len(pesos) + 5 * len(camadas) if esparsa else latencia_serie(camadas, nm)
+    if esparsa:
+        previsto = entradas + len(pesos) + 5 * len(camadas)
+    elif rice:
+        f = npu["RICE"]
+        previsto = latencia_rice(camadas, f["partes"], f, npu["WB"], rice)
+        # o que fica: o que npu_writer e o manifesto usam
+        npu["RICE"] = {"CH": rice, "QE": f["qe"], "WW": f["WW"], "DEPTH": f["DEPTH"], "k": f["k"],
+                       "words": len(f["words"]), "weights": sum(len(p) for p in f["partes"])}
+    else:
+        previsto = latencia_serie(camadas, nm)
     saidas = npu_compiler.posicoes(camadas[-1]) * camadas[-1]["saidas"]
     xb, ab = npu["XB"], npu["AB"]
     v = ["`timescale 1ns / 1ps",
@@ -92,7 +146,9 @@ def gera_serie(pasta, mult=1, jatos=None, esparsa=False, dentro=None, saida=None
          "// Module Name: net_%s" % nome,
          "// Description: Written by siena/npu_fixed.py: do not edit.",
          "//              Network %s in series: the layers one after the other on the same" % nome,
-         "//              hardware, with the network fixed in memory. %d MACs%s." % (nm, ", skipping zero weights" if esparsa else ""),
+         "//              hardware, with the network fixed in memory. %d MACs%s." % (
+             nm, ", skipping zero weights" if esparsa else
+             ", weights Rice-coded and decoded %d bit%s per cycle" % (rice, "" if rice == 1 else "s") if rice else ""),
          "//              Latency: %d cycles from the first input to done." % previsto,
          "//              The inputs arrive one per cycle; the %d outputs leave in groups" % saidas,
          "//              of %d. The NPU is npu.v, next to this file." % nm,

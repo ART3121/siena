@@ -25,19 +25,28 @@ def count(n, word):
     return "%d %s%s" % (n, word, "" if n == 1 else "s")
 
 
+def rice_text(g):
+    r = g.get("compressed_weights")
+    if not r:
+        return ""
+    return ", weights Rice-coded (%s bits per weight, %d words of %d bits), decoded %s per cycle" % (
+        r["bits_per_weight"], r["words"], r["word_bits"], count(r["decode_bits"], "bit"))
+
+
 def show_generated(m):
     g = m["generated"]
     c = m["config"]
     if g["architecture"] == "npu":
         if g.get("host") == "sapho":
-            detail = "NPU with the network fixed in memory, %s, on link 0 of SAPHO processor %s (%d-bit word)" % (
-                count(g["macs"], "MAC"), g["processor"], g["word_bits"])
+            detail = "NPU with the network fixed in memory, %s%s, on link 0 of SAPHO processor %s (%d-bit word)" % (
+                count(g["macs"], "MAC"), rice_text(g), g["processor"], g["word_bits"])
         elif g["loadable"]:
             detail = "NPU with a load port, %s, sized for %s; blocks: %s" % (
                 count(g["macs"], "MAC"), ", ".join(g["networks"]), ", ".join(g["blocks"]) or "none")
         else:
-            detail = "NPU with the network fixed in memory, %s%s, predicted latency %d cycles" % (
-                count(g["macs"], "MAC"), ", skipping zero weights" if g["skip_zeros"] else "", g["predicted_latency"])
+            detail = "NPU with the network fixed in memory, %s%s%s, predicted latency %d cycles" % (
+                count(g["macs"], "MAC"), ", skipping zero weights" if g["skip_zeros"] else "",
+                rice_text(g), g["predicted_latency"])
     elif g["input"] == "stream":
         detail = ("dataflow, stream input: one sample every %d cycles at %d MHz, %s (%s), products in %s; "
                   "predicted latency %d cycles (%s ns)" % (

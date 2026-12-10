@@ -11,6 +11,11 @@ fixa, for an NPU with the network fixed in memory (npu_fixed.py), is {"dir": the
 relative to its circuit's project ("." for the project's own folder),
 "n_inputs": inputs}: the memories start with the .hex files next to npu.v
 (comandos.hex, pesos.hex, vies.hex) and the number of inputs is a constant.
+
+With npu["RICE"] (compress_weights) the weight memory is a decoder of the
+Rice-coded weights (hardware/modules/mem/weights_rice*.v, from pesos_rice.hex
+and rice_camadas.hex), and the NPU waits for it: the address generator and
+the MAC lanes run on run & w_ok, so the next weight is there when they move.
 """
 import math
 
@@ -66,6 +71,8 @@ def npu_v(npu, fixa=None):
     conv, pad = npu["HAS_CONV"], npu["HAS_CONV"] and npu["HAS_PAD"]
     posb, esparsa = npu["HAS_CONV"] and npu["HAS_POS_BIAS"], npu["SPARSE"]
     var = npu["SB"] > 0
+    rice = npu.get("RICE") if fixa else None
+    run = "run_g" if rice else "run"
     junto = "" if not fixa or fixa["dir"] in ("", ".") else fixa["dir"] + "/"
     arq = (lambda nome: '"%s%s"' % (junto, nome)) if fixa else (lambda nome: '""')
 
@@ -77,10 +84,15 @@ def npu_v(npu, fixa=None):
          "// Description: Written by siena/npu_writer.py: do not edit.",
          "//              NPU with %d MAC%s, %d-bit activations, %d-bit weights, %d-bit"
          % (nm, "" if nm == 1 else "s", xb, wb, ab),
-         "//              accumulator; up to %d activations between layers, %d weight words,"
-         % (npu["AMAX"], npu["WMAX"]),
+         "//              accumulator; up to %d activations between layers, %d weight%s,"
+         % (npu["AMAX"], npu["WMAX"], "s" if rice else " words"),
          "//              %d bias words, %d layers. Blocks: %s."
-         % (npu["BMAX"], npu["LMAX"], ", ".join(blocos) or "none"),
+         % (npu["BMAX"], npu["LMAX"], ", ".join(blocos) or "none")]
+    if rice:
+        v += ["//              The weights are Rice-coded, %d words of %d bits, decoded %d bit%s"
+              % (rice["words"], rice["WW"], rice["CH"], "" if rice["CH"] == 1 else "s"),
+              "//              per cycle; the NPU waits for each one (siena/rice.py)."]
+    v += [
          "//              %s" % ("Network fixed in memory (the .hex files next to this file); the load port is unused."
                                  if fixa else "The network is loaded through the cfg port."),
          "//              Modules and memory formats: hardware/modules/core/npu_*.v and",
@@ -111,6 +123,8 @@ def npu_v(npu, fixa=None):
     v += [fio(max(1, npu["SB"]), "shift"), fio(1, "relu_en")]
     v += [fio(1, "recv"), fio(1, "run"), fio(1, "load"), fio(1, "start"), fio(1, "clr_kj"), fio(1, "clr_ptr"),
           fio(lb, "layer"), fio(1, "half"), fio(kb, "cnt"), fio(kb, "inputs_m1"), fio(1, "run_end")]
+    if rice:
+        v += [fio(1, "run_g") + "            // run, held while the next weight is not ready", fio(1, "w_ok")]
     v += [fio(pb, "pp"), fio(kb, "rd")]
     if not esparsa:
         v += [fio(kb, "k"), fio(vb, "vp"), fio(1, "last_k"), fio(1, "pos_end")]
@@ -156,6 +170,8 @@ def npu_v(npu, fixa=None):
         v += ["    assign inputs_m1  = ni_m1;"]
     if esparsa:
         v += ["    assign run_end    = stop;"]
+    if rice:
+        v += ["", "// The NPU waits for the weight decoder", "    assign run_g      = run & w_ok;"]
     v.append("")
 
     v += ["// Instances"]
@@ -180,7 +196,7 @@ def npu_v(npu, fixa=None):
                         ("pp", "pp")])
     else:
         v += instancia("npu_agu", "u_agu", [("KB", kb), ("PB", pb), ("VB", vb)],
-                       [("clk", "clk"), ("rst", "rst"), ("run", "run"), ("clr_kj", "clr_kj"), ("clr_ptr", "clr_ptr"),
+                       [("clk", "clk"), ("rst", "rst"), ("run", run), ("clr_kj", "clr_kj"), ("clr_ptr", "clr_ptr"),
                         ("ni_m1", "ni_m1"), ("ng_m1", "ng_m1"), ("last_pos", "last_pos"), ("keep_vp", "keep_vp"),
                         ("pp_first", "pp_first"), ("vp_first", "vp_first"), ("window", "window"), ("k", "k"),
                         ("pp", "pp"), ("vp", "vp"), ("rd", "rd"), ("last_k", "last_k"), ("pos_end", "pos_end"),
@@ -194,11 +210,20 @@ def npu_v(npu, fixa=None):
         v += instancia("npu_pad", "u_pad", [("KB", kb)],
                        [("clk", "clk"), ("base", "base"), ("k", "k"), ("pad_pre", "pad_pre"), ("pad_end", "pad_end"),
                         ("window", "window"), ("zero_x", "zero_x")])
-    v += instancia("ram", "u_weights", [("WIDTH", f["PW"]), ("LANES", nm), ("DEPTH", npu["WMAX"]),
-                                        ("INIT_FILE", arq("pesos.hex"))]
-                   + ([("MAX_DEPTH", npu["BLOCK_DEPTH"])] if fixa and npu.get("BLOCK_DEPTH") else []),
-                   [("clk", "clk"), ("we", "we_w"), ("waddr", "cfg_word[%d:0]" % (pb - 1)),
-                    ("wdata", "{%d{cfg_data[%d:0]}}" % (nm, f["PW"] - 1)), ("raddr", "pp"), ("rdata", "w")])
+    profundo = [("MAX_DEPTH", npu["BLOCK_DEPTH"])] if fixa and npu.get("BLOCK_DEPTH") else []
+    if rice:
+        v += instancia("weights_rice_serial" if rice["CH"] == 1 else "weights_rice", "u_weights",
+                       [("WB", wb), ("WW", rice["WW"]), ("DEPTH", rice["DEPTH"]), ("LN", npu["LMAX"]), ("LB", lb),
+                        ("QE", rice["QE"]), ("CH", rice["CH"])] + profundo
+                       + [("STREAM_FILE", arq("pesos_rice.hex")), ("TABLE_FILE", arq("rice_camadas.hex"))],
+                       [("clk", "clk"), ("rst", "rst"),
+                        ("restart", "start | (pos_end & ~last_pos)" if conv else "start"), ("layer", "layer"),
+                        ("take", "run_g"), ("ok", "w_ok"), ("w", "w")])
+    else:
+        v += instancia("ram", "u_weights", [("WIDTH", f["PW"]), ("LANES", nm), ("DEPTH", npu["WMAX"]),
+                                            ("INIT_FILE", arq("pesos.hex"))] + profundo,
+                       [("clk", "clk"), ("we", "we_w"), ("waddr", "cfg_word[%d:0]" % (pb - 1)),
+                        ("wdata", "{%d{cfg_data[%d:0]}}" % (nm, f["PW"] - 1)), ("raddr", "pp"), ("rdata", "w")])
     v += instancia("ram", "u_bias", [("WIDTH", ab), ("LANES", nm), ("DEPTH", npu["BMAX"]),
                                      ("INIT_FILE", arq("vies.hex"))],
                    [("clk", "clk"), ("we", "we_b"), ("waddr", "cfg_word[%d:0]" % (vb - 1)),
@@ -214,7 +239,7 @@ def npu_v(npu, fixa=None):
     else:
         v += instancia("npu_lanes_full", "u_lanes",
                        [("NM", nm), ("XB", xb), ("WB", wb), ("AB", ab), ("KB", kb), ("VB", vb)],
-                       [("clk", "clk"), ("rst", "rst"), ("run", "run"), ("k", "k"), ("last_k", "last_k"),
+                       [("clk", "clk"), ("rst", "rst"), ("run", run), ("k", "k"), ("last_k", "last_k"),
                         ("vp", "vp"), ("w", "w"), ("a", "a"), ("zero_x", "zero_x"), ("acc", "acc"),
                         ("bias_addr", "bias_addr"), ("sum_done", "sum_done")])
     v += instancia("requant_bank", "u_requant", [("NM", nm), ("AB", ab), ("YB", xb), ("SB", max(1, npu["SB"])),

@@ -77,6 +77,8 @@ KEYS = {
         "skip_zeros": Key(bool, False, None, "true or false"),
         "block_depth": Key(int, 0, lambda v: v in (0, 512, 1024, 2048, 4096), "0, 512, 1024, 2048 or 4096",
                            when=("loadable", False)),
+        "compress_weights": Key(bool, False, None, "true or false", when=("loadable", False)),
+        "decode_bits": Key(int, 1, lambda v: v in (1, 2, 4, 8), "1, 2, 4 or 8", when=("compress_weights", True)),
         "host": Key(str, "none", lambda v: v in ("none", "sapho"), '"none" or "sapho"'),
         "sapho_program": Key(str, "loop", lambda v: v in ("loop", "unrolled"), '"loop" or "unrolled"',
                              when=("host", "sapho")),
@@ -180,10 +182,10 @@ def _target(table):
     for key, k in spec.items():
         if k.when:
             other, wanted = k.when
-            if values[other] != wanted:
+            if values.get(other) != wanted:            # absent: that key did not apply either
                 if key in table:
                     raise SienaError("target.%s only applies when %s = %s, and here %s = %s"
-                                     % (key, other, toml(wanted), other, toml(values[other])))
+                                     % (key, other, toml(wanted), other, toml(values.get(other, spec[other].default))))
                 continue
         values[key] = _value("target", key, k, table)
     return arch, values
@@ -218,6 +220,9 @@ def load(path=None, output=None):
                              "loadable = true is not implemented there")
         if values["host"] == "sapho" and values["skip_zeros"]:
             raise SienaError("skip_zeros is not implemented for an NPU on a SAPHO processor (host = \"sapho\")")
+        if values.get("compress_weights") and (values["macs"] != 1 or values["skip_zeros"]):
+            raise SienaError("compress_weights needs macs = 1 and skip_zeros = false: the decoder gives one "
+                             "weight at a time, in the order of the memory")
         if values["loadable"]:
             others = []
             for n in values["networks"]:
@@ -269,6 +274,10 @@ LINES = {
             ("skip_zeros = false", "skip the zero weights (1 MAC, no conv1D)"),
             ("# block_depth = 0", "fixed network: deepest memory block for the weights (Quartus max_depth): "
                                   "0 (synthesis chooses) | 512 | 1024 | 2048 | 4096"),
+            ("# compress_weights = false", "fixed network, 1 MAC: weights Rice-coded without loss, decoded in "
+                                           "hardware: less memory, more cycles"),
+            ("# decode_bits = 1", "compress_weights: bits the decoder reads per cycle: 1 | 2 | 4 | 8 (more "
+                                  "logic, fewer cycles)"),
             ("host = \"none\"", "none | sapho (the NPU on the link of a SAPHO processor)"),
             ("# sapho_program = \"loop\"", "host = \"sapho\": loop | unrolled (one line per word)"),
             ("# sapho_word_bits = 13", "host = \"sapho\": the processor word; default: the activation width")],

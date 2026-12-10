@@ -11,7 +11,8 @@
 //              in the output register of the memory itself (the address
 //              stays until that word is used). Less logic, more cycles: a
 //              weight takes as many cycles as the bits of its code.
-//              Experiment: experiments/compressao_pesos/.
+//              compress_weights with decode_bits = 1 (siena/rice.py).
+//              Measured in experiments/compressao_pesos/.
 // ======================================================================== //
 module weights_rice_serial #(
     parameter WB          = 20,         // weight bits

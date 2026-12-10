@@ -17,6 +17,9 @@ generates two architectures:
     the blocks none of them use.
   - `host = "sapho"`: the NPU as a peripheral of a SAPHO processor, over the
     `toma`/`cade` link, with no change to YANC or to the processor.
+  - `compress_weights`: with one MAC, the weights kept Rice-coded without
+    loss and decoded in hardware as the MAC asks for them. Less memory, more
+    cycles.
 - **Dataflow**: one block of hardware per layer, the layers working at once
   on different samples. More area, more samples per second; the network is
   fixed at synthesis. Two inputs:
@@ -74,11 +77,11 @@ SIENA's own hardware and what SIENA generates never share a folder.
 |---|---|
 | `hardware/` | **SIENA's own hardware**, written by hand, with an AURORA project (`siena.spf`) to simulate the modules |
 | `hardware/modules/core/` | units: `mac`, `mac_par`, `requant`, `lane_dec`, the pieces of the NPU (`npu_*`), of the handshake dataflow layer (`dense_*`, `x_rot_reg`), of the stream dataflow layer (`stream_*`, `mac_tree`, `delay`) and of the SAPHO link (`link_*`) |
-| `hardware/modules/mem/` | `rom`, `ram`, and the NPU activation memory |
+| `hardware/modules/mem/` | `rom`, `ram`, the NPU activation memory, and the decoders of the Rice-coded weights (`weights_rice_serial`, `weights_rice`) |
 | `hardware/modules/sys/` | blocks that only connect units: `dense` (one layer of the handshake dataflow), `stream_layer` (one layer of the stream dataflow) and `link_sapho` (the SAPHO link to an NPU) |
 | `hardware/tb/` | testbenches of the modules; `vectors/` is written by `tools/gera_vetores.py` |
 | `build/` | **what SIENA generates** (not in git): one folder per accelerator, with its `siena.json` (sources, top module, testbench) and a copy, in `modules/`, of the modules of `hardware/modules/` it uses. A folder can be sent alone: it simulates and synthesizes without the repository |
-| `siena/` | **the `siena` package and command**. The generators, one module per architecture and option: `npu_compiler` (sizing, commands, the loadable NPU), `npu_writer` (the NPU top), `npu_fixed` (the network fixed in memory), `npu_sapho` (on a SAPHO processor), `dataflow_handshake`, `dataflow_stream`. Around them: the reference model, simulation, synthesis, tool discovery, the configuration and the command line; `templates/` holds the testbenches it fills |
+| `siena/` | **the `siena` package and command**. The generators, one module per architecture and option: `npu_compiler` (sizing, commands, the loadable NPU), `npu_writer` (the NPU top), `npu_fixed` (the network fixed in memory), `rice` (the code of the compressed weights), `npu_sapho` (on a SAPHO processor), `dataflow_handshake`, `dataflow_stream`. Around them: the reference model, simulation, synthesis, tool discovery, the configuration and the command line; `templates/` holds the testbenches it fills |
 | `tools/` | steps not yet in the command: Keras export and quantization (`siena prepare` will take them), and the vectors of the hand-written testbenches |
 | `experiments/` | research: demos that sweep the generator and write `results/`, training, analysis, the synthesis and Quartus tables, and the baseline of the comparison, the network as a C± program on SAPHO (`gera_sapho.py`, `demo_sapho.py`) |
 | `networks/` | one folder per network: `rede.json` (float), `rede_fixa.json` (fixed point, with test samples) and `siena.toml`, the target to generate (some have more targets: `family.toml`, `sapho_npu.toml`, `stream.toml`) |

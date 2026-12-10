@@ -11,11 +11,15 @@ lógica e o tempo.
 Tudo em simulação (Icarus, com o testbench do siena, bit a bit) e no Yosys.
 Nada passou pelo Quartus.
 
+A compressão começou aqui, fora do gerador, e hoje faz parte do siena: a
+chave `compress_weights` do `siena.toml`, com `decode_bits` (`docs/guide.md`).
+
 | Arquivo | O que é |
 |---|---|
-| `compressao.py` | comprime os pesos, troca a memória de pesos da NPU gerada pelo descompressor, testa e mede |
-| `rtl/weights_rice_serial.v` | descompressor de um bit por ciclo, num registrador de deslocamento |
-| `rtl/weights_rice.v` | descompressor que lê CH bits por ciclo de uma janela de duas palavras |
+| `compressao.py` | gera com o siena a NPU de 1 MAC sem e com `compress_weights`, testa e mede |
+| `siena/rice.py` | o código: escolhe k e QE, codifica, confere a volta, conta os ciclos |
+| `hardware/modules/mem/weights_rice_serial.v` | descompressor de um bit por ciclo, num registrador de deslocamento (`decode_bits = 1`) |
+| `hardware/modules/mem/weights_rice.v` | descompressor que lê CH bits por ciclo de uma janela de duas palavras (`decode_bits` = 2, 4 ou 8) |
 | `results/compressao_*.md`, `.json` | a saída de cada rodada |
 
 ## O código
@@ -42,8 +46,10 @@ peso não está pronto (`ok` baixo), a NPU espera: `compressao.py` troca o
 `run` do gerador de endereços e das faixas de MAC por `run & ok`. O resto
 da NPU não muda.
 
-Esta pasta não mexe em `hardware/modules/` nem no gerador: `compressao.py`
-gera a NPU com o siena, como sempre, e muda a cópia gerada em `build/`.
+Na primeira versão (commit 74ca9ba), `compressao.py` gerava a NPU com o
+siena e mudava a cópia gerada em `build/`. Hoje o gerador faz o mesmo:
+`siena/npu_fixed.py` escreve o fluxo e a tabela, e `siena/npu_writer.py`
+põe o descompressor no lugar da memória de pesos e liga o `run & ok`.
 
 Dois descompressores, com as mesmas portas e o mesmo fluxo:
 
@@ -53,6 +59,12 @@ Dois descompressores, com as mesmas portas e o mesmo fluxo:
   tantos ciclos quanto os bits do seu código.
 - `weights_rice`: uma janela de duas palavras, lida em qualquer posição; o
   prefixo sai um bit por ciclo e o resto CH bits por ciclo (`--ch`).
+
+A latência que o siena prevê conta a espera. Por peso, o serial leva os
+bits do código, e a janela leva q + 1 + ceil(k / CH), ou QE + ceil(WB / CH)
+num escape. Cada vez que o descompressor recomeça uma camada, gasta mais 2
+ciclos no serial e 3 na janela (`siena/rice.py`). A conta deu, ciclo a
+ciclo, a latência medida na simulação das versões abaixo.
 
 ## Resultados
 
@@ -71,6 +83,14 @@ tile_cnn com 1 MAC e a quantização de hoje (`results/compressao_*.md`):
 
 O SAPHO que roda a mesma rede leva 432695 ciclos entre saídas (Quartus,
 ramo `quartus-area`).
+
+As tabelas desta seção foram medidas com a primeira versão, a que mudava a
+cópia gerada. O siena gera o mesmo circuito: o mesmo fluxo, a mesma tabela,
+as mesmas ligações e a mesma latência. O Yosys, porém, dá 726 LUTs no serial
+e 987 com CH = 8, 5 e 2 a mais, só pela ordem dos arquivos na síntese: com
+os arquivos gerados pelo siena na ordem antiga, o serial volta a 721. A
+linha "janela, CH = 1" é só da primeira versão. No gerador,
+`decode_bits = 1` é o serial, que leva os mesmos ciclos com menos LUTs.
 
 Os pesos de hoje (FW = 14) ocupam 13,1 bits cada no fluxo: 7144 palavras de
 20 bits, 142880 bits, 65% dos 218880 da memória sem compressão. QE = 9, e
@@ -134,9 +154,8 @@ muda com a compressão, que não toca nos pesos.
   MACs, cada faixa lê o seu peso: seriam NM fluxos e NM descompressores.
 - A latência não serve à reconstrução online a 40 MHz do HITS.
 - A Fmax com o descompressor não foi medida.
-- Não está no gerador. Para entrar no siena: o descompressor em
-  `hardware/modules/mem/`, o código no `npu_fixed.py`, o `run & ok` no
-  `npu_writer.py` e uma chave em `[target]`.
+- No gerador, a compressão vale só com `macs = 1`, sem `skip_zeros` e com
+  a rede fixa em memória; com `host = "sapho"` também.
 
 ## Como rodar
 

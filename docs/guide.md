@@ -259,6 +259,8 @@ loadable = false                # true: a load port, and the NPU runs other netw
 # networks = []                 # loadable: the other networks it must run, e.g. ["../jet_mlp_b"]
 skip_zeros = false              # skip the zero weights (1 MAC, no conv1D)
 # block_depth = 0               # fixed network: deepest memory block for the weights (Quartus max_depth): 0 (synthesis chooses) | 512 | 1024 | 2048 | 4096
+# compress_weights = false      # fixed network, 1 MAC: weights Rice-coded without loss, decoded in hardware: less memory, more cycles
+# decode_bits = 1               # compress_weights: bits the decoder reads per cycle: 1 | 2 | 4 | 8 (more logic, fewer cycles)
 host = "none"                   # none | sapho (the NPU on the link of a SAPHO processor)
 ```
 
@@ -311,7 +313,7 @@ run` took 37 s for `jet_tagger` with 133 multipliers, most of it in
 | `report.md` | what was generated, the test result and the area, for people |
 | `siena.json` | the same, as data, for scripts; also what the configuration asked, and the project: the sources in order, the top module, the testbench |
 | `net.v`, `npu.v`, `system.v` | the generated Verilog (which ones depends on the architecture) |
-| `*.hex` | the memory contents: weights, biases, commands |
+| `*.hex` | the memory contents: weights, biases, commands; with `compress_weights`, `pesos_rice.hex` (the coded weights) and `rice_camadas.hex` (each layer's code parameter and first word) in place of `pesos.hex` |
 | `modules/` | copies of the hand-written SIENA modules this accelerator uses |
 | `*_tb.v`, `*_x.hex`, `*_y.hex` | the testbench, its inputs and the expected outputs |
 
@@ -373,7 +375,14 @@ hardware, so:
   synthesis, and there is no load port;
 - with `host = "sapho"` the NPU sits on link 0 of a SAPHO processor, which
   reads the inputs, hands them to the NPU and writes the outputs. YANC and
-  the processor are used unchanged.
+  the processor are used unchanged;
+- with `compress_weights = true` (one MAC, the network fixed in memory) the
+  weights are kept Rice-coded and a decoder gives them back to the MAC, one
+  at a time, the same integers. Most weights are small, and their upper bits
+  only repeat the sign: the code gives a small weight few bits and a large
+  one more. The memory shrinks; the NPU waits while the decoder reads each
+  code, `decode_bits` bits per cycle after the first ones. The latency SIENA
+  predicts counts that wait, to the cycle.
 
 **Dataflow** (`architecture = "dataflow"`), the name the literature gives
 this architecture (hls4ml and FINN generate it too): the data flows through a
@@ -401,6 +410,7 @@ who sets the pace:
 | the smallest area, and the input can wait | `npu` |
 | several networks on the same hardware, or a network that changes after synthesis | `npu`, `loadable = true` |
 | the network as a peripheral of a SAPHO system | `npu`, `host = "sapho"` |
+| the least memory, and many more cycles per sample are acceptable | `npu`, `macs = 1`, `compress_weights = true` |
 | more samples per second than an NPU gives, and the input can wait | `dataflow`, `input = "handshake"` |
 | a fixed rate the input cannot stop for (trigger, 40 MHz) | `dataflow`, `input = "stream"` |
 
@@ -416,6 +426,18 @@ a handshake dataflow, the clock in a stream dataflow. For `jet_tagger`:
 (From `results/`, Yosys, Cyclone V.) The NPU's "one input every" equals its
 latency, because the next sample waits; the dataflow's is the time of its
 slowest layer.
+
+With one MAC the weights are nearly all the memory, and `compress_weights`
+trades time for it. For `tile_cnn`, 10944 weights of 20 bits:
+
+| tile_cnn, NPU, `macs = 1` | bits per weight | latency | LUTs | M10K |
+|---|---|---|---|---|
+| plain | 20 | 21147 cycles | 685 | 25 |
+| `compress_weights`, `decode_bits = 1` | 13.1 | 268899 cycles | 726 | 17 |
+| `compress_weights`, `decode_bits = 8` | 13.1 | 86529 cycles | 987 | 17 |
+
+(Yosys, Cyclone V; `experiments/compressao_pesos`.) The code depends on the
+weights: a network whose weights use their whole width gains less.
 
 The same trade decided the TileCal experiment in `experiments/hits_online/`:
 an NPU with 16 MACs, the most `tile_cnn` can use, takes a window every 1377
@@ -557,6 +579,8 @@ letters, digits and `_`, up to 64 characters.
 | `networks` | `loadable = true` | a list of folders | `[]` | the other networks the NPU must run, relative to this file, e.g. `["../jet_mlp_b"]` |
 | `skip_zeros` | always | `true`, `false` | `false` | skip the zero weights (for pruned networks); only with 1 MAC and no conv1D |
 | `block_depth` | `loadable = false` | `0`, `512`, `1024`, `2048`, `4096` | `0` | the deepest memory block configuration the weight memory may use (the Quartus `max_depth` attribute; Yosys ignores it). `0` leaves it to synthesis, which may take more M10K than needed: Quartus built 16384 x 20 from 8K x 1 blocks, 40 M10K where 32 fit. Shallower blocks take fewer M10K and a wider multiplexer on the output |
+| `compress_weights` | `loadable = false` | `true`, `false` | `false` | keep the weights Rice-coded, without loss, and decode them in hardware (`siena/rice.py`, `hardware/modules/mem/weights_rice*.v`): less memory, more cycles. Only with `macs = 1` and no `skip_zeros` |
+| `decode_bits` | `compress_weights = true` | `1`, `2`, `4`, `8` | `1` | bits the decoder reads per cycle after the first ones of a code: `1` is the smallest decoder; more bits, more LUTs and fewer cycles |
 | `host` | always | `"none"`, `"sapho"` | `"none"` | `"sapho"`: the NPU on link 0 of a SAPHO processor; with the network fixed in memory and no `skip_zeros` |
 | `sapho_program` | `host = "sapho"` | `"loop"`, `"unrolled"` | `"loop"` | the processor's program: loops, or one line per word (fewer cycles, larger program) |
 | `sapho_word_bits` | `host = "sapho"` | up to 32 | the activation width | the processor word |

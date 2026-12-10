@@ -6,8 +6,10 @@
 //
 // Description: Weight memory of the serial NPU (1 MAC) with the weights
 //              compressed without loss, Rice-coded, and decoded as the
-//              NPU asks for them. Experiment: experiments/compressao_pesos/
-//              (the coder is compressao.py there).
+//              NPU asks for them: compress_weights with decode_bits > 1.
+//              siena/rice.py writes the stream and the layer table, and
+//              siena/npu_writer.py puts this module in place of the
+//              weight memory. Measured in experiments/compressao_pesos/.
 //
 //              The stream is a ROM of WW-bit words read MSB first. Each
 //              layer starts on a word of its own; the layer table gives,

@@ -93,10 +93,11 @@ def generate_npu(cfg):
     t = cfg.target
     if t["host"] == "sapho":
         g = npu_sapho.gera(cfg.network, t["macs"], t["sapho_word_bits"], cfg.samples,
-                           t["sapho_program"] == "unrolled", saida=cfg.output, bloco=t["block_depth"])
+                           t["sapho_program"] == "unrolled", saida=cfg.output, bloco=t["block_depth"],
+                           rice=rice_bits(t))
         return {"architecture": "npu", "loadable": False, "host": "sapho", "macs": g["npu"]["NM"],
-                "processor": g["proc"], "word_bits": g["bits"], "predicted_npu_latency": g["previsto"],
-                "top": g["nome"], "testbench": "sapho_npu_tb.v"}
+                **compressed(g["npu"]), "processor": g["proc"], "word_bits": g["bits"],
+                "predicted_npu_latency": g["previsto"], "top": g["nome"], "testbench": "sapho_npu_tb.v"}
     if t["loadable"]:
         networks = [cfg.network] + t["networks"]
         layers = [c for n in networks for c in read_layers(n)]
@@ -107,9 +108,26 @@ def generate_npu(cfg):
                 "envelope": {k: npu[k] for k in ("XB", "WB", "AB", "AMAX", "WMAX", "BMAX", "LMAX")},
                 "blocks": blocks(npu), "top": "npu", "testbench": "npu_tb.v"}
     _, npu, predicted = npu_fixed.gera_serie(cfg.network, t["macs"], cfg.samples, t["skip_zeros"], saida=cfg.output,
-                                             bloco=t["block_depth"])
+                                             bloco=t["block_depth"], rice=rice_bits(t))
     return {"architecture": "npu", "loadable": False, "macs": npu["NM"], "skip_zeros": t["skip_zeros"],
-            "predicted_latency": predicted, "top": "net_" + cfg.network.name, "testbench": "net_tb.v"}
+            **compressed(npu), "predicted_latency": predicted, "top": "net_" + cfg.network.name,
+            "testbench": "net_tb.v"}
+
+
+def rice_bits(target):
+    """compress_weights: the bits the decoder reads per cycle; 0 without compression"""
+    return target["decode_bits"] if target.get("compress_weights") else 0
+
+
+def compressed(npu):
+    """the manifest entry of the Rice-coded weights, or nothing"""
+    r = npu.get("RICE")
+    if not r:
+        return {}
+    return {"compressed_weights": {"code": "Rice", "decode_bits": r["CH"], "words": r["words"],
+                                   "word_bits": r["WW"],
+                                   "bits_per_weight": round(r["words"] * r["WW"] / r["weights"], 2),
+                                   "escape_ones": r["QE"], "k_per_layer": r["k"]}}
 
 
 def generate_dataflow(cfg):
@@ -208,6 +226,8 @@ def text(v):
         return "yes" if v else "no"
     if isinstance(v, list):
         return ", ".join(str(x) for x in v) or "none"
+    if isinstance(v, dict):
+        return ", ".join("%s %s" % (k.replace("_", " "), text(x)) for k, x in v.items())
     return str(v)
 
 
