@@ -27,6 +27,52 @@ def endereco(palavras):
     return max(1, (palavras - 1).bit_length())
 
 
+# the width of a Cyclone V M10K block at each depth, simple dual port: 256 x 40 down to 8K x 1
+M10K = {256: 40, 512: 20, 1024: 10, 2048: 5, 4096: 2, 8192: 1}
+
+
+def pot2(n):
+    """the smallest power of 2 not below n, never below 2"""
+    return max(2, 1 << (n - 1).bit_length())
+
+
+def blocos_m10k(prof, largura):
+    """the M10K of a memory `prof` words deep (a power of 2) and `largura` bits wide. Deeper than 8K,
+    the 8K x 1 blocks Quartus chose for 16384 x 20 (40 M10K, results/quartus_por_bloco.md, branch
+    quartus-area)"""
+    prof = pot2(prof)
+    if prof > 8192:
+        return prof // 8192 * largura
+    return -(-largura // M10K[max(256, prof)])
+
+
+def bancos(palavras, largura, fundo=0):
+    """the depth of each bank of the weight memory, every one a power of 2.
+    Left free, Quartus builds a ROM from the deepest blocks: tile_cnn, 10944 x 20, went into 8K x 1
+    blocks, 30 M10K where 22 fit (Quartus Prime Lite 25.1, branch quartus-npu), and rounded up to
+    16384 words it took 40. In banks of power-of-2 depth, each bank fills its blocks. The banks have
+    `fundo` words (block_depth), the last one rounded up; with fundo = 0, the bank depth that takes
+    the fewest M10K and, of those, the fewest banks (tile_cnn: 5 x 2048 + 1024, 22 M10K by the count
+    of M10K). Up to 512 words, a single memory of the exact size, as before: small, and Yosys builds
+    some of those in logic anyway."""
+    if palavras <= 512:
+        return [palavras]
+
+    def divide(b):
+        cheios, resto = divmod(palavras, b)
+        return [b] * cheios + ([pot2(resto)] if resto else [])
+
+    if fundo:
+        return divide(fundo) if fundo < palavras else [pot2(palavras)]
+    opcoes = [divide(b) for b in sorted(M10K) if 512 <= b < palavras] + [[pot2(palavras)]]
+    return min(opcoes, key=lambda p: (sum(blocos_m10k(d, largura) for d in p), len(p)))
+
+
+def bancos_pesos(npu):
+    """bancos() for the weight memory of an NPU (the dict of npu_compiler.dimensiona)"""
+    return bancos(npu["WMAX"], npu["NM"] * campos(npu)["PW"], npu.get("BLOCK_DEPTH") or 0)
+
+
 def campos(npu):
     """the widths of the NPU and the place of each field in a command"""
     kb = int(math.log2(npu["AMAX"]))
@@ -61,6 +107,36 @@ def instancia(modulo, nome, parametros, portas):
         v.append("    ) %s (" % nome)
     v += ["        .%s(%s)%s" % (p, val, "," if i < len(portas) - 1 else "") for i, (p, val) in enumerate(portas)]
     v += ["    );", ""]
+    return v
+
+
+def pesos_em_bancos(prof, nm, pw, pb, arq):
+    """the weight memory in the banks of bancos(): bank k holds the words from k * prof[0] on, from
+    pesos_k.hex. The high bits of the address choose the bank; the bank of the word being read is kept
+    one cycle, like the read itself, to choose the output"""
+    largura, n = nm * pw, len(prof)
+    topo = prof[0].bit_length() - 1          # the address bits inside a full bank
+    sb = pb - topo                           # the bits of the bank number
+    cheios = prof.count(prof[0])
+    partes = ("%d x %d" % (cheios, prof[0]) if cheios > 1 else "%d" % prof[0]) \
+        + ("" if cheios == n else " + %d" % prof[-1])
+    faixa = lambda b: "[%d:0]" % (b - 1) if b > 1 else ""
+    v = ["// Weight memory in %d banks, %s words, each filling its memory" % (n, partes),
+         "// blocks (siena/npu_writer.py, bancos)"]
+    v += [fio(largura, "w_b%d" % k) for k in range(n)]
+    v += ["    reg  %8s w_bank;" % faixa(sb), "    reg  %8s w_mux;" % faixa(largura), ""]
+    for k, d in enumerate(prof):
+        ab = d.bit_length() - 1
+        v += instancia("ram", "u_weights_b%d" % k, [("WIDTH", pw), ("LANES", nm), ("DEPTH", d),
+                                                    ("INIT_FILE", arq("pesos_%d.hex" % k))],
+                       [("clk", "clk"), ("we", "we_w & {%d{cfg_word[%d:%d] == %d'd%d}}" % (nm, pb - 1, topo, sb, k)),
+                        ("waddr", "cfg_word[%d:0]" % (ab - 1)), ("wdata", "{%d{cfg_data[%d:0]}}" % (nm, pw - 1)),
+                        ("raddr", "pp[%d:0]" % (ab - 1)), ("rdata", "w_b%d" % k)])
+    v += ["    always @(posedge clk) w_bank <= pp[%d:%d];" % (pb - 1, topo), "",
+          "    always @(*) begin", "        case (w_bank)"]
+    v += ["            %d'd%d: w_mux = w_b%d;" % (sb, k, k) for k in range(n - 1)]
+    v += ["            default: w_mux = w_b%d;" % (n - 1), "        endcase", "    end", "",
+          "    assign w = w_mux;", ""]
     return v
 
 
@@ -219,11 +295,13 @@ def npu_v(npu, fixa=None):
                        [("clk", "clk"), ("rst", "rst"),
                         ("restart", "start | (pos_end & ~last_pos)" if conv else "start"), ("layer", "layer"),
                         ("take", "run_g"), ("ok", "w_ok"), ("w", "w")])
-    else:
-        v += instancia("ram", "u_weights", [("WIDTH", f["PW"]), ("LANES", nm), ("DEPTH", npu["WMAX"]),
-                                            ("INIT_FILE", arq("pesos.hex"))] + profundo,
+    elif len(bancos_pesos(npu)) == 1:
+        v += instancia("ram", "u_weights", [("WIDTH", f["PW"]), ("LANES", nm), ("DEPTH", bancos_pesos(npu)[0]),
+                                            ("INIT_FILE", arq("pesos.hex"))],
                        [("clk", "clk"), ("we", "we_w"), ("waddr", "cfg_word[%d:0]" % (pb - 1)),
                         ("wdata", "{%d{cfg_data[%d:0]}}" % (nm, f["PW"] - 1)), ("raddr", "pp"), ("rdata", "w")])
+    else:
+        v += pesos_em_bancos(bancos_pesos(npu), nm, f["PW"], pb, arq)
     v += instancia("ram", "u_bias", [("WIDTH", ab), ("LANES", nm), ("DEPTH", npu["BMAX"]),
                                      ("INIT_FILE", arq("vies.hex"))],
                    [("clk", "clk"), ("we", "we_b"), ("waddr", "cfg_word[%d:0]" % (vb - 1)),

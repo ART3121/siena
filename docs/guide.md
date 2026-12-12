@@ -258,7 +258,7 @@ macs = 16                       # MACs in parallel; rounded down to a power of 2
 loadable = false                # true: a load port, and the NPU runs other networks without a new synthesis
 # networks = []                 # loadable: the other networks it must run, e.g. ["../jet_mlp_b"]
 skip_zeros = false              # skip the zero weights (1 MAC, no conv1D)
-# block_depth = 0               # fixed network: deepest memory block for the weights (Quartus max_depth): 0 (synthesis chooses) | 512 | 1024 | 2048 | 4096
+# block_depth = 0               # fixed network: words in each bank of the weight memory: 0 (the depth that takes the fewest M10K) | 512 | 1024 | 2048 | 4096
 # compress_weights = false      # fixed network, 1 MAC: weights Rice-coded without loss, decoded in hardware: less memory, more cycles
 # decode_bits = 1               # compress_weights: bits the decoder reads per cycle: 1 | 2 | 4 | 8 (more logic, fewer cycles)
 host = "none"                   # none | sapho (the NPU on the link of a SAPHO processor)
@@ -578,7 +578,7 @@ letters, digits and `_`, up to 64 characters.
 | `loadable` | always | `true`, `false` | `false` | `true`: a load port, and the NPU runs the networks of `networks` without a new synthesis |
 | `networks` | `loadable = true` | a list of folders | `[]` | the other networks the NPU must run, relative to this file, e.g. `["../jet_mlp_b"]` |
 | `skip_zeros` | always | `true`, `false` | `false` | skip the zero weights (for pruned networks); only with 1 MAC and no conv1D |
-| `block_depth` | `loadable = false` | `0`, `512`, `1024`, `2048`, `4096` | `0` | the deepest memory block configuration the weight memory may use (the Quartus `max_depth` attribute; Yosys ignores it). `0` leaves it to synthesis, which may take more M10K than needed: Quartus built 16384 x 20 from 8K x 1 blocks, 40 M10K where 32 fit. Shallower blocks take fewer M10K and a wider multiplexer on the output |
+| `block_depth` | `loadable = false` | `0`, `512`, `1024`, `2048`, `4096` | `0` | the words in each bank of the weight memory. Left free, Quartus builds the weights from the deepest blocks: `tile_cnn` (10944 x 20) took 30 M10K in 8K x 1 blocks, where 22 fit. So a weight memory deeper than 512 words is split in banks of power-of-2 depth, the last one rounded up, and the address chooses the bank. `0` takes the bank depth that needs the fewest Cyclone V M10K and, of those, the fewest banks (`tile_cnn`, 1 MAC: 5 x 2048 + 1024, 22 M10K). Shallower banks mean more banks and a wider multiplexer on the output. With `compress_weights` it is the Quartus `max_depth` of the coded weights instead |
 | `compress_weights` | `loadable = false` | `true`, `false` | `false` | keep the weights Rice-coded, without loss, and decode them in hardware (`siena/rice.py`, `hardware/modules/npu/compress_weights/weights_rice*.v`): less memory, more cycles. Only with `macs = 1` and no `skip_zeros` |
 | `decode_bits` | `compress_weights = true` | `1`, `2`, `4`, `8` | `1` | bits the decoder reads per cycle after the first ones of a code: `1` is the smallest decoder; more bits, more LUTs and fewer cycles |
 | `host` | always | `"none"`, `"sapho"` | `"none"` | `"sapho"`: the NPU on link 0 of a SAPHO processor; with the network fixed in memory and no `skip_zeros` |

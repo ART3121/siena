@@ -33,6 +33,9 @@ O que é medido, e como:
   frequência costuma variar alguns por cento; não foi medido aqui.
 - Sem pinos de verdade, sem placa: é o resultado do posicionamento e do
   roteamento, não uma medida em bancada.
+- Um arquivo de memória que o Quartus não lê (aviso crítico 127002) deixa a
+  memória zerada, e a área sai menor do que a do circuito de verdade. Esses
+  arquivos vão para nao_lidos, no .json, e para uma nota embaixo da tabela.
 """
 import argparse
 import json
@@ -168,6 +171,7 @@ def compila(item, periodo, dispositivo, bin_quartus):
     medido.update(topo=topo, periodo=periodo, dispositivo=dispositivo, segundos=round(time.time() - inicio))
     mapa = (pasta / "quartus_map.log").read_text(encoding="utf-8")
     medido["avisos_readmem"] = len(re.findall(r"(?i)warning.*readmem", mapa))
+    medido["nao_lidos"] = sorted(set(re.findall(r"\(127002\)[^\n]*? File (\S+) --", mapa)))
     return medido
 
 
@@ -199,6 +203,11 @@ def escreve(guardado):
         texto.append("| %s | %s | %g | %s | %d | %d | %d | %d | %d | %.1f | %s |" % (
             nome, m["dispositivo"], m["periodo"], lat if lat else "?", m["alms"], m["registros"], m["dsps"],
             m["m10k"], m["bits_memoria"], m["fmax"], "%.1f" % (lat / m["fmax"]) if lat else "?"))
+    zerados = [(nome, m["nao_lidos"]) for nome, m in guardado.items() if m.get("nao_lidos")]
+    if zerados:
+        texto += ["", "Arquivos de memória que o Quartus não leu (aviso crítico 127002): a memória ficou zerada, e a",
+                  "área desses circuitos não vale.", ""]
+        texto += ["- %s: %s" % (nome, ", ".join(f)) for nome, f in zerados]
     SAIDA.write_text("\n".join(texto) + "\n", encoding="utf-8", newline="\n")
 
 
@@ -221,6 +230,9 @@ def main():
         print("%-28s %s" % (nome, medido if "erro" in medido else
                             "%(alms)d ALMs, %(registros)d registros, %(dsps)d DSPs, %(m10k)d M10K, Fmax %(fmax).1f MHz, %(segundos)d s" % medido),
               flush=True)
+        if medido.get("nao_lidos"):
+            print("%-28s AVISO: o Quartus não leu %s (127002): memória zerada" % ("", ", ".join(medido["nao_lidos"])),
+                  flush=True)
         json.dump(guardado, open(GUARDADO, "w", encoding="utf-8", newline="\n"), ensure_ascii=False, indent=1)
         escreve(guardado)
     print("escrito", mostra(SAIDA))

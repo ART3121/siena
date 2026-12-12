@@ -9,9 +9,10 @@ os resultados.
 
 Tudo aqui foi medido em simulação (Icarus e Verilator, bit a bit contra
 `siena/reference.py`) e na síntese do Yosys (`siena measure`, Cyclone V).
-O Quartus ainda não mediu estas mudanças. Os números de Quartus citados
-são os do ramo `quartus-area` (`results/quartus.md` e
-`results/quartus_por_bloco.md`), medidos antes delas.
+Os números de Quartus do ponto de partida são os do ramo `quartus-area`
+(`results/quartus.md` e `results/quartus_por_bloco.md`), medidos antes
+destas mudanças. A memória exata passou pelo Quartus depois, no ramo
+`quartus-npu`, e não virou bloco de memória (seção `block_depth`).
 
 | Arquivo | O que é |
 |---|---|
@@ -76,6 +77,64 @@ configurações do M10K (não medido):
 | 2048 | 2K x 5 | 24 | 6:1 |
 | 1024 | 1K x 10 | 22 | 11:1 |
 | 512 | 512 x 20 | 22 | 22:1 |
+
+### Medido no Quartus: a escrita por faixa e a forma dos blocos
+
+No PC do laboratório (Quartus Prime Lite 25.1, ramo `quartus-npu`,
+2026-12-12), a memória de pesos de 10944 x 20 não foi reconhecida como
+memória: saiu em lógica, 3500 ALMs e nenhum M10K, e a NPU deu 3730 ALMs,
+mais que o SAPHO. Com `block_depth` 1024 deu o mesmo, porque o `max_depth`
+só age numa memória que o Quartus reconheceu. Com a profundidade trocada à
+mão por 16384, a memória foi reconhecida, mas o Quartus não leu o
+`pesos.hex` (aviso crítico 127002) e a zerou; o mesmo aviso saía para
+`comandos.hex` em todas as rodadas. Com o arquivo renomeado para
+`pesos.mem`, ele o tomou por MIF e parou com erro: entregou o arquivo cru
+ao bloco de memória, que só lê MIF ou Intel HEX.
+
+A causa era a escrita. O `ram.v` escrevia a memória com arquivo faixa por
+faixa, e isso levou o Quartus a um caminho de inferência que não converte
+o `$readmemh`. Nada escreve uma memória com arquivo (a porta de carga da
+rede fixa vai a zero, e o decodificador Rice liga `we` em zero), então o
+`ram.v` passou a fazê-la uma ROM pura. Feita à mão a mesma mudança nas
+cópias do laboratório, o Quartus reconheceu a ROM com 16384 e com 10944
+palavras, sem nenhum 127002, e leu os pesos: as 10929 palavras diferentes
+de zero estão no `.mif` que ele gera. A NPU de 1 MAC com a ROM de 10944
+palavras, no fit:
+
+| | ALMs | registradores | DSP | M10K | bits de memória | Fmax (MHz) |
+|---|---|---|---|---|---|---|
+| ROM pura, 10944 palavras (cópia à mão) | 230 | 207 | 1 | 33 | 240128 | 74,6 |
+| escrita por faixa, 10944 palavras (`main` em `112ffa8`) | 3730 | 208 | 1 | 3 | 16064 | 77,9 |
+| gerador anterior, 16384 palavras (`quartus-area`) | 234 | 203 | 1 | 43 | 343744 | 70,3 |
+
+Os 33 M10K são 30 dos pesos, 2 dos vieses e 1 das ativações. Os vieses
+agora são uma ROM de 256 x 47 em 2 M10K; pelo caminho da lógica, o Quartus
+descartava as colunas constantes e os deixava em 256 x 26, 1 M10K.
+
+Nos pesos, o Quartus escolheu blocos fundos: 20 de 8192 x 1 para as
+primeiras 8192 palavras e 20 de 1 bit para as 2752 restantes, 30 M10K
+onde 22 bastam. Por isso o gerador agora divide a memória de pesos em
+bancos de profundidade em potência de 2, o último arredondado para cima, e
+o endereço escolhe o banco (`siena/npu_writer.py`, `bancos`): cada banco
+preenche os seus blocos. `block_depth` passou a ser a profundidade de cada
+banco; com 0, o gerador escolhe a que gasta menos M10K e, entre essas, a
+de menos bancos. Para 10944 x 20, pela conta das configurações do M10K:
+
+| block_depth | bancos | M10K | mux na saída |
+|---|---|---|---|
+| 0 (escolhe 2048) | 5 x 2048 + 1024 | 22 | 6:1 |
+| 4096 | 3 x 4096 | 30 | 3:1 |
+| 2048 | 5 x 2048 + 1024 | 22 | 6:1 |
+| 1024 | 11 x 1024 | 22 | 11:1 |
+| 512 | 21 x 512 + 256 | 22 | 22:1 |
+
+No Yosys, a tile_cnn de 1 MAC com a ROM pura e os bancos passa no teste
+com a mesma latência e dá 611 LUTs, 213 registradores e 25 M10K (antes,
+685 LUTs, 220 registradores e 25 M10K). Os bancos ainda não passaram pelo
+Quartus.
+
+`experiments/quartus.py` agora anota os arquivos que o Quartus não leu
+(`nao_lidos`, no .json) e avisa embaixo da tabela.
 
 ## Otimização 2: escala por camada
 
@@ -170,14 +229,14 @@ não os blocos. A largura recomendada é 20 bits.
 
 ## O que falta medir
 
-No Quartus, a tile_cnn de 1 MAC:
+No Quartus, a tile_cnn de 1 MAC, depois que ele ler os arquivos de pesos:
 
-- quantização de hoje, com `block_depth` 0, 1024 e 2048;
-- escala por camada, 20 e 18 bits, com `block_depth` 0 e 1024.
+- quantização de hoje, com os bancos de `block_depth` 0 e 512;
+- escala por camada, 20 e 18 bits.
 
-O que decidir com isso: se o Quartus aproveita a memória exata sem
-`block_depth`, qual `block_depth` vale o mux a mais, e se a escala por
-camada entra no lugar da quantização de hoje.
+O que decidir com isso: se os bancos dão no Quartus os 22 M10K da conta,
+quanto custa o mux, e se a escala por camada entra no lugar da
+quantização de hoje.
 
 ## Como reproduzir
 

@@ -273,8 +273,8 @@ LINES = {
             ("loadable = false", "true: a load port, and the NPU runs other networks without a new synthesis"),
             ("# networks = []", "loadable: the other networks it must run, e.g. [\"../jet_mlp_b\"]"),
             ("skip_zeros = false", "skip the zero weights (1 MAC, no conv1D)"),
-            ("# block_depth = 0", "fixed network: deepest memory block for the weights (Quartus max_depth): "
-                                  "0 (synthesis chooses) | 512 | 1024 | 2048 | 4096"),
+            ("# block_depth = 0", "fixed network: words in each bank of the weight memory: 0 (the depth that "
+                                  "takes the fewest M10K) | 512 | 1024 | 2048 | 4096"),
             ("# compress_weights = false", "fixed network, 1 MAC: weights Rice-coded without loss, decoded in "
                                            "hardware: less memory, more cycles"),
             ("# decode_bits = 1", "compress_weights: bits the decoder reads per cycle: 1 | 2 | 4 | 8 (more "

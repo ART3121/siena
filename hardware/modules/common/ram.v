@@ -10,13 +10,19 @@
 //              same cycle returns the old word.
 //              A word has LANES lanes of WIDTH bits, each with its own
 //              write enable: one lane or all of them can be written.
-//              With INIT_FILE the memory starts with the contents of the
-//              .hex (one whole word per line) and is a single memory; with
-//              no write it is a ROM. With no INIT_FILE each lane is a
-//              separate memory: an FPGA memory block has a single write
-//              enable, and with the lanes together synthesis spends too
-//              many blocks to give each one its own (seen in Yosys,
-//              results/sintese.md).
+//              With INIT_FILE the memory is a ROM with the contents of the
+//              .hex (one whole word per line), and the write port is not
+//              used: every memory with a file holds a fixed network or the
+//              Rice-coded weights, and nothing writes it. Written lane by
+//              lane, Quartus built the 10944 x 20 weights of tile_cnn in
+//              logic, and at 16384 words handed the .hex as it was to the
+//              memory block, which reads only MIF or Intel HEX: zeroed
+//              (critical warning 127002). As a ROM it infers both depths
+//              and reads the file (branch quartus-npu).
+//              With no INIT_FILE each lane is a separate memory: an FPGA
+//              memory block has a single write enable, and with the lanes
+//              together synthesis spends too many blocks to give each one
+//              its own (seen in Yosys, results/sintese.md).
 //              MAX_DEPTH, with INIT_FILE, is the deepest memory block
 //              configuration synthesis may use (the Quartus max_depth
 //              attribute): 0 leaves it free; 512, 1024, 2048 or 4096. Left
@@ -48,11 +54,6 @@ module ram #(
 
             initial $readmemh(INIT_FILE, mem);
 
-            for (l = 0; l < LANES; l = l + 1) begin : g_lane
-                always @(posedge clk)
-                    if (we[l]) mem[waddr][l*WIDTH +: WIDTH] <= wdata[l*WIDTH +: WIDTH];
-            end
-
             always @(posedge clk) rd_q <= mem[raddr];
             assign rdata = rd_q;
         end else if (INIT_FILE != "" && MAX_DEPTH == 512) begin : g_whole_d512
@@ -60,11 +61,6 @@ module ram #(
             reg [LANES*WIDTH-1:0] rd_q;
 
             initial $readmemh(INIT_FILE, mem);
-
-            for (l = 0; l < LANES; l = l + 1) begin : g_lane
-                always @(posedge clk)
-                    if (we[l]) mem[waddr][l*WIDTH +: WIDTH] <= wdata[l*WIDTH +: WIDTH];
-            end
 
             always @(posedge clk) rd_q <= mem[raddr];
             assign rdata = rd_q;
@@ -74,11 +70,6 @@ module ram #(
 
             initial $readmemh(INIT_FILE, mem);
 
-            for (l = 0; l < LANES; l = l + 1) begin : g_lane
-                always @(posedge clk)
-                    if (we[l]) mem[waddr][l*WIDTH +: WIDTH] <= wdata[l*WIDTH +: WIDTH];
-            end
-
             always @(posedge clk) rd_q <= mem[raddr];
             assign rdata = rd_q;
         end else if (INIT_FILE != "" && MAX_DEPTH == 2048) begin : g_whole_d2048
@@ -87,11 +78,6 @@ module ram #(
 
             initial $readmemh(INIT_FILE, mem);
 
-            for (l = 0; l < LANES; l = l + 1) begin : g_lane
-                always @(posedge clk)
-                    if (we[l]) mem[waddr][l*WIDTH +: WIDTH] <= wdata[l*WIDTH +: WIDTH];
-            end
-
             always @(posedge clk) rd_q <= mem[raddr];
             assign rdata = rd_q;
         end else if (INIT_FILE != "" && MAX_DEPTH == 4096) begin : g_whole_d4096
@@ -99,11 +85,6 @@ module ram #(
             reg [LANES*WIDTH-1:0] rd_q;
 
             initial $readmemh(INIT_FILE, mem);
-
-            for (l = 0; l < LANES; l = l + 1) begin : g_lane
-                always @(posedge clk)
-                    if (we[l]) mem[waddr][l*WIDTH +: WIDTH] <= wdata[l*WIDTH +: WIDTH];
-            end
 
             always @(posedge clk) rd_q <= mem[raddr];
             assign rdata = rd_q;

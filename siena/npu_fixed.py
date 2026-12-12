@@ -19,7 +19,10 @@ gera_serie() writes:
                         M (y_valid), done at the end
   npu.v                 the NPU top, with only the blocks the network uses
   comandos.hex          the memories: one command per layer, the weights and
-  pesos.hex, vies.hex   the biases in the order the NPU reads them
+  pesos.hex, vies.hex   the biases in the order the NPU reads them. A weight
+                        memory deeper than 512 words whose depth is not a
+                        power of 2 is split in banks, pesos_0.hex, pesos_1.hex...
+                        (npu_writer.bancos: fewer memory blocks)
   pesos_rice.hex,       with compress_weights, in place of pesos.hex: the
   rice_camadas.hex      weights Rice-coded and the table of the layers
                         (siena/rice.py)
@@ -36,6 +39,7 @@ MAC: less memory, more cycles (siena/rice.py, experiments/compressao_pesos).
 """
 import json
 import pathlib
+import re
 
 from . import npu_compiler, npu_writer, rice as rice_code
 from .reference import camada as passa_camada
@@ -109,10 +113,14 @@ def gera_serie(pasta, mult=1, jatos=None, esparsa=False, dentro=None, saida=None
     kb = npu["AMAX"].bit_length() - 1
     pw = npu["WB"] + kb + 1 if esparsa else npu["WB"]
 
-    def palavras(faixas, bits, total):
-        """as faixas juntas em palavras de nm faixas, completadas com zeros até o tamanho da memória"""
+    def junta(faixas, bits):
+        """as faixas juntas em palavras de nm faixas"""
         m = (1 << bits) - 1
-        p = [sum((faixas[i + f] & m) << (f * bits) for f in range(nm)) for i in range(0, len(faixas), nm)]
+        return [sum((faixas[i + f] & m) << (f * bits) for f in range(nm)) for i in range(0, len(faixas), nm)]
+
+    def palavras(faixas, bits, total):
+        """as palavras, completadas com zeros até o tamanho da memória"""
+        p = junta(faixas, bits)
         return hexa(p + [0] * (total - len(p)), nm * bits)
 
     cmds = npu_compiler.comandos(camadas, npu)
@@ -124,8 +132,20 @@ def gera_serie(pasta, mult=1, jatos=None, esparsa=False, dentro=None, saida=None
         tabela = [(k << aw) | inicio for k, inicio in fluxo["table"]]
         (destino / "rice_camadas.hex").write_text(hexa(tabela + [0] * (npu["LMAX"] - len(tabela)), 5 + aw),
                                                   encoding="utf-8")
-    else:
-        (destino / "pesos.hex").write_text(palavras(pesos, pw, npu["WMAX"]), encoding="utf-8")
+    for velho in destino.glob("pesos*.hex"):          # de uma geração anterior, com outros bancos
+        if re.fullmatch(r"pesos(_\d+)?\.hex", velho.name):
+            velho.unlink()
+    if not rice:
+        prof = npu_writer.bancos_pesos(npu)
+        if len(prof) == 1:
+            (destino / "pesos.hex").write_text(palavras(pesos, pw, prof[0]), encoding="utf-8")
+        else:
+            p, inicio = junta(pesos, pw), 0
+            for k, d in enumerate(prof):
+                parte = p[inicio:inicio + d]
+                (destino / ("pesos_%d.hex" % k)).write_text(hexa(parte + [0] * (d - len(parte)), nm * pw),
+                                                            encoding="utf-8")
+                inicio += d
     (destino / "vies.hex").write_text(palavras(vies, npu["AB"], npu["BMAX"]), encoding="utf-8")
 
     entradas = npu_compiler.ativacoes_entrada(camadas[0])
