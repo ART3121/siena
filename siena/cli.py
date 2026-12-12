@@ -98,6 +98,8 @@ def cmd_init(a):
         print("note: %s has no %s yet" % (folder, config.NETWORK))
     target.write_text(config.template(folder, a.architecture, a.file), encoding="utf-8")
     print("written %s" % target)
+    print("every key, what it takes and its default: docs/guide.md, \"Reference: siena.toml\"")
+    print("  %s" % config.GUIDE)
     return 0
 
 
@@ -168,8 +170,12 @@ def cmd_tools(a):
 
 
 def parser():
-    p = argparse.ArgumentParser(prog="siena", description="SIENA: the hardware of a neural network in fixed "
-                                "point, generated, checked bit for bit in simulation and measured.")
+    p = argparse.ArgumentParser(prog="siena", formatter_class=argparse.RawDescriptionHelpFormatter,
+                                description="SIENA: the hardware of a neural network in fixed point, generated,\n"
+                                "checked bit for bit in simulation and measured.",
+                                epilog="Each target is a siena.toml in the network folder; `siena init` writes one\n"
+                                "with a comment on every key. Every key, what it takes and its default:\n"
+                                "docs/guide.md, \"Reference: siena.toml\"\n  %s" % config.GUIDE)
     p.add_argument("--version", action="version", version="siena %s" % __version__)
     sub = p.add_subparsers(dest="command", required=True, metavar="COMMAND")
 

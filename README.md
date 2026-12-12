@@ -69,6 +69,13 @@ project, to open it in the IDE.
 Each network in `networks/` is ready to run. For your own network, the guide
 shows the two preparation steps (export and quantize) that come first.
 
+What to generate is in `siena.toml`, in the network folder: the architecture,
+how many MACs or multipliers, the options. `siena init networks/my_net` writes
+one with every key and a comment on each. The guide explains how to
+[configure the target](docs/guide.md#4-configure-the-target), and its
+[reference](docs/guide.md#reference-sienatoml) lists every key, where it
+applies, what it takes and its default.
+
 ## Layout
 
 SIENA's own hardware and what SIENA generates never share a folder.

@@ -45,6 +45,7 @@ import tomllib
 from .paths import SienaError
 
 FILE = "siena.toml"
+GUIDE = "https://github.com/ART3121/siena/blob/main/docs/guide.md#reference-sienatoml"
 NETWORK = "rede_fixa.json"
 
 
@@ -309,7 +310,9 @@ def template(network, architecture, file=FILE):
     name = folder if stem == "siena" else "%s_%s" % (folder, stem)
     where = network.as_posix() if file == FILE else (network / file).as_posix()
     lines = ["# SIENA configuration of network %s.  Run:  siena run %s" % (folder, where),
-             "# The network in fixed point is rede_fixa.json, in this folder.", ""]
+             "# The network in fixed point is rede_fixa.json, in this folder.",
+             "# Every key, what it takes and its default: docs/guide.md, \"Reference: siena.toml\"",
+             "#   %s" % GUIDE, ""]
     for code, comment in HEAD + LINES[architecture] + TAIL:
         code = code.format(name=name, architecture=architecture)
         lines.append(code if comment is None else "%s# %s" % (code.ljust(max(32, len(code) + 2)), comment.format(name=name)))
