@@ -7,6 +7,10 @@ license-files = ["LICENSE"]
 requires-python = ">=3.11"
 dependencies = []
 
+[project.optional-dependencies]
+# siena prepare reads the Keras files (HDF5) without Keras, and computes the network in numpy
+prepare = ["numpy", "h5py"]
+
 [project.scripts]
 siena = "siena.cli:main"
 

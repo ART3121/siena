@@ -32,16 +32,17 @@ generates two architectures:
 The [user guide](docs/guide.md#7-which-architecture-and-how-large) explains
 both and how to choose.
 
-Everything here has been checked in simulation; area comes from Yosys and,
-for a few accelerators, from Quartus. Nothing has run on a board yet. The full
-pre-project report, with every measurement, is in Portuguese in
+Every accelerator is checked bit for bit in simulation; area comes from
+Yosys and, for a few accelerators, from Quartus. The full pre-project
+report, with every measurement, is in Portuguese in
 [`docs/notes/pre_projeto.md`](docs/notes/pre_projeto.md).
 
 ## Getting started
 
 **Read the [user guide](docs/guide.md).** It covers the whole workflow, from
-a trained Keras model to a checked accelerator: install, export, quantize,
-configure, generate, test, measure, and how to read the results.
+a trained Keras model to an accelerator you know how to connect: install,
+prepare the network, choose the target, generate, test, measure, and connect
+it to the rest of the design. Its section 2 is ten minutes long.
 
 In short, with the [OSS CAD Suite](https://github.com/YosysHQ/oss-cad-suite-build/releases)
 (Icarus Verilog, Verilator, Yosys) and [uv](https://docs.astral.sh/uv/)
@@ -50,24 +51,38 @@ SAPHO processor:
 
 ```sh
 git clone https://github.com/ART3121/siena && cd siena
-uv tool install --editable .          # the siena command
-siena tools                           # where the simulators, Yosys and YANC were found
-siena run networks/jet_linear         # generate, test bit for bit, measure
+uv tool install --editable ".[prepare]"   # the siena command
+siena tools                               # where the simulators, Yosys and YANC were found
+siena run networks/jet_linear             # generate, test bit for bit, measure
 ```
 
 ```
-generated  jet_linear: dataflow, handshake input: 5 multipliers (5), predicted latency 19 cycles
+generated  jet_linear: dataflow, handshake input: 5 multipliers (5), predicted latency 19 cycles, one sample every 20
 test       PASS: 100 samples, latency 19 cycles, one every 20 cycles (Icarus Verilog)
 measure    808 LUTs, 338 registers, 5 multipliers, 2 M10K, 0 MLAB (Yosys, Cyclone V)
-report     build/jet_linear/report.md
+report     networks/jet_linear/build/jet_linear/report.md
+connect    networks/jet_linear/build/jet_linear/report.md, section "How to connect"; siena_io.py and siena_io.h convert the numbers
 ```
+
+On Windows, Python and pip are enough: `python -m pip install --editable
+".[prepare]"`, then `python -m siena` in place of `siena`.
+
+For your own network:
+
+```sh
+siena prepare my_net --model model.keras --data samples.npy   # the network in fixed point, and a siena.toml
+siena explore my_net                                         # the sizes worth trying, side by side
+siena init my_net --pick 3                                   # the target you chose
+siena run my_net                                             # generate, test, measure
+```
+
+The report of each accelerator ends with "How to connect": the ports, what
+the numbers on them mean, one sample cycle by cycle and the instance to
+paste.
 
 AURORA is not needed. If it is installed, SIENA also finds the tools in its
 bundle, and `siena generate --aurora` writes the output as an AURORA
 project, to open it in the IDE.
-
-Each network in `networks/` is ready to run. For your own network, the guide
-shows the two preparation steps (export and quantize) that come first.
 
 What to generate is in `siena.toml`, in the network folder: the architecture,
 how many MACs or multipliers, the options. `siena init networks/my_net` writes
@@ -92,9 +107,9 @@ SIENA's own hardware and what SIENA generates never share a folder.
 | `hardware/modules/dataflow/stream/` | the dataflow with `input = "stream"`: `stream_layer` (one layer) and its pieces (`stream_*`, `mac_tree`, `delay`) |
 | `hardware/modules/sapho/` | the link of a SAPHO processor, outside the accelerator: `link_sapho` and its pieces (`link_*`), used with `host = "sapho"` |
 | `hardware/tb/` | testbenches of the modules; `vectors/` is written by `tools/gera_vetores.py` |
-| `build/` | **what SIENA generates** (not in git): one folder per accelerator, with its `siena.json` (sources, top module, testbench) and a copy, in `modules/`, of the modules of `hardware/modules/` it uses. A folder can be sent alone: it simulates and synthesizes without the repository |
-| `siena/` | **the `siena` package and command**. The generators, one module per architecture and option: `npu_compiler` (sizing, commands, the loadable NPU), `npu_writer` (the NPU top), `npu_fixed` (the network fixed in memory), `rice` (the code of the compressed weights), `npu_sapho` (on a SAPHO processor), `dataflow_handshake`, `dataflow_stream`. Around them: the reference model, simulation, synthesis, tool discovery, the configuration and the command line; `templates/` holds the testbenches it fills |
-| `tools/` | steps not yet in the command: Keras export and quantization (`siena prepare` will take them), and the vectors of the hand-written testbenches |
+| `build/` | **what SIENA generates** (not in git), next to each configuration (`networks/NAME/build/`) or, for the research scripts, at the root: one folder per accelerator, with its `siena.json` (sources, top module, testbench, interface) and a copy, in `modules/`, of the modules of `hardware/modules/` it uses. A folder can be sent alone: it simulates and synthesizes without the repository |
+| `siena/` | **the `siena` package and command**. The generators, one module per architecture and option: `npu_compiler` (sizing, commands, the loadable NPU), `npu_writer` (the NPU top), `npu_fixed` (the network fixed in memory), `rice` (the code of the compressed weights), `npu_sapho` (on a SAPHO processor), `dataflow_handshake`, `dataflow_stream`. Around them: `prepare` and `keras_export` (a Keras model to fixed point), `interface` (how to connect, and `siena_io`), `explore`, the reference model, simulation, synthesis, tool discovery, the configuration and the command line; `templates/` holds the testbenches it fills |
+| `tools/` | the scripts that prepared the networks of this repository before `siena prepare` (`quantiza_rede`, `quantiza_janelas`; `exporta_keras` now calls the package), `pulsos_tile` (data for the example of the guide), and the vectors of the hand-written testbenches |
 | `experiments/` | research: demos that sweep the generator and write `results/`, training, analysis, the synthesis and Quartus tables, and the baseline of the comparison, the network as a C± program on SAPHO (`gera_sapho.py`, `demo_sapho.py`) |
 | `networks/` | one folder per network: `rede.json` (float), `rede_fixa.json` (fixed point, with test samples) and `siena.toml`, the target to generate (some have more targets: `family.toml`, `sapho_npu.toml`, `stream.toml`) |
 | `results/` | measured tables and figures |

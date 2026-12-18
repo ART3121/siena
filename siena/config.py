@@ -29,8 +29,8 @@ The first choice is the architecture, the way the hardware runs the network:
     fpga = "cyclone_v"             # optional: cyclone_v | kintex_ultrascale
 
     [output]
-    dir = "../../build/jet_tagger" # optional, relative to this file (default: build/NAME in the
-                                   # current folder)
+    dir = "../../build/jet_tagger" # optional, relative to this file (default: build/NAME next to
+                                   # this file)
 
 Some keys apply only when another has a value (Key.when): networks only to a
 loadable NPU, multipliers only to a handshake input. Giving one where it does
@@ -253,7 +253,7 @@ def load(path=None, output=None):
     elif "dir" in out:
         folder = (file.parent / out["dir"]).resolve()
     else:
-        folder = (pathlib.Path.cwd() / "build" / name).resolve()
+        folder = (file.parent / "build" / name).resolve()
     if not NAME.match(folder.name):
         raise SienaError("the output folder's name must have only letters, digits and _: %s"
                          % folder)
@@ -298,22 +298,33 @@ TAIL = [
     ("# fpga = \"cyclone_v\"", "cyclone_v | kintex_ultrascale (for siena measure)"),
     ("", None),
     ("# [output]", None),
-    ("# dir = \"../../build/{name}\"", "relative to this file; default: build/{name} in the current folder"),
+    ("# dir = \"../../build/{name}\"", "relative to this file; default: build/{name} next to this file"),
 ]
 
 
-def template(network, architecture, file=FILE):
-    """the text of a new configuration `file` for the network folder `network`"""
+def template(network, architecture, file=FILE, values=None, fpga=None, note=None):
+    """the text of a new configuration `file` for the network folder `network`; `values` sets keys of
+    [target] (the others stay at their defaults, commented when the template comments them), `fpga`
+    the FPGA of [measure], `note` a line on where the choice came from"""
     network = pathlib.Path(network)
     folder = network.resolve().name
     stem = pathlib.Path(file).stem
     name = folder if stem == "siena" else "%s_%s" % (folder, stem)
     where = network.as_posix() if file == FILE else (network / file).as_posix()
+    values = dict(values or {})
+    if fpga and fpga != MEASURE["fpga"].default:
+        values["fpga"] = fpga
+        values["[measure]"] = True
     lines = ["# SIENA configuration of network %s.  Run:  siena run %s" % (folder, where),
              "# The network in fixed point is rede_fixa.json, in this folder.",
              "# Every key, what it takes and its default: docs/guide.md, \"Reference: siena.toml\"",
              "#   %s" % GUIDE, ""]
+    if note:
+        lines[-1:-1] = ["# " + note]
     for code, comment in HEAD + LINES[architecture] + TAIL:
         code = code.format(name=name, architecture=architecture)
+        key = code.lstrip("# ").split(" = ")[0]
+        if key in values:
+            code = key if key.startswith("[") else "%s = %s" % (key, toml(values[key]))
         lines.append(code if comment is None else "%s# %s" % (code.ljust(max(32, len(code) + 2)), comment.format(name=name)))
     return "\n".join(lines) + "\n"

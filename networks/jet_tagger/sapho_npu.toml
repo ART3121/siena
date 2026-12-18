@@ -20,4 +20,4 @@ sapho_program = "loop"          # host = "sapho": loop | unrolled (one line per 
 # fpga = "cyclone_v"            # cyclone_v | kintex_ultrascale (for siena measure)
 
 # [output]
-# dir = "../../build/jet_tagger_sapho_npu"  # relative to this file; default: build/jet_tagger_sapho_npu in the current folder
+# dir = "../../build/jet_tagger_sapho_npu"  # relative to this file; default: build/jet_tagger_sapho_npu next to this file
