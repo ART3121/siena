@@ -40,7 +40,7 @@ report, with every measurement, is in Portuguese in
 ## Getting started
 
 **Read the [user guide](docs/guide.md).** It covers the whole workflow, from
-a trained Keras model to an accelerator you know how to connect: install,
+a trained Keras or PyTorch model to an accelerator you know how to connect: install,
 prepare the network, choose the target, generate, test, measure, and connect
 it to the rest of the design. Its section 2 is ten minutes long.
 
@@ -76,6 +76,10 @@ siena init my_net --pick 3                                   # the target you ch
 siena run my_net                                             # generate, test, measure
 ```
 
+A PyTorch model is the file that defines it and its `state_dict`:
+`siena prepare my_net --model model.py:MyNet --weights weights.pt --data
+samples.npy`, run where torch is installed.
+
 The report of each accelerator ends with "How to connect": the ports, what
 the numbers on them mean, one sample cycle by cycle and the instance to
 paste.
@@ -108,8 +112,8 @@ SIENA's own hardware and what SIENA generates never share a folder.
 | `hardware/modules/sapho/` | the link of a SAPHO processor, outside the accelerator: `link_sapho` and its pieces (`link_*`), used with `host = "sapho"` |
 | `hardware/tb/` | testbenches of the modules; `vectors/` is written by `tools/gera_vetores.py` |
 | `build/` | **what SIENA generates** (not in git), next to each configuration (`networks/NAME/build/`) or, for the research scripts, at the root: one folder per accelerator, with its `siena.json` (sources, top module, testbench, interface) and a copy, in `modules/`, of the modules of `hardware/modules/` it uses. A folder can be sent alone: it simulates and synthesizes without the repository |
-| `siena/` | **the `siena` package and command**. The generators, one module per architecture and option: `npu_compiler` (sizing, commands, the loadable NPU), `npu_writer` (the NPU top), `npu_fixed` (the network fixed in memory), `rice` (the code of the compressed weights), `npu_sapho` (on a SAPHO processor), `dataflow_handshake`, `dataflow_stream`. Around them: `prepare` and `keras_export` (a Keras model to fixed point), `interface` (how to connect, and `siena_io`), `explore`, the reference model, simulation, synthesis, tool discovery, the configuration and the command line; `templates/` holds the testbenches it fills |
-| `tools/` | the scripts that prepared the networks of this repository before `siena prepare` (`quantiza_rede`, `quantiza_janelas`; `exporta_keras` now calls the package), `pulsos_tile` (data for the example of the guide), and the vectors of the hand-written testbenches |
+| `siena/` | **the `siena` package and command**. The generators, one module per architecture and option: `npu_compiler` (sizing, commands, the loadable NPU), `npu_writer` (the NPU top), `npu_fixed` (the network fixed in memory), `rice` (the code of the compressed weights), `npu_sapho` (on a SAPHO processor), `dataflow_handshake`, `dataflow_stream`. Around them: `prepare`, `keras_export` and `torch_export` (a Keras or PyTorch model to fixed point), `interface` (how to connect, and `siena_io`), `explore`, the reference model, simulation, synthesis, tool discovery, the configuration and the command line; `templates/` holds the testbenches it fills |
+| `tools/` | the scripts that prepared the networks of this repository before `siena prepare` (`quantiza_rede`, `quantiza_janelas`; `exporta_keras` and `exporta_pytorch` now call the package), `pulsos_tile` (data for the example of the guide), and the vectors of the hand-written testbenches |
 | `experiments/` | research: demos that sweep the generator and write `results/`, training, analysis, the synthesis and Quartus tables, and the baseline of the comparison, the network as a C± program on SAPHO (`gera_sapho.py`, `demo_sapho.py`) |
 | `networks/` | one folder per network: `rede.json` (float), `rede_fixa.json` (fixed point, with test samples) and `siena.toml`, the target to generate (some have more targets: `family.toml`, `sapho_npu.toml`, `stream.toml`) |
 | `results/` | measured tables and figures |
@@ -146,8 +150,9 @@ python3 experiments/sintetiza.py         # Yosys, Cyclone V
 python3 experiments/quartus.py           # Quartus (QUARTUS_ROOTDIR)
 ```
 
-Training, analysis, Keras export and quantization need numpy, pyarrow or
-h5py; run them through `uv` as the header of each script says.
+Training, analysis, Keras and PyTorch export and quantization need numpy,
+pyarrow, h5py or torch; run them through `uv` as the header of each script
+says.
 
 ## Networks
 

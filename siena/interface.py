@@ -67,7 +67,21 @@ def what_x_is(network, first, per_sample=None):
     """the inputs of a sample in order, in words"""
     entry = network.get("entrada", {})
     shape = entry.get("forma")
-    if shape and len(shape) == 1:
+    if entry.get("pytorch"):
+        dims = "(%s%s)" % (", ".join(str(d) for d in shape), "," if len(shape) == 1 else "") if shape else "?"
+        if entry.get("ordem"):
+            gloss = ""
+            if shape and len(shape) == 2 and entry["ordem"] == canonical_order(shape):
+                gloss = " (the shape is channels by positions: input k is position k // %d, channel k %% %d)" % (
+                    shape[0], shape[0])
+            order = ("input k of the port is x.reshape(-1)[INPUT_ORDER[k]], x the input of the PyTorch model for one "
+                     "sample, of shape %s: the accelerator reads the sequence position by position, with the channels "
+                     "of a position together%s. `to_hardware` of siena_io takes x.reshape(-1) and puts it in this "
+                     "order" % (dims, gloss))
+        else:
+            order = ("input k is element k of x.reshape(-1), x the input of the PyTorch model for one sample, of "
+                     "shape %s" % dims)
+    elif shape and len(shape) == 1:
         order = "input k is element k of the model's input (a vector of %d)" % shape[0]
     elif shape and len(shape) == 2:
         t, c = shape
@@ -96,6 +110,12 @@ def what_x_is(network, first, per_sample=None):
         meaning = ("x is the input the network in fixed point was made for. This network does not say more "
                    "than where it came from: %s" % network.get("origem", "?"))
     return order, meaning
+
+
+def canonical_order(shape):
+    """the order in which the network reads a (channels, positions) PyTorch sample: position by position"""
+    c, t = shape
+    return [(k % c) * t + k // c for k in range(c * t)]
 
 
 def ports_npu(xb, nm, ab):
@@ -230,9 +250,11 @@ def describe(cfg, made, folder):
 
     order, meaning = what_x_is(network, first, per_sample)
     i["input"] = {"count": n_in, "bits": first["bits_entrada"], "fraction": f_in, "order": order,
-                  "meaning": meaning, "normalize": network.get("entrada", {}).get("normaliza")}
+                  "meaning": meaning, "normalize": network.get("entrada", {}).get("normaliza"),
+                  "index": network.get("entrada", {}).get("ordem")}
     i["output"] = {"count": n_out, "fraction": f_out,
-                   "classes": network.get("saida", {}).get("classes") or network.get("ordem_saidas")}
+                   "classes": network.get("saida", {}).get("classes") or network.get("ordem_saidas"),
+                   "index": network.get("saida", {}).get("ordem")}
     i["steps"] = steps
     i["timing"] = timing
     i["sources"] = list(project["sources"])
@@ -343,9 +365,15 @@ def markdown(i):
                                          HELPER_PY, HELPER_H), "",
               "- The inputs, in order: %s." % inp["order"],
               "- What x is: %s." % inp["meaning"].rstrip(".")]
+    if out.get("index"):
+        lines.append("- The outputs, in order: output k of the port is y.reshape(-1)[OUTPUT_ORDER[k]], y the output "
+                     "of the PyTorch model for one sample, since the accelerator gives the sequence position by "
+                     "position. `from_hardware` of siena_io, given the words of one sample, puts them back in the "
+                     "order of the model.")
     if out["classes"]:
-        lines.append("- The outputs are the scores of the classes, in this order: %s. The class is the output "
-                     "with the largest value." % ", ".join(str(c) for c in out["classes"]))
+        lines.append("- The outputs are the scores of the classes, in this order%s: %s. The class is the output "
+                     "with the largest value." % (" (the model's, after from_hardware)" if out.get("index") else "",
+                                                  ", ".join(str(c) for c in out["classes"])))
     vx, vy = i["vectors"]
     if vx and vy:
         lines.append("- An example: `%s` has the inputs of the test samples as these integers (one per line, "
@@ -382,11 +410,14 @@ def write_helpers(folder, i, name):
         return []
     norm = inp["normalize"] or {}
     classes = out["classes"]
+    in_index, out_index = inp.get("index"), out.get("index")
     py = PY.format(name=name, n_in=inp["count"], in_bits=inp["bits"], in_frac=inp["fraction"],
                    in_port=i["input_port_bits"], n_out=out["count"], out_bits=i["output_bits"],
                    out_frac=out["fraction"], out_port=i["output_port_bits"],
                    offset=py_value(norm.get("media")), scale=py_value(norm.get("desvio")),
-                   classes=py_value(list(classes) if classes else None))
+                   classes=py_value(list(classes) if classes else None),
+                   in_order=py_value(list(in_index) if in_index else None),
+                   out_order=py_value(list(out_index) if out_index else None))
     (pathlib.Path(folder) / HELPER_PY).write_text(py, encoding="utf-8")
     p = ident(name).upper()
     lo = ident(name).lower()
@@ -399,11 +430,20 @@ def write_helpers(folder, i, name):
     if classes:
         classes_c = "static const char *const %s_CLASSES[%d] = {%s};\n" % (
             p, len(classes), ", ".join('"%s"' % str(c).replace('"', '\\"') for c in classes))
+    orders_c = ""
+    if in_index:
+        orders_c += "static const int %s_input_order[%d] = {%s};\n" % (lo, inp["count"], ", ".join(str(k) for k in in_index))
+    if out_index:
+        orders_c += "static const int %s_output_order[%d] = {%s};\n" % (lo, out["count"], ", ".join(str(k) for k in out_index))
     h = H.format(name=name, P=p, p=lo, n_in=inp["count"], in_bits=inp["bits"], in_frac=inp["fraction"],
                  in_port=i["input_port_bits"], n_out=out["count"], out_frac=out["fraction"],
-                 out_port=i["output_port_bits"], norm=norm_c, classes=classes_c,
+                 out_port=i["output_port_bits"], norm=norm_c, classes=classes_c, orders=orders_c,
                  normalize=("x = (x - %s_OFFSET[k]) / %s_SCALE[k];" % (p, p)) if norm else
                  "/* the network takes x as it is: no normalization */",
+                 x_index="%s_input_order[k]" % lo if in_index else "k",
+                 x_note="; with a PyTorch model, its input flattened, x.reshape(-1)" if in_index else "",
+                 y_index="%s_output_order[k]" % lo if out_index else "k",
+                 y_note=", in the order of the model's output" if out_index else "",
                  argmax=ARGMAX_C.format(P=p, p=lo) if classes else "")
     (pathlib.Path(folder) / HELPER_H).write_text(h, encoding="utf-8")
     return [HELPER_PY, HELPER_H]
@@ -438,12 +478,17 @@ OUTPUT_PORT_BITS = {out_port}       # the bits of one output on the port (sign-e
 OFFSET = {offset}              # with siena prepare --normalize: x = (raw - OFFSET[k]) / SCALE[k]
 SCALE = {scale}
 CLASSES = {classes}             # the class of each output, when the network classifies
+INPUT_ORDER = {in_order}         # with a PyTorch model: input k of the port is x.reshape(-1)[INPUT_ORDER[k]]
+OUTPUT_ORDER = {out_order}        # ... and output k of the port is y.reshape(-1)[OUTPUT_ORDER[k]]
 
 
 def to_hardware(values):
-    """the real inputs of one sample (INPUTS values) -> the signed integers to put on the port"""
+    """the real inputs of one sample (INPUTS values; with INPUT_ORDER, the model's input flattened,
+    x.reshape(-1)) -> the signed integers to put on the port, in the order of the port"""
     if len(values) != INPUTS:
         raise ValueError("a sample has %d inputs, and %d were given" % (INPUTS, len(values)))
+    if INPUT_ORDER is not None:
+        values = [values[k] for k in INPUT_ORDER]
     if OFFSET is not None:
         values = [(x - OFFSET[k]) / SCALE[k] for k, x in enumerate(values)]
     return [fixed(x) for x in values]
@@ -467,8 +512,17 @@ def signed(w, bits=OUTPUT_PORT_BITS):
 
 
 def from_hardware(words):
-    """the words read from the output port -> the real outputs"""
-    return [signed(w) / 2 ** OUTPUT_FRACTION for w in words]
+    """the words read from the output port -> the real outputs (with OUTPUT_ORDER, the words of one
+    sample, put back in the order of the model's output)"""
+    y = [signed(w) / 2 ** OUTPUT_FRACTION for w in words]
+    if OUTPUT_ORDER is not None:
+        if len(y) != OUTPUTS:
+            raise ValueError("a sample has %d outputs, and %d were given" % (OUTPUTS, len(y)))
+        model = [0.0] * OUTPUTS
+        for k, j in enumerate(OUTPUT_ORDER):
+            model[j] = y[k]
+        y = model
+    return y
 
 
 def pack(integers, bits):
@@ -505,9 +559,18 @@ def _check():
     bad = 0
     for s in range(len(xs) // INPUTS):
         n = xs[s * INPUTS:(s + 1) * INPUTS]
-        if [fixed(v / 2 ** INPUT_FRACTION) for v in n] != n:
+        x = [v / 2 ** INPUT_FRACTION for v in n]
+        if INPUT_ORDER is not None and OFFSET is None:
+            model = [0.0] * INPUTS          # the sample as the model takes it, flattened
+            for k, j in enumerate(INPUT_ORDER):
+                model[j] = x[k]
+            back = to_hardware(model)
+        else:
+            back = [fixed(v) for v in x]
+        if back != n:
             bad += 1
-    ys = from_hardware(int(t, 16) for t in (here / y_file).read_text().split())
+    ws = [int(t, 16) for t in (here / y_file).read_text().split()]
+    ys = from_hardware(ws[:OUTPUTS] if OUTPUT_ORDER is not None else ws)
     print("%d samples: the inputs go to reals and back %s; the first outputs: %s"
           % (len(xs) // INPUTS, "unchanged" if not bad else "CHANGED in %d" % bad, ys[:min(4, len(ys))]))
     return 1 if bad else 0
@@ -533,6 +596,7 @@ H = '''/* The numbers of accelerator {name}, to its ports and back. Written by s
  *   {p}_to_hardware(x, n)       the real inputs of one sample -> the signed integers of the port
  *   {p}_word(n)                 a signed integer as the unsigned word of the port
  *   {p}_from_hardware(w)        a word read from the output port -> the real output
+ *   {p}_outputs_from_hardware(w, y)   the words of one sample -> the real outputs
  *
  * Rounding is to the nearest, ties to even (llrint in the default rounding mode), as siena prepare
  * does. Link with -lm. */
@@ -550,14 +614,14 @@ H = '''/* The numbers of accelerator {name}, to its ports and back. Written by s
 #define {P}_OUTPUT_FRACTION  {out_frac}
 #define {P}_OUTPUT_PORT_BITS {out_port}
 
-{norm}{classes}
-/* the real inputs of one sample ({P}_INPUTS values) -> the signed integers to put on the port */
+{norm}{classes}{orders}
+/* the real inputs of one sample ({P}_INPUTS values{x_note}) -> the signed integers to put on the port */
 static inline void {p}_to_hardware(const double *x_in, int64_t *n)
 {{
     const int64_t lo = -((int64_t)1 << ({P}_INPUT_BITS - 1));
     const int64_t hi = ((int64_t)1 << ({P}_INPUT_BITS - 1)) - 1;
     for (int k = 0; k < {P}_INPUTS; k++) {{
-        double x = x_in[k];
+        double x = x_in[{x_index}];
         {normalize}
         int64_t v = (int64_t)llrint(ldexp(x, {P}_INPUT_FRACTION));
         n[k] = v < lo ? lo : v > hi ? hi : v;
@@ -576,6 +640,13 @@ static inline double {p}_from_hardware(uint64_t w)
     w &= (((uint64_t)1) << {P}_OUTPUT_PORT_BITS) - 1;
     int64_t v = (w >> ({P}_OUTPUT_PORT_BITS - 1)) ? (int64_t)w - ((int64_t)1 << {P}_OUTPUT_PORT_BITS) : (int64_t)w;
     return ldexp((double)v, -{P}_OUTPUT_FRACTION);
+}}
+
+/* the words of one sample read from the output port -> the real outputs{y_note} */
+static inline void {p}_outputs_from_hardware(const uint64_t *w, double *y)
+{{
+    for (int k = 0; k < {P}_OUTPUTS; k++)
+        y[{y_index}] = {p}_from_hardware(w[k]);
 }}
 {argmax}
 #endif

@@ -20,7 +20,7 @@ from installing it to connecting the accelerator to the rest of your design.
 ## The workflow
 
 ```
- trained Keras model and samples of its input                          you
+ trained Keras or PyTorch model and samples of its input               you
         |
         |  1. prepare   siena prepare NET --model M --data D   ->  NET/rede_fixa.json  (fixed point, test samples)
         |                                                          NET/siena.toml      (an NPU, every key commented)
@@ -53,6 +53,9 @@ You need:
   Windows plain Python and pip are enough: see below.
 - **numpy and h5py**, only for `siena prepare`, which reads the Keras files
   without Keras. The `[prepare]` below installs them.
+- **torch**, only to read a PyTorch model: run `siena prepare` in the
+  environment where the model was trained, or install siena with
+  `[prepare,pytorch]`.
 
 ```sh
 git clone https://github.com/ART3121/siena
@@ -186,7 +189,7 @@ larger in some resource or slower. `siena init networks/jet_linear
 --pick 9 --file fast.toml` writes that target as `fast.toml`, and `siena run
 networks/jet_linear/fast.toml` builds it. Section 4 says more.
 
-**Your own model.** `siena prepare` takes a trained Keras model and samples
+**Your own model.** `siena prepare` takes a trained Keras or PyTorch model and samples
 of its input, chooses the bits, and writes the network in fixed point and a
 `siena.toml`. With the reference CNN of this repository and synthetic
 pulses as the samples:
@@ -232,14 +235,33 @@ A Keras model (Keras 3: one `.keras` file; Keras 2: `model.json` and
 | `Reshape`, `Flatten` | only change the shape |
 | `Dropout` | removed: it does nothing at inference |
 
-The input is a vector, or a sequence of time steps with channels (a
-`Conv1D` network).
+Or a PyTorch model: an `nn.Module` whose `forward` is a chain of these
+operations, written as modules (`nn.ReLU`), functions (`F.relu`,
+`torch.relu`) or tensor methods (`x.relu()`):
+
+| Operation | Notes |
+|---|---|
+| `nn.Linear` | |
+| `nn.Conv1d` | no dilation, no groups, zero padding; `padding=0`, or `"same"` (kernel // 2 on each side) with stride 1 and an odd kernel |
+| ReLU | becomes the activation of the layer before |
+| Softmax, LogSoftmax | only as the last operation, and left out as in Keras. Any other activation stops `siena prepare` with a message |
+| `nn.BatchNorm1d` | folded into the weights of a neighbouring layer |
+| `Flatten`, `Unflatten`, `view`, `reshape`, `flatten`, `unsqueeze`, `squeeze`, `permute`, `transpose` | only change the shape |
+| `Dropout`, `Identity` | removed |
+
+A sum of branches, a concatenation, or a `forward` with a branch that
+depends on the values stops `siena prepare`: the network has to be a chain.
+
+The input is a vector, or a sequence of positions with channels (a
+convolutional network): channels last in Keras, channels first in PyTorch,
+as each one keeps it.
 
 ### siena prepare
 
 ```sh
 siena prepare NETWORK --model MODEL.keras --data DATA
 siena prepare NETWORK --model MODEL.json --weights WEIGHTS.h5 --data DATA
+siena prepare NETWORK --model model.py:MyNet --weights weights.pt --data DATA
 ```
 
 `NETWORK` is the folder to write, created if missing. It gets `rede.json`
@@ -256,10 +278,32 @@ them.
 | `.npz` | the array `X` (or the first one), and optionally `y`: the class of each sample, to print the accuracy |
 | `.csv` | a sample per line, numbers only, an optional header line |
 
+**A PyTorch model.** A PyTorch weights file (`torch.save(model.state_dict(),
+"weights.pt")`) does not hold the architecture, which is the code of
+`forward`, so `siena prepare` runs `model.py` and builds `MyNet`: the class,
+built without arguments; a call (`MyNet(7)`) or a variable that already is
+the model also work, and without `--weights` the weights are the ones that
+object has. Give it only a file of yours, and keep the training in it under
+`if __name__ == "__main__":`, or it runs again. It needs torch: run `siena
+prepare` in the environment where the model was trained. Before anything
+else, the network it read is computed on 256 random inputs and compared with
+the model itself; if they differ, it stops.
+
+A sample of the data has the shape the model takes, without the batch:
+`(samples, 7)` for a vector, `(samples, 2, 32)` for 2 channels by 32
+positions. The shape comes from the array; in a `.csv` a sample is a line,
+flattened as `x.reshape(-1)` does, and `--shape 2x32` gives the shape. The
+accelerator reads a sequence position by position, with the channels of a
+position together, and PyTorch keeps it channels first: `siena prepare` puts
+the inputs of every sample in the order of the accelerator, and `siena_io`
+does the same with each sample you convert ([section 6](#how-to-connect)).
+For a network that ends in a `Conv1d`, the same holds for the outputs.
+
 **What it does.**
 
-1. Reads the model, without Keras: Dense and Conv1D layers, with the batch
-   normalizations folded in.
+1. Reads the model: Dense and Conv1D layers (Linear and Conv1d in PyTorch),
+   with the batch normalizations folded in. A Keras file is read without
+   Keras; a PyTorch model is run, and checked against itself.
 2. Runs the network in floating point over the data, and takes from the
    largest value each layer reaches the integer bits of its output. The
    integer bits of the weights come from the largest weight of each layer.
@@ -294,6 +338,7 @@ says it outright.
 | `--normalize` | each input becomes (x - mean) / std of the data, and the opposite is folded into the first layer, so every input gets the same precision. Only with a dense first layer. The mean and std go into `rede_fixa.json`, and `siena_io` applies them |
 | `--classes g,q,w` | the names of the outputs of a classification, used in the report and by `siena_io.predicted_class` |
 | `--samples N` | test samples besides the two corners (default 100) |
+| `--shape 2x32` | the shape of one sample of a PyTorch model, without the batch, when the data does not say it (a `.csv`) |
 | `--task` | `classification` or `regression`, when the guess is wrong |
 | `--force` | write over an existing `rede_fixa.json` |
 
@@ -313,8 +358,10 @@ dataset, OpenML 42468, saved as
 `networks/jet_tagger/dados/hls4ml_lhc_jets_hlf.pq`, which is not in git) and
 `tools/quantiza_janelas.py` for `tile_cnn`. They still work, print in
 Portuguese, and are run with `uv run` as their headers say.
-`tools/exporta_keras.py` reads the model with the same code as `siena
-prepare`. For a new network, `siena prepare` is the way.
+`tools/exporta_keras.py` and `tools/exporta_pytorch.py` read the model with
+the same code as `siena prepare` and write `rede.json`; the order of the
+inputs of a PyTorch sequence they leave to you, in `ordem_entrada`. For a
+new network, `siena prepare` is the way.
 
 ## 4. Configure the target
 
@@ -484,9 +531,10 @@ accelerator in that folder:
   complement) that stands for n / 2^F, F the fraction bits. The input of the
   network is round(x x 2^F) limited to the range of its first layer; an
   output is the word read as a signed integer divided by 2^F. The table
-  gives F and the range for this accelerator, the order of the inputs, what
-  x is (with `--normalize`, the input after the normalization), and the
-  classes, if the network has them;
+  gives F and the range for this accelerator, the order of the inputs (for
+  a PyTorch sequence, where each element of `x.reshape(-1)` goes), what x is
+  (with `--normalize`, the input after the normalization), and the classes,
+  if the network has them;
 - **one sample, cycle by cycle**, and the latency;
 - **the instance**, to paste.
 
@@ -507,9 +555,10 @@ accelerator written in:
 
 ```python
 import siena_io
-n = siena_io.to_hardware(sample)        # the real inputs of one sample -> integers (normalized first, with --normalize)
+n = siena_io.to_hardware(sample)        # the real inputs of one sample -> integers (normalized first, with --normalize;
+                                        # a PyTorch sample as x.reshape(-1), put in the order of the accelerator)
 w = [siena_io.word(k) for k in n]       # as unsigned words of the port
-y = siena_io.from_hardware(words)       # the words read from the output port -> real outputs
+y = siena_io.from_hardware(words)       # the words read from the output port -> real outputs (in the model's order)
 siena_io.pack(n, bits), siena_io.unpack(bus, count, bits)    # inputs or outputs side by side on one bus
 siena_io.predicted_class(y)             # the class with the largest output
 ```
@@ -519,6 +568,7 @@ siena_io.predicted_class(y)             # the class with the largest output
 int64_t n[MY_NET_INPUTS];
 my_net_to_hardware(x, n);               /* double x[MY_NET_INPUTS] -> integers */
 double y0 = my_net_from_hardware(word); /* a word read from the port -> a real output */
+my_net_outputs_from_hardware(words, y); /* the words of one sample -> the real outputs, in the model's order */
 ```
 
 From the command line, `python siena_io.py in 0.5 -1.25 ...` gives the input
@@ -703,6 +753,10 @@ measured yet.
 | `siena prepare needs numpy` (or `h5py`) | `pip install numpy h5py`, or install siena with `[prepare]` |
 | `layer X: ... is not supported` (or `layer X has activation ...`) | the model has a layer or an activation SIENA does not take: the message lists the ones it takes |
 | `... has samples of N values, and the model takes M` | the data is not the model's input: one sample per row, as the model takes it in training |
+| `a PyTorch model needs torch` | run `siena prepare` in the environment where the model was trained, or install torch |
+| `the model does not run on a batch of 2 samples of shape ...` | the shape of a sample is not the one the model takes: data in that shape, or `--shape`, like `2x32` |
+| `x.foo() is not accepted; SIENA reads ...` | `forward` has an operation SIENA does not take; the message lists the ones it takes |
+| `the network read does not compute what the model computes` | a bug of SIENA's PyTorch reader: send the model file |
 | `none has ...: chosen the least error` | no pair of fraction bits reached the tolerance, and the one with the least error was taken: a larger `--tolerance`, `--word`, or `--fw` and `--fa` by hand |
 | `... has not been explored` | `siena init --pick` reads the table of `siena explore`: run it first |
 | `target.input = "fast": it takes "handshake" or "stream"` | every config error names the key and its valid values: fix that line |

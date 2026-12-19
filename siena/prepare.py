@@ -1,18 +1,24 @@
-"""siena prepare: a trained Keras model and samples of its input become a network in fixed point.
+"""siena prepare: a trained Keras or PyTorch model and samples of its input become a network in fixed point.
 
     siena prepare FOLDER --model MODEL [--weights WEIGHTS] --data DATA [options]
 
-writes FOLDER/rede.json (the network in floating point, read from the model by keras_export.py) and
-FOLDER/rede_fixa.json (the network in fixed point, with its test samples), the files every target of
-the network reads. It needs numpy, and h5py to read the model; not Keras.
+writes FOLDER/rede.json (the network in floating point, read from the model) and FOLDER/rede_fixa.json
+(the network in fixed point, with its test samples), the files every target of the network reads.
+MODEL is a Keras file (.keras, or .json with --weights WEIGHTS.h5), read by keras_export.py with numpy
+and h5py and not Keras; or a PyTorch model, MODEL.py:NAME with --weights WEIGHTS.pt, read by
+torch_export.py, which needs torch and runs MODEL.py.
 
 What happens:
 
-1. The model becomes rede.json: Dense and Conv1D layers, with BatchNormalization folded in.
+1. The model becomes rede.json: Dense and Conv1D layers, with BatchNormalization folded in. A PyTorch
+   model is checked against itself on random inputs before anything else.
 2. DATA holds input samples, as the model takes them in training: .npy (one array), .npz (the array
    X, or the first one; and, optional, y or labels: the class of each sample), or .csv (one sample
    per line, numbers only, an optional header). A sample is a row of N inputs, or a (T, C) array
-   for a model whose input is a sequence; it is flattened position by position.
+   for a Keras model whose input is a sequence; it is flattened position by position. For a PyTorch
+   model a sample has the shape the model takes, (C, T) for a sequence; the shape comes from the
+   array, or from --shape for a .csv. The network reads a sequence position by position, so the
+   inputs of a sample are put in that order (ordem_entrada), here and in siena_io.
 3. With --normalize, each input is first made (x - mean) / std over the data, and the opposite is
    folded into the first layer: the network computes the same in floating point, and in fixed point
    every input gets the same precision. Only for a first layer Dense. The offset and scale go into
@@ -42,6 +48,7 @@ has it, and saturates at the integer bits of that layer's output plus FA.
 import json
 import math
 import pathlib
+import re
 
 from . import keras_export
 from .keras_export import need
@@ -62,8 +69,8 @@ SEED = 2026
 # the data
 
 
-def load_data(path, n_inputs, shape):
-    """the inputs (samples x n_inputs, float64) and the labels, if the file has them"""
+def read_data(path):
+    """the samples as the file holds them (float64, one sample per index of the first axis) and the labels"""
     np = need("numpy")
     path = pathlib.Path(path)
     if not path.exists():
@@ -94,15 +101,56 @@ def load_data(path, n_inputs, shape):
     X = np.asarray(X, dtype=np.float64)
     if X.ndim == 1:
         X = X[:, None]
+    return X, labels
+
+
+def as_rows(X, n_inputs, shape, name):
+    """the samples as rows of n_inputs values, checked"""
+    np = need("numpy")
     X = X.reshape(len(X), -1)
     if X.shape[1] != n_inputs:
         raise SienaError("%s has samples of %d values, and the model takes %d (input shape %s)"
-                         % (path.name, X.shape[1], n_inputs, shape))
+                         % (name, X.shape[1], n_inputs, shape))
     if len(X) < 10:
-        raise SienaError("%s has %d samples: the ranges of the layers need many more (thousands)" % (path.name, len(X)))
+        raise SienaError("%s has %d samples: the ranges of the layers need many more (thousands)" % (name, len(X)))
     if not np.isfinite(X).all():
-        raise SienaError("%s has values that are not finite (NaN or infinity)" % path.name)
-    return X, labels
+        raise SienaError("%s has values that are not finite (NaN or infinity)" % name)
+    return X
+
+
+def load_data(path, n_inputs, shape):
+    """the inputs (samples x n_inputs, float64) and the labels, if the file has them"""
+    X, labels = read_data(path)
+    return as_rows(X, n_inputs, shape, pathlib.Path(path).name), labels
+
+
+def parse_shape(text):
+    """the shape of one sample: "7" -> (7,), "2x32" -> (2, 32)"""
+    try:
+        shape = tuple(int(v) for v in re.split("[x,]", str(text).strip()))
+    except ValueError:
+        raise SienaError("the shape of a sample is like 7 or 2x32, and not %s" % text) from None
+    if len(shape) not in (1, 2) or min(shape) < 1:
+        raise SienaError("a sample of shape %s: SIENA takes a vector (7) or a sequence of channels by positions "
+                         "(2x32)" % text)
+    return shape
+
+
+def is_pytorch(model):
+    """a model given as FILE.py:NAME (or a bare .py, to say what is missing)"""
+    m = str(model)
+    return ".py:" in m or m.endswith(".py")
+
+
+def load_torch():
+    """torch_export, or a message that says what is missing"""
+    try:
+        import torch  # noqa: F401
+    except ImportError:
+        raise SienaError("a PyTorch model needs torch: run siena prepare in the environment where the model was "
+                         "trained, or install it (`pip install torch`, or siena with \".[pytorch]\")") from None
+    from . import torch_export
+    return torch_export
 
 
 # ---------------------------------------------------------------------------------------------
@@ -254,7 +302,7 @@ def guess_task(net, labels, softmax):
 
 
 def prepare(folder, model, weights=None, data=None, fw=None, fa=None, word=None, task=None, tolerance=None,
-            normalize=False, samples=100, classes=None, say=print):
+            normalize=False, samples=100, classes=None, shape=None, say=print):
     """writes FOLDER/rede.json and FOLDER/rede_fixa.json; returns what was chosen"""
     np = need("numpy")
     folder = pathlib.Path(folder)
@@ -266,8 +314,30 @@ def prepare(folder, model, weights=None, data=None, fw=None, fa=None, word=None,
         raise SienaError("--classes names the classes of a classification, and --task says regression")
 
     # 1. the model
-    config, weights_fn, origin = keras_export.open_model(model, weights)
-    net, folded = keras_export.export(config, weights_fn, origin)
+    pytorch = is_pytorch(model)
+    if shape is not None and not pytorch:
+        raise SienaError("--shape is for a PyTorch model: a Keras model says the shape of its input")
+    raw = labels = checked = None
+    if pytorch:
+        torch_export = load_torch()
+        raw, labels = read_data(data)
+        shape_from_data = shape is None
+        shape = tuple(raw.shape[1:]) if shape_from_data else tuple(shape)
+        if len(shape) not in (1, 2):
+            raise SienaError("a sample of %s has shape %s: SIENA takes a vector or a sequence (channels, positions)"
+                             % (pathlib.Path(data).name, "x".join(str(d) for d in shape)))
+        try:
+            net, folded, checked = torch_export.read(str(model), weights and str(weights), shape)
+        except SienaError as e:
+            if shape_from_data and "does not run on a batch" in str(e):
+                raise SienaError("%s. The shape %s is the one of a sample of %s: --shape gives the one the model "
+                                 "takes, like 2x32" % (e, "x".join(str(d) for d in shape), pathlib.Path(data).name)) \
+                    from None
+            raise
+        origin = net["origem"]
+    else:
+        config, weights_fn, origin = keras_export.open_model(model, weights)
+        net, folded = keras_export.export(config, weights_fn, origin)
     as_json, lines = keras_export.to_json(net)
     say("model      %s: %s, %d parameters, %d multiplications per sample%s"
         % (origin, keras_export.plural(len(net["camadas"]), "layer"),
@@ -275,6 +345,14 @@ def prepare(folder, model, weights=None, data=None, fw=None, fa=None, word=None,
            ", %s folded" % keras_export.plural(folded, "batch normalization") if folded else ""))
     for line in lines:
         say("           " + line)
+    if checked:
+        say("           checked against the PyTorch model on %d random inputs: a difference of at most %.1e in "
+            "outputs up to %.3g" % (torch_export.CHECKS, checked[0], checked[1]))
+    if net.get("ordem_entrada"):
+        say("           the network reads the sequence position by position, the channels of a position together: "
+            "the inputs of each sample of the data are put in that order, and siena_io does the same")
+    if net.get("ordem_saida"):
+        say("           the outputs leave position by position: siena_io puts them back in the order of the model")
     softmax = False
     for k, c in enumerate(net["camadas"]):
         act = c["ativacao"]
@@ -289,7 +367,12 @@ def prepare(folder, model, weights=None, data=None, fw=None, fa=None, word=None,
     n_out = net["camadas"][-1]["saidas"] * net["camadas"][-1].get("posicoes", 1)
 
     # 2. the data
-    X, labels = load_data(data, net["entradas"], net["forma_entrada"])
+    if raw is None:
+        X, labels = load_data(data, net["entradas"], net["forma_entrada"])
+    else:
+        X = as_rows(raw, net["entradas"], "x".join(str(d) for d in shape), pathlib.Path(data).name)
+        if net.get("ordem_entrada"):
+            X = X[:, np.asarray(net["ordem_entrada"])]
     rng = np.random.default_rng(SEED)
     order = rng.permutation(len(X))
     why = None
@@ -303,6 +386,10 @@ def prepare(folder, model, weights=None, data=None, fw=None, fa=None, word=None,
         % (pathlib.Path(data).name, len(X), X.shape[1], task, keras_export.plural(n_out, "output"),
            " (%s; --task changes it)" % why if why else ""))
     entry = {"forma": net["forma_entrada"]}
+    if pytorch:
+        entry["pytorch"] = True
+        if net.get("ordem_entrada"):
+            entry["ordem"] = net["ordem_entrada"]
     if normalize:
         X, entry["normaliza"] = fold_normalization(net, X)
         say("normalize  every input becomes (x - mean) / std of the data; the opposite goes into the first layer")
@@ -405,15 +492,22 @@ def prepare(folder, model, weights=None, data=None, fw=None, fa=None, word=None,
     if task == "classification" and labels is not None and labels.ndim == 1 and len(labels) == len(X) \
             and np.issubdtype(labels.dtype, np.integer):
         lab = labels[order[:ERROR_SAMPLES]]
-        accuracy = (float((final_float.argmax(1) == lab).mean()), float((final.argmax(1) == lab).mean()))
+        model_index = np.asarray(net["ordem_saida"]) if net.get("ordem_saida") else np.arange(n_out)
+        accuracy = (float((model_index[final_float.argmax(1)] == lab).mean()),
+                    float((model_index[final.argmax(1)] == lab).mean()))
 
     out = {"origem": "%s, siena prepare with %s" % (origin, pathlib.Path(data).name),
            "fracao_pesos": fw, "fracao_ativacoes": fa, "camadas": layers, "jatos": test_x.tolist(),
            "entrada": entry, "saida_float": float_pass(net, test_x / 2.0 ** fa)[-1].tolist()}
+    out_info = {}
     if classes:
         if len(classes) != n_out:
             raise SienaError("--classes gives %d names, and the network has %d outputs" % (len(classes), n_out))
-        out["saida"] = {"classes": list(classes)}
+        out_info["classes"] = list(classes)
+    if net.get("ordem_saida"):
+        out_info["ordem"] = net["ordem_saida"]
+    if out_info:
+        out["saida"] = out_info
     if accuracy:
         out["acuracia"] = {"float": accuracy[0], "fixo": accuracy[1]}
     folder.mkdir(parents=True, exist_ok=True)

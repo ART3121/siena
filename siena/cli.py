@@ -127,8 +127,9 @@ def cmd_prepare(a):
     if (folder / config.NETWORK).exists() and not a.force:
         raise SienaError("%s already has %s (--force writes over it)" % (folder, config.NETWORK))
     classes = [c.strip() for c in a.classes.split(",")] if a.classes else None
+    shape = prepare.parse_shape(a.shape) if a.shape else None
     prepare.prepare(folder, a.model, a.weights, a.data, fw=a.fw, fa=a.fa, word=a.word, task=a.task,
-                    tolerance=a.tolerance, normalize=a.normalize, samples=a.samples, classes=classes)
+                    tolerance=a.tolerance, normalize=a.normalize, samples=a.samples, classes=classes, shape=shape)
     target = folder / config.FILE
     if not target.exists():
         target.write_text(config.template(folder, "npu", config.FILE), encoding="utf-8")
@@ -228,14 +229,21 @@ def parser():
     p.add_argument("--version", action="version", version="siena %s" % __version__)
     sub = p.add_subparsers(dest="command", required=True, metavar="COMMAND")
 
-    s = sub.add_parser("prepare", help="a trained Keras model and samples of its input become the network in "
-                       "fixed point", description="Reads a Keras model (without Keras: numpy and h5py are enough) "
-                       "and samples of its input, chooses the fraction bits, and writes NETWORK/rede.json and "
+    s = sub.add_parser("prepare", help="a trained Keras or PyTorch model and samples of its input become the "
+                       "network in fixed point", description="Reads a Keras model (without Keras: numpy and h5py "
+                       "are enough) or a PyTorch model (with torch, running the file that defines it) and samples "
+                       "of its input, chooses the fraction bits, and writes NETWORK/rede.json and "
                        "NETWORK/rede_fixa.json, with test samples; and NETWORK/siena.toml if there is none.")
     s.add_argument("network", help="the network folder to write (created if missing)")
     s.add_argument("--model", required=True, metavar="FILE",
-                   help="the trained model: MODEL.keras (Keras 3), or MODEL.json (Keras 2) with --weights")
-    s.add_argument("--weights", metavar="FILE", help="the weights of a Keras 2 model (.h5)")
+                   help="the trained model: MODEL.keras (Keras 3); MODEL.json (Keras 2) with --weights; or "
+                   "MODEL.py:NAME (PyTorch: the file that defines the network, and the class or call that builds "
+                   "it) with --weights")
+    s.add_argument("--weights", metavar="FILE",
+                   help="the weights: the .h5 of a Keras 2 model, or the state_dict (.pt) of a PyTorch model")
+    s.add_argument("--shape", metavar="SHAPE",
+                   help="the shape of one sample of a PyTorch model, without the batch: 7, or 2x32 for 2 channels "
+                   "by 32 positions (default: the shape of the samples of --data)")
     s.add_argument("--data", required=True, metavar="FILE",
                    help="input samples, as the model takes them: .npy, .npz (array X; and y, the class of each "
                    "sample, if any) or .csv (one sample per line)")
