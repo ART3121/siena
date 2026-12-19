@@ -1,0 +1,1236 @@
+"""siena start: one screen in the terminal that takes a trained model, or a network already in fixed
+point, to an accelerator checked bit for bit, asking along the way.
+
+    siena start [FOLDER] [--model M] [--weights W] [--data D] [--fpga F] [--prefer P] [--fresh]
+                [--plain | --json]
+
+FOLDER is the network folder (default: the current one). The steps are the commands of siena:
+
+  model     the trained model and its samples, found in FOLDER: asked when there are several, or
+            none. When FOLDER already has rede_fixa.json, the question is whether to keep it
+  prepare   siena prepare: the network in fixed point (rede_fixa.json), the fraction bits chosen
+  explore   siena explore: the targets worth trying, generated and synthesized for the FPGA asked;
+            the last exploration is used again while the network and the FPGA are the same
+  choose    what matters most: the smallest target, the fastest or the balanced one (the default),
+            each told in plain words with its area and cycles; or any target of the exploration.
+            Its siena.toml is written (start.toml, if siena.toml was changed by hand), and the
+            folders of the explored targets are removed: explore.json and explore.md stay
+  generate, test, measure    siena run on that target
+
+In a terminal the screen shows the name, the steps with their progress, and the questions, answered
+with the arrows and Enter. Otherwise (the output to a file or a pipe, --plain or --json) nothing is
+asked: the answers come from the options or the defaults, and a question with no default stops with
+the option that answers it. --json writes one JSON object per line, for a program that shows the
+progress its own way. Everything the steps say also goes to FOLDER/build/start.log.
+
+Only the standard library: the screen is drawn with ANSI sequences (on Windows, once the console is
+switched to them) and the keys are read with termios or msvcrt.
+"""
+import collections
+import contextlib
+import datetime
+import io
+import json
+import math
+import os
+import pathlib
+import re
+import shutil
+import sys
+import textwrap
+import threading
+import time
+
+from . import __version__, config, explore, flow
+from .config import FILE, NETWORK
+from .paths import SienaError, mostra
+
+STEPS = ["model", "prepare", "explore", "choose", "generate", "test", "measure"]
+TIMED = {"prepare", "explore", "generate", "test", "measure"}       # the others wait on the user
+LOG = "start.log"
+OTHER = "start.toml"
+FPGA_NAMES = {"cyclone_v": "Cyclone V (Intel, Altera)", "kintex_ultrascale": "Kintex UltraScale (AMD, Xilinx)"}
+
+
+# ---------------------------------------------------------------- what is in the folder
+
+SKIP = {"build", "__pycache__", "node_modules"}
+OWN = {"rede.json", "rede_fixa.json", "siena.json", "explore.json"}
+TORCH_CLASS = re.compile(r"^class\s+(\w+)\s*\(([^)]*Module[^)]*)\)", re.M)
+
+
+def files(folder, suffixes, depth=2):
+    """the files of a folder with these suffixes, and of its subfolders down to `depth` levels"""
+    out = []
+
+    def walk(d, level):
+        try:
+            entries = sorted(d.iterdir())
+        except OSError:
+            return
+        for p in entries:
+            if p.name.startswith("."):
+                continue
+            if p.is_dir():
+                if level < depth and p.name not in SKIP:
+                    walk(p, level + 1)
+            elif p.suffix.lower() in suffixes:
+                out.append(p)
+    walk(pathlib.Path(folder), 1)
+    return out
+
+
+def keras2(p):
+    """a Keras 2 architecture: a JSON with class_name and config"""
+    if p.name in OWN:
+        return False
+    try:
+        if p.stat().st_size > 4_000_000:
+            return False
+        d = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(d, dict) and "class_name" in d and "config" in d
+
+
+def torch_classes(p):
+    """the classes of a Python file that derive from a torch Module"""
+    try:
+        return [m.group(1) for m in TORCH_CLASS.finditer(p.read_text(encoding="utf-8", errors="replace"))]
+    except OSError:
+        return []
+
+
+def models(folder):
+    """the trained models in a folder: (path, kind), kind keras, keras2 or pytorch"""
+    out = []
+    for p in files(folder, {".keras", ".json", ".py"}):
+        if p.suffix == ".keras":
+            out.append((p, "keras"))
+        elif p.suffix == ".json" and keras2(p):
+            out.append((p, "keras2"))
+        elif p.suffix == ".py" and torch_classes(p):
+            out.append((p, "pytorch"))
+    return out
+
+
+def model_file(model):
+    """the file of a model given as FILE or FILE.py:NAME"""
+    s = str(model)
+    return pathlib.Path(s.split(".py:")[0] + ".py") if ".py:" in s else pathlib.Path(s)
+
+
+def kind_of(model):
+    return {".py": "pytorch", ".json": "keras2"}.get(model_file(model).suffix.lower(), "keras")
+
+
+def unique(paths):
+    seen, out = set(), []
+    for p in paths:
+        r = p.resolve()
+        if r not in seen:
+            seen.add(r)
+            out.append(p)
+    return out
+
+
+def ago(t):
+    """a moment, as the screen shows it"""
+    return datetime.datetime.fromtimestamp(t).strftime("%Y-%m-%d %H:%M")
+
+
+def duration(s):
+    s = int(round(s))
+    return "%d s" % s if s < 60 else "%d min %02d s" % (s // 60, s % 60)
+
+
+# ---------------------------------------------------------------- the displays
+
+class Display:
+    """what every display does: keep the record for start.log, and answer the questions it cannot ask
+    with their defaults"""
+    interactive = False
+
+    def __init__(self):
+        self.record = []
+        self.active = None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def note(self, line):
+        self.record.append(line)
+
+    def step(self, key, status, detail=""):
+        if status == "run":
+            self.active = key
+            return
+        if self.active == key and status == "done":
+            self.active = None
+        self.note("%-10s %s%s" % (key, "failed: " if status == "fail" else "", detail))
+
+    def say(self, line):
+        self.note(line)
+
+    def progress(self, done, total):
+        pass
+
+    def choose(self, question, options, default=None, flag=None, notes=(), head=None):
+        """the index of the option chosen; options are (text, hint) pairs, `head` a line over them"""
+        if default is None:
+            found = [o[0] for o in options]
+            raise SienaError("%s Found %s: give %s." % (question, " and ".join([", ".join(found[:-1]), found[-1]])
+                                                       if len(found) > 1 else found[0], flag))
+        return default
+
+    def text(self, question, default=None, flag=None, notes=(), check=None):
+        if default is None:
+            raise SienaError("%s Give %s." % (question, flag))
+        return default
+
+    def finish(self, summary):
+        pass
+
+    def failed(self, message):
+        raise SienaError(message)
+
+    def stopped(self):
+        pass
+
+    def write_log(self, folder):
+        folder = pathlib.Path(folder)
+        if not (folder / NETWORK).exists():
+            return None
+        (folder / "build").mkdir(exist_ok=True)
+        f = folder / "build" / LOG
+        f.write_text("siena start, %s\n\n%s\n" % (ago(time.time()), "\n".join(self.record)), encoding="utf-8")
+        return f
+
+
+class Plain(Display):
+    """lines, like the other commands"""
+
+    def step(self, key, status, detail=""):
+        super().step(key, status, detail)
+        if status == "done":
+            print("%-10s %s" % (key, detail), flush=True)
+
+    def say(self, line):
+        super().say(line)
+        print(line, flush=True)
+
+    def finish(self, summary):
+        for label, text in summary["lines"]:
+            print("%-10s %s" % (label, text))
+
+
+class Json(Display):
+    """one JSON object per line: step, say, progress and, last, end"""
+
+    def emit(self, **event):
+        print(json.dumps(event, ensure_ascii=False), flush=True)
+
+    def step(self, key, status, detail=""):
+        super().step(key, status, detail)
+        self.emit(event="step", step=key, status=status, detail=detail)
+
+    def say(self, line):
+        super().say(line)
+        self.emit(event="say", step=self.active, text=line)
+
+    def progress(self, done, total):
+        self.emit(event="progress", step=self.active, done=done, total=total)
+
+    def finish(self, summary):
+        self.emit(event="end", status="ready" if summary["ok"] else "failed",
+                  **{k: v for k, v in summary.items() if k not in ("ok", "lines")})
+
+    def failed(self, message):
+        self.emit(event="end", status="failed", step=self.active, error=message)
+        return 1
+
+
+# ---------------------------------------------------------------- the screen
+
+QUEIMADO = (0xC4, 0x57, 0x2B)     # burnt sienna, from docs/identidade/gera.py
+CRU = (0xE3, 0xA3, 0x68)          # raw sienna
+GREEN, RED = (0x5F, 0xA8, 0x5A), (0xD0, 0x4B, 0x3E)
+
+# the fan of the identity in its reduced form (gera.py, REDUZIDO: the one drawn up to 32 px), with the
+# gaps a little wider, so that five sectors still part at ten lines of a terminal
+FAN = dict(n=5, cx=392, r0=70, R=300, opening=90, gap=0.6, node=40)
+
+LETTERS = {
+    "S": ["███████╗", "██╔════╝", "███████╗", "╚════██║", "███████║", "╚══════╝"],
+    "I": ["██╗", "██║", "██║", "██║", "██║", "╚═╝"],
+    "E": ["███████╗", "██╔════╝", "█████╗  ", "██╔══╝  ", "███████╗", "╚══════╝"],
+    "N": ["███╗   ██╗", "████╗  ██║", "██╔██╗ ██║", "██║╚██╗██║", "██║ ╚████║", "╚═╝  ╚═══╝"],
+    "A": [" █████╗ ", "██╔══██╗", "███████║", "██╔══██║", "██║  ██║", "╚═╝  ╚═╝"],
+}
+NAME = [" ".join(LETTERS[c][i] for c in "SIENA") for i in range(6)]
+MOTTO = [[("S", "ynthesis of "), ("I", "nference "), ("E", "ngines")],
+         [("", "for "), ("N", "eural "), ("A", "cceleration")]]
+SPIN = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
+
+
+def mix(a, b, t):
+    return tuple(round(x + (y - x) * t) for x, y in zip(a, b))
+
+
+def fan_pixels(rows, ss=6):
+    """the fan and its node in pixels of half a line: a colour, "fg" for the node, or None"""
+    p = FAN
+    height, cy = rows * 2, 256.0
+    half = p["R"] * math.sin(math.radians(p["opening"] / 2))
+    x0, y0 = p["cx"] - p["R"], cy - half
+    k = height / (2 * half)
+    width = max(1, round((p["R"] + p["node"]) * k))
+    sector = p["opening"] / (p["n"] + (p["n"] - 1) * p["gap"])
+    pitch = sector * (1 + p["gap"])
+    first = 180 - p["opening"] / 2
+    middle = (p["n"] - 1) / 2
+    tones = [mix(QUEIMADO, CRU, (1 - abs(i - middle) / middle) ** 1.15) for i in range(p["n"])]
+    image = []
+    for py in range(height):
+        row = []
+        for px in range(width):
+            acc, hits, node = [0, 0, 0], 0, 0
+            for sy in range(ss):
+                for sx in range(ss):
+                    dx = x0 + (px + (sx + .5) / ss) / k - p["cx"]
+                    dy = cy - (y0 + (py + (sy + .5) / ss) / k)
+                    r = math.hypot(dx, dy)
+                    if r <= p["node"]:
+                        node += 1
+                    elif p["r0"] <= r <= p["R"]:
+                        i = (math.degrees(math.atan2(dy, dx)) % 360 - first) / pitch
+                        if 0 <= i < p["n"] and (i - int(i)) * pitch <= sector:
+                            acc = [a + c for a, c in zip(acc, tones[int(i)])]
+                            hits += 1
+            if node >= 0.4 * ss * ss:
+                row.append("fg")
+            elif hits >= 0.5 * ss * ss:
+                row.append(tuple(round(a / hits) for a in acc))
+            else:
+                row.append(None)
+        image.append(row)
+    return image
+
+
+class Term:
+    """colours, the keys and the console, with the standard library only"""
+
+    def __init__(self):
+        self.depth = self.colour_depth()
+        self.unicode = (sys.stdout.encoding or "").lower().replace("-", "") in ("utf8", "utf8sig")
+        self.fd = self.saved = None
+
+    @staticmethod
+    def usable():
+        if not (sys.stdin.isatty() and sys.stdout.isatty()) or os.environ.get("TERM") == "dumb":
+            return False
+        if os.name != "nt":
+            return True
+        try:                                      # the console of Windows 10 and later takes ANSI once asked
+            import ctypes
+            k = ctypes.windll.kernel32
+            h = k.GetStdHandle(-11)
+            mode = ctypes.c_uint32()
+            return bool(k.GetConsoleMode(h, ctypes.byref(mode)) and k.SetConsoleMode(h, mode.value | 0x0004))
+        except (AttributeError, OSError):
+            return False
+
+    @staticmethod
+    def colour_depth():
+        env = os.environ
+        if env.get("NO_COLOR"):
+            return 0
+        if env.get("COLORTERM", "").lower() in ("truecolor", "24bit") or env.get("WT_SESSION") or os.name == "nt" \
+                or env.get("TERM_PROGRAM") in ("vscode", "iTerm.app", "WezTerm", "ghostty"):
+            return 24
+        return 8 if "256" in env.get("TERM", "") else 4
+
+    def colour(self, rgb, ground=38):
+        if not self.depth or rgb is None:
+            return ""
+        r, g, b = rgb
+        if self.depth == 24:
+            return "%d;2;%d;%d;%d" % (ground, r, g, b)
+        if self.depth == 8:
+            return "%d;5;%d" % (ground, 16 + 36 * round(r / 51) + 6 * round(g / 51) + round(b / 51))
+        base = 30 if ground == 38 else 40
+        return str(base + (2 if rgb == GREEN else 3 if (r + g + b) / 3 > 150 else 1))
+
+    def style(self, *parts):
+        return ";".join(p for p in parts if p)
+
+    # the keys
+    def raw(self):
+        if os.name == "nt":
+            return
+        import termios
+        import tty
+        self.fd = sys.stdin.fileno()
+        self.saved = termios.tcgetattr(self.fd)
+        tty.setcbreak(self.fd)
+
+    def cooked(self):
+        if self.saved is not None:
+            import termios
+            termios.tcsetattr(self.fd, termios.TCSADRAIN, self.saved)
+
+    def flush_keys(self):
+        if os.name == "nt":
+            import msvcrt
+            while msvcrt.kbhit():
+                msvcrt.getwch()
+        elif self.fd is not None:
+            import termios
+            termios.tcflush(self.fd, termios.TCIFLUSH)
+
+    def key(self):
+        if os.name == "nt":
+            import msvcrt
+            c = msvcrt.getwch()
+            if c in ("\x00", "\xe0"):
+                return {"H": "up", "P": "down"}.get(msvcrt.getwch(), "")
+            if c == "\x03":
+                raise KeyboardInterrupt
+            return "enter" if c == "\r" else c
+        import select
+        c = os.read(self.fd, 1)
+        if c == b"\x1b":
+            if select.select([self.fd], [], [], 0.05)[0]:
+                return {b"[A": "up", b"[B": "down", b"OA": "up", b"OB": "down"}.get(os.read(self.fd, 2), "")
+            return "escape"
+        if c in (b"\r", b"\n"):
+            return "enter"
+        return c.decode(errors="ignore")
+
+
+def path_completion():
+    """Tab completes a path in input(), where readline exists"""
+    try:
+        import readline
+    except ImportError:
+        return
+    import glob
+
+    def complete(text, state):
+        found = sorted(glob.glob(os.path.expanduser(text) + "*"))
+        found = [f + os.sep if os.path.isdir(f) else f for f in found]
+        return found[state] if state < len(found) else None
+    readline.set_completer_delims(" \t\n;")
+    readline.set_completer(complete)
+    readline.parse_and_bind("bind ^I rl_complete" if "libedit" in (readline.__doc__ or "") else "tab: complete")
+
+
+class Screen(Display):
+    """the name, the steps and their progress, and the questions, redrawn in place"""
+    interactive = True
+
+    def __init__(self, folder):
+        super().__init__()
+        self.t = Term()
+        self.folder = folder
+        self.state = {k: ["pending", "", None, None] for k in STEPS}     # status, detail, start, seconds
+        self.lines = collections.deque(maxlen=400)
+        self.bar = None
+        self.question = None
+        self.end = None
+        self.lock = threading.RLock()
+        self.quit = threading.Event()
+        self.paused = False
+        self.size = None
+        self.fans = {}
+        self.cursor_at = (1, 1)
+        self.dirty = True
+        s = self.t.style
+        self.ACCENT = s("1", self.t.colour(QUEIMADO))
+        self.SOFT = "2"
+        self.BOLD = "1"
+        self.OK = s(self.t.colour(GREEN))
+        self.BAD = s("1", self.t.colour(RED))
+        if not self.t.unicode:
+            self.glyphs = dict(spin="|/-\\", done="v", fail="x", pending=".", arrow=">", full="#", empty="-", rule="-")
+        else:
+            self.glyphs = dict(spin=SPIN, done="✓", fail="✗", pending="·", arrow="›", full="█", empty="░", rule="─")
+
+    # the terminal
+    def __enter__(self):
+        path_completion()                         # before the keys go raw: libedit reads the terminal when loaded
+        self.t.raw()
+        sys.stdout.write("\033[?25l\033[2J\033[H")
+        sys.stdout.flush()
+        self.ticker = threading.Thread(target=self.tick, daemon=True)
+        self.ticker.start()
+        return self
+
+    def __exit__(self, *exc):
+        self.quit.set()
+        self.ticker.join(1)
+        with self.lock:
+            self.draw(final=True)
+            sys.stdout.write("\n\033[?25h")
+            sys.stdout.flush()
+        self.t.cooked()
+        return False
+
+    def tick(self):
+        while not self.quit.wait(0.1):
+            if not self.paused and (self.dirty or any(st[0] == "run" for st in self.state.values())):
+                self.draw()
+
+    # what the flow tells
+    def step(self, key, status, detail=""):
+        super().step(key, status, detail)
+        with self.lock:
+            st = self.state[key]
+            if status == "run":
+                st[:] = ["run", detail, time.monotonic(), None]
+                self.bar = None
+                self.lines.clear()
+            else:
+                st[0], st[1] = status, detail
+                if st[2] is not None:
+                    st[3] = time.monotonic() - st[2]
+            self.draw()
+
+    def say(self, line):
+        super().say(line)
+        with self.lock:
+            self.lines.append(line)
+            self.dirty = True
+
+    def progress(self, done, total):
+        self.bar = (done, total)
+        self.dirty = True
+
+    # the questions
+    def choose(self, question, options, default=None, flag=None, notes=(), head=None):
+        self.t.flush_keys()
+        pick = default or 0
+        with self.lock:
+            self.question = dict(kind="choose", text=question, options=options, pick=pick, notes=notes, head=head)
+            self.draw()
+        while True:
+            k = self.t.key()
+            with self.lock:
+                if k in ("up", "k"):
+                    pick = (pick - 1) % len(options)
+                elif k in ("down", "j"):
+                    pick = (pick + 1) % len(options)
+                elif k.isdigit() and 1 <= int(k) <= len(options):
+                    pick = int(k) - 1
+                elif k == "enter":
+                    self.question = None
+                    self.note("           %s %s" % (question, options[pick][0].strip()))
+                    self.draw()
+                    return pick
+                self.question["pick"] = pick
+                self.draw()
+
+    def text(self, question, default=None, flag=None, notes=(), check=None):
+        error = None
+        while True:
+            self.t.flush_keys()
+            with self.lock:
+                self.question = dict(kind="text", text=question, notes=notes, error=error, default=default)
+                self.paused = True
+                self.draw()
+                row, col = self.cursor_at
+                sys.stdout.write("\033[%d;%dH\033[?25h" % (row, col))
+                sys.stdout.flush()
+            self.t.cooked()
+            try:
+                answer = input("  %s " % self.glyphs["arrow"]).strip()
+            except EOFError:
+                raise KeyboardInterrupt from None
+            finally:
+                self.t.raw()
+                sys.stdout.write("\033[?25l")
+                self.paused = False
+            answer = answer or default or ""
+            error = check(answer) if check else None
+            if not error and answer:
+                with self.lock:
+                    self.question = None
+                    self.note("           %s %s" % (question, answer))
+                    self.draw()
+                return answer
+            error = error or "an answer is needed"
+
+    def finish(self, summary):
+        with self.lock:
+            self.end = summary
+            self.draw()
+
+    def failed(self, message):
+        with self.lock:
+            if self.active:
+                self.state[self.active][0:2] = ["fail", message.split("\n")[0]]
+                if self.state[self.active][2] is not None:
+                    self.state[self.active][3] = time.monotonic() - self.state[self.active][2]
+            self.end = dict(ok=False, error=message, lines=[])
+            self.draw()
+        return 1
+
+    def stopped(self):
+        with self.lock:
+            if self.active:
+                self.state[self.active][0:2] = ["fail", "stopped (Ctrl+C)"]
+            self.question = None
+            self.end = dict(ok=False, error="stopped with Ctrl+C", lines=[])
+
+    # drawing
+    def render(self, segments, width):
+        out, used = [], 0
+        for style, text in segments:
+            room = width - used
+            if room <= 0:
+                break
+            if len(text) > room:
+                text = text[:room - 1] + ("…" if self.t.unicode else "~")
+            used += len(text)
+            out.append("\033[%sm%s\033[0m" % (style, text) if style else text)
+        return "".join(out)
+
+    def fan(self, rows):
+        if rows not in self.fans:
+            image = fan_pixels(rows)
+            cells = []
+            for r in range(rows):
+                cells.append([self.cell(top, bottom) for top, bottom in zip(image[2 * r], image[2 * r + 1])])
+            self.fans[rows] = cells
+        return self.fans[rows]
+
+    def cell(self, top, bottom):
+        """two pixels in one character: the upper or lower half block, in fore- and background"""
+        c = self.t.colour
+        if not self.t.depth:
+            top, bottom = (None if top is None else "fg"), (None if bottom is None else "fg")
+        if not self.t.unicode:
+            return ("", " ") if top is None and bottom is None else (self.ACCENT if "fg" not in (top, bottom) else "", "#")
+        if top == bottom:
+            return ("", " ") if top is None else ("" if top == "fg" else c(top), "█")
+        if bottom is None:
+            return ("" if top == "fg" else c(top), "▀")
+        if top is None:
+            return ("" if bottom == "fg" else c(bottom), "▄")
+        if top == "fg":
+            return (c(bottom, 48), "▀")
+        if bottom == "fg":
+            return (c(top, 48), "▄")
+        return (self.t.style(c(top), c(bottom, 48)), "▀")
+
+    def name_row(self, i):
+        """one line of the big name: the blocks bold, their shadow faint"""
+        out, run, kind = [], "", None
+        for ch in NAME[i]:
+            k = "block" if ch in "█ " else "shadow"
+            if k != kind and run:
+                out.append((self.BOLD if kind == "block" else self.SOFT, run))
+                run = ""
+            run, kind = run + ch, k
+        out.append((self.BOLD if kind == "block" else self.SOFT, run))
+        return out
+
+    def motto(self, lines):
+        out = []
+        for words in lines:
+            row = []
+            for initial, rest in words:
+                if initial:
+                    row.append((self.ACCENT, initial))
+                row.append((self.SOFT, rest))
+            out.append(row)
+        return out
+
+    def banners(self, cols):
+        """the banners that fit the width, the largest first"""
+        out = []
+        if self.t.unicode and cols >= 64:
+            out += ["fan10", "fan8"]
+        if self.t.unicode and cols >= 45:
+            out.append("letters")
+        return out + ["line"]
+
+    def banner(self, kind):
+        if kind == "line":
+            return [[(self.ACCENT, "  SIENA"), (self.SOFT, "  Synthesis of Inference Engines for Neural Acceleration")]]
+        one_line = self.motto([MOTTO[0] + [("", " ")] + MOTTO[1]])
+        fan, at, motto = {"fan10": (self.fan(10), 1, (8, self.motto(MOTTO))),
+                          "fan8": (self.fan(8), 0, (7, one_line)),
+                          "letters": (None, 0, (7, one_line))}[kind]
+        height = len(fan) if fan else 8
+        out = []
+        for r in range(height):
+            row = [("", "  ")] + (fan[r] + [("", "   ")] if fan else [])
+            if at <= r < at + 6:
+                row += self.name_row(r - at)
+            elif motto[0] <= r < motto[0] + len(motto[1]):
+                row += [("", " ")] + motto[1][r - motto[0]]
+            out.append(row)
+        return out
+
+    def rule(self, label, cols):
+        g = self.glyphs["rule"]
+        return [(self.SOFT, "  %s%s %s " % (g, g, label)), (self.SOFT, g * max(0, min(cols, 76) - len(label) - 8))]
+
+    def step_rows(self, key, now, cols):
+        """the row of a step, and a second one when its detail is long"""
+        row = self.step_row(key, now)
+        status = self.state[key][0]
+        if status != "done":                      # a failure is told in full below, in the panel
+            return [row]
+        lead, rest = row[:4], row[4:]
+        text = "".join(t for _, t in rest)
+        if len(text) + 15 <= cols:
+            return [row]
+        style = rest[0][0]
+        lines = textwrap.wrap(text.strip(), max(20, cols - 15))
+        return [lead + [(style, lines[0])]] + [[("", " " * 15), (style, w)] for w in lines[1:2]]
+
+    def step_row(self, key, now):
+        status, detail, start, seconds = self.state[key]
+        g = self.glyphs
+        if status == "run":
+            mark = (self.ACCENT, g["spin"][int(now * 10) % len(g["spin"])])
+        else:
+            mark = {"pending": (self.SOFT, g["pending"]), "done": (self.OK, g["done"]),
+                    "fail": (self.BAD, g["fail"])}[status]
+        row = [("", "  "), mark, ("", " "), (self.SOFT if status == "pending" else self.BOLD, "%-10s" % key)]
+        if status == "run":
+            if detail:
+                row.append(("", detail + "  "))
+            if self.bar and self.bar[1]:
+                done, total = self.bar
+                full = round(20 * done / total)
+                row = row[:4] + [(self.ACCENT, g["full"] * full), (self.SOFT, g["empty"] * (20 - full)),
+                                 ("", "  %d of %d %s  " % (done, total, detail or ""))]
+            if key in TIMED:
+                row.append((self.SOFT, "%d:%02d" % divmod(int(now - start), 60)))
+        elif status == "fail":
+            row.append((self.BAD, detail))
+        else:
+            row.append(("", detail))
+            if seconds is not None and seconds >= 1 and key in TIMED:
+                row.append((self.SOFT, "  (%s)" % duration(seconds)))
+        return row
+
+    def panel(self, cols, room):
+        out = []
+        q = self.question
+        if q:
+            out.append(self.rule("question", cols))
+            out += [[("", "  " + line)] for line in textwrap.wrap(q["text"], max(20, cols - 4))]
+            out += [[(self.SOFT, "  " + w)] for line in q["notes"] for w in textwrap.wrap(line, max(20, cols - 4))]
+            out.append([])
+            if q["kind"] == "choose":
+                options = q["options"]
+                width = max(len(o[0]) for o in options)
+                if q["head"]:
+                    out.append([(self.SOFT, "    " + q["head"])])
+                below = []
+                for n, line in enumerate(options[q["pick"]][2] if len(options[q["pick"]]) > 2 else []):
+                    below += [[(self.BOLD if n == 0 else self.SOFT if n == 2 else self.ACCENT if n == 3 else "",
+                                "    " + w)]
+                              for w in textwrap.wrap(line, max(20, cols - 6))]
+                below = [[]] + below if below else []
+                shown = max(1, room - len(out) - len(below))
+                first = min(max(0, q["pick"] - shown + 1), max(0, len(options) - shown))
+                for i in range(first, min(len(options), first + shown)):
+                    text, hint = options[i][:2]
+                    chosen = i == q["pick"]
+                    dim = len(options[i]) > 3 and options[i][3] == "dim"
+                    out.append([(self.ACCENT, "  %s " % self.glyphs["arrow"]) if chosen else ("", "    "),
+                                (self.BOLD if chosen else self.SOFT if dim else "", text.ljust(width)),
+                                (self.ACCENT if chosen else self.SOFT, "   " + hint if hint else "")])
+                out += below
+            else:
+                if q["default"]:
+                    out.append([(self.SOFT, "  Enter keeps: %s" % q["default"])])
+                out.append([("input", "")])               # input() writes the prompt, where draw() put the cursor
+                if q["error"]:
+                    out.append([(self.BAD, "  " + q["error"])])
+            return out
+        if self.end:
+            e = self.end
+            if e["ok"]:
+                out.append(self.rule("ready", cols))
+            else:
+                where = " at %s" % self.active if self.active else ""
+                out.append(self.rule("stopped" + where, cols))
+                for line in e["error"].split("\n"):
+                    out += [[(self.BAD if not out[1:] else "", "  " + w)] for w in textwrap.wrap(line, max(20, cols - 4))]
+            for label, text in e["lines"]:
+                for i, w in enumerate(textwrap.wrap(text, max(20, cols - 14))):
+                    out.append([(self.SOFT, "  %-10s" % (label if i == 0 else "")), ("", w)])
+            return out
+        if self.active:
+            out.append(self.rule(self.active, cols))
+            for line in list(self.lines)[-max(0, room - 1):]:
+                out.append([(self.SOFT, "  " + line)])
+        return out
+
+    def hint(self):
+        q = self.question
+        if q and q["kind"] == "choose":
+            return [(self.SOFT, "  up/down or 1-%d choose   Enter accepts   Ctrl+C quits" % len(q["options"]))]
+        if q:
+            return [(self.SOFT, "  Tab completes a path   Enter accepts   Ctrl+C quits")]
+        return [(self.SOFT, "  Ctrl+C stops")]
+
+    def where(self):
+        """the folder as the screen names it: relative to the current one, or from ~, never a bare ." """
+        shown = mostra(self.folder)
+        if shown not in ("", "."):
+            return shown
+        here = self.folder.resolve()
+        home = pathlib.Path.home()
+        return ("~/" + here.relative_to(home).as_posix() if here.is_relative_to(home) else here.as_posix()) \
+            + " (the current folder)"
+
+    def compose(self, cols, rows, final):
+        now = time.monotonic()
+        middle = [[], [(self.SOFT, "  siena %s   folder " % __version__), ("", self.where())], []]
+        for k in STEPS:
+            middle += self.step_rows(k, now, cols)
+        middle.append([])
+        # a question or the end takes the room it needs, the log of a step a few lines: the banner gives way
+        want = len(self.panel(cols, 1000)) if self.question or self.end else 6
+        for kind in self.banners(cols):
+            top = [[]] + self.banner(kind) + middle
+            if rows - len(top) - (0 if final else 1) >= want:
+                break
+        room = max(3, rows - len(top) - 1)
+        body = self.panel(cols, room)[:room]
+        lines = top + body
+        if not final:
+            lines += [[]] * (rows - 1 - len(lines)) + [self.hint()]
+        return lines[:rows] if not final else lines
+
+    def draw(self, final=False):
+        with self.lock:
+            cols, rows = shutil.get_terminal_size((80, 24))
+            cols -= 1
+            if self.size != (cols, rows):
+                sys.stdout.write("\033[2J")
+                self.size = (cols, rows)
+            lines = self.compose(cols, rows, final)
+            out = ["\033[H"]
+            for i, segments in enumerate(lines):
+                if any(s == "input" for s, _ in segments):
+                    self.cursor_at = (i + 1, 1)
+                    segments = [x for x in segments if x[0] != "input"]
+                out.append(self.render(segments, cols) + "\033[K" + ("\n" if i < len(lines) - 1 else ""))
+            out.append("\033[J")
+            sys.stdout.write("".join(out))
+            sys.stdout.flush()
+            self.dirty = False
+
+
+# ---------------------------------------------------------------- the flow
+
+def captured(show, *args):
+    """the lines a show_* function of the command line prints, without their label"""
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        show(*args)
+    return [line[11:] if len(line) > 11 and line[:11].strip() else line.strip() for line in buf.getvalue().splitlines()]
+
+
+def path_check(kinds):
+    def check(answer):
+        p = model_file(os.path.expanduser(answer))
+        if not p.exists():
+            return "%s does not exist" % answer
+        if p.is_dir():
+            return "%s is a folder: give the file" % answer
+        if kinds and p.suffix.lower() not in kinds:
+            return "%s is not a %s file" % (p.name, " or ".join(sorted(kinds)))
+        return None
+    return check
+
+
+def ask_file(ui, found, question, flag, kinds, notes=(), allow_none=False):
+    """one file out of those found: asked when there are several, typed when there are none"""
+    if len(found) == 1:
+        return found[0]
+    if found:
+        options = [(mostra(p), "") for p in found] + ([("none", "")] if allow_none else [])
+        i = ui.choose(question, options, None, flag, notes)
+        return None if i == len(found) else found[i]
+    if allow_none and not ui.interactive:
+        return None
+    return pathlib.Path(os.path.expanduser(ui.text(question, None, flag, notes, path_check(kinds))))
+
+
+KINDS = {"keras": "Keras 3", "keras2": "Keras 2", "pytorch": "PyTorch"}
+SAMPLES = {".npy", ".npz", ".csv"}
+
+
+def find_model(ui, folder, a):
+    """the model, its weights and its samples: from the options, found in the folder, or asked"""
+    if a.model:
+        model = a.model
+    else:
+        found = models(folder)
+        if len(found) == 1:
+            model = found[0][0]
+        elif found:
+            model = found[ui.choose("Which trained model?", [(mostra(p), KINDS[k]) for p, k in found],
+                                    None, "--model")][0]
+        else:
+            model = ui.text("No trained model in %s. Where is it?" % mostra(folder), None, "--model",
+                            ["A Keras 3 file (.keras), a Keras 2 architecture (.json, its .h5 next to it) "
+                             "or the .py that defines a PyTorch model (its .pt next to it)."],
+                            path_check({".keras", ".json", ".py"}))
+            model = model if ".py:" in model else os.path.expanduser(model)
+    kind, file = kind_of(model), model_file(model)
+
+    if kind == "pytorch" and ".py:" not in str(model):
+        names = torch_classes(file)
+        if len(names) == 1:
+            name = names[0]
+        elif names:
+            name = names[ui.choose("Which class of %s is the network?" % file.name, [(n, "") for n in names],
+                                   None, "--model FILE.py:NAME")]
+        else:
+            name = ui.text("Which class or call of %s builds the network?" % file.name, None, "--model FILE.py:NAME")
+        model = "%s:%s" % (file, name)
+
+    weights = a.weights
+    if kind != "keras" and not weights:
+        kinds = {".h5", ".hdf5"} if kind == "keras2" else {".pt", ".pth"}
+        found = files(file.parent, kinds, depth=1)
+        same = [p for p in found if p.stem.startswith(file.stem)]
+        weights = ask_file(ui, same if len(same) == 1 else found, "Which weights go with %s?" % file.name,
+                           "--weights", kinds, allow_none=kind == "pytorch")
+
+    data = a.data
+    if not data:
+        found = unique(files(folder, SAMPLES) + files(file.parent, SAMPLES, depth=1)) if folder.is_dir() else \
+            files(file.parent, SAMPLES, depth=1)
+        data = ask_file(ui, found, "Which samples of the model's input?" if found else
+                        "No input samples found. Where are they?", "--data", SAMPLES,
+                        ["As the model takes them: .npy, .npz (X, and y for a classification) or .csv, one "
+                         "sample per line. They choose the bits and become the test samples."])
+    return model, weights, data
+
+
+def origin_of(folder):
+    try:
+        return json.loads((folder / NETWORK).read_text(encoding="utf-8")).get("origem", "")
+    except (OSError, ValueError):
+        return ""
+
+
+def recommend(rows, fields, prefer):
+    """the index of the marked target that `prefer` asks for.
+
+    The area of a target is the mean, over the resources of `fields`, of the log of its ratio to the least
+    any marked target uses (plus one, for the zeros); its time, the log of its cycles over the fewest. Each
+    is then taken as a fraction of its range over the marked targets: 0 the best, 1 the worst.
+    smallest: the least area; fastest: the least time; balanced: the least of the larger of the two
+    fractions, the target as far from the worst in area as in time"""
+    marked = [i for i, r in enumerate(rows) if r.get("front")]
+    least = {f: min(rows[i]["area"][f] for i in marked) for f in fields}
+    fewest = min(explore.cycles(rows[i]) for i in marked)
+    area = {i: sum(math.log((rows[i]["area"][f] + 1) / (least[f] + 1)) for f in fields) / len(fields) for i in marked}
+    time_ = {i: math.log(explore.cycles(rows[i]) / fewest) for i in marked}
+    top_a, top_t = max(area.values()) or 1, max(time_.values()) or 1
+    keys = {"smallest": lambda i: (area[i], time_[i]), "fastest": lambda i: (time_[i], area[i]),
+            "balanced": lambda i: (max(area[i] / top_a, time_[i] / top_t), area[i] / top_a + time_[i] / top_t)}
+    return min(marked, key=keys[prefer])
+
+
+def recommend_key(rows, fields, marked, i):
+    """the area of target i, as recommend measures it"""
+    least = {f: min(rows[j]["area"][f] for j in marked) for f in fields}
+    return sum(math.log((rows[i]["area"][f] + 1) / (least[f] + 1)) for f in fields)
+
+
+SHORT = {"luts": "LUTs", "multipliers": "mult", "m10k": "M10K", "mlab": "MLAB", "dsp": "DSP", "bram18": "BRAM18",
+         "lutram": "LUTRAM"}
+# the resources in words: one, many; the memory made of logic (MLAB, LUTRAM) is told only when used
+UNITS = {"luts": ("LUT", "LUTs"), "multipliers": ("multiplier", "multipliers"), "dsp": ("DSP", "DSPs"),
+         "m10k": ("memory block (M10K)", "memory blocks (M10K)"),
+         "bram18": ("memory block (BRAM, 18 kb)", "memory blocks (BRAM, 18 kb)"),
+         "mlab": ("MLAB of memory in logic", "MLABs of memory in logic"), "lutram": ("LUT as memory", "LUTs as memory")}
+PROFILES = {"smallest": ("The smallest", "uses the least of the FPGA, and takes the most cycles"),
+            "balanced": ("Balanced", "in the middle, in size and in cycles"),
+            "fastest": ("The fastest", "takes the fewest cycles, and uses the most of the FPGA")}
+
+
+def plural(n, one, many=None):
+    return "%d %s" % (n, one if n == 1 else many or one + "s")
+
+
+def describe(row):
+    """a target in plain words: its name, a shorter one for the list, and what it is"""
+    k = row["keys"]
+    if row["architecture"] == "dataflow":
+        m = k.get("multipliers")
+        return ("Dataflow, %s" % plural(m, "multiplier"), "Dataflow, %s" % plural(m, "multiplier"),
+                "One block of hardware per layer, chained like an assembly line: while a layer works on a sample, "
+                "the layer before it already takes the next one. %s, spread over the layers; the weights are fixed "
+                "in the hardware." % plural(m, "multiplier").capitalize())
+    npu = "A small processor (NPU) computes the layers one after the other, "
+    if k.get("compress_weights"):
+        d = k.get("decode_bits", 1)
+        return ("NPU, 1 multiplier, compressed weights, %s a cycle" % plural(d, "bit"),
+                "NPU, compressed weights, %s a cycle" % plural(d, "bit"),
+                npu + "with one multiplier. The weights are kept compressed, without loss, and unpacked as they are "
+                "used, %s a cycle: less memory, more cycles." % plural(d, "bit"))
+    if k.get("skip_zeros"):
+        return ("NPU, 1 multiplier, skipping the zero weights", "NPU, skipping the zero weights",
+                npu + "with one multiplier, and skips the weights that are zero: fewer cycles when many are.")
+    m = k.get("macs", 1)
+    return ("NPU, %s" % plural(m, "multiplier"), "NPU, %s" % plural(m, "multiplier"),
+            npu + "with %s; the weights are in memory. Its logic does not grow with the network, and each "
+            "sample waits for the one before it." % ("one multiplier" if m == 1 else "%d multipliers working "
+                                                    "together" % m))
+
+
+def cost(row, fields):
+    """the area and the cycles of a target, in words"""
+    area = [plural(row["area"][f], *UNITS[f]) for f in fields if row["area"][f] or f in ("luts", "multipliers", "dsp")]
+    return "%s; %s per sample" % (", ".join(area), plural(explore.cycles(row), "cycle"))
+
+
+def detail(row, fields, name, tags=(), beaten_by=None):
+    """the lines under a highlighted option: what the target is, what it costs and, when another target
+    beats it in everything, that one"""
+    lines = ["%s%s" % (name, ": the %s" % " and the ".join(tags) if tags else ""), cost(row, fields),
+             describe(row)[2] + " (%s in the table of siena explore)" % row["target"]]
+    if beaten_by:
+        lines.append("Beaten in everything by %s: %s." % (describe(beaten_by)[0], cost(beaten_by, fields)))
+    return lines
+
+
+def beats(a, b, fields):
+    """True when target a uses at most as much of everything as b and as few cycles, and less of one"""
+    mine = [a["area"][f] for f in fields] + [explore.cycles(a)]
+    theirs = [b["area"][f] for f in fields] + [explore.cycles(b)]
+    return all(x <= y for x, y in zip(mine, theirs)) and any(x < y for x, y in zip(mine, theirs))
+
+
+def choose_target(ui, data, prefer):
+    """the index of the target to build: first by what matters most, then, if asked, out of all of them"""
+    rows = data["rows"]
+    fields = explore.compared(config.FPGAS[data["fpga"]])
+    marked = [i for i, r in enumerate(rows) if r.get("front")]
+    profiles = []                                  # [names, index]: a target two profiles share is listed once
+    for p in ("smallest", "balanced", "fastest"):
+        i = recommend(rows, fields, p)
+        same = [e for e in profiles if e[1] == i]
+        if same:
+            same[0][0].append(p)
+        else:
+            profiles.append([[p], i])
+    # the targets another beats in everything: last in the full list, to be compared or tried
+    # (one that beats it, of its own architecture if there is one: the comparison the user makes)
+    beaten = {i: min((j for j in marked if beats(rows[j], rows[i], fields)), default=None,
+                     key=lambda j: (rows[j]["architecture"] != r["architecture"], recommend_key(rows, fields, marked, j)))
+              for i, r in enumerate(rows) if "area" in r and not r.get("front")}
+    if len(marked) == 1 and not beaten:
+        return marked[0]
+    cycles = "measured in simulation" if data.get("tested") else "predicted by the generator"
+    options = [(PROFILES[names[0]][0] + "".join(" and %s" % n for n in names[1:]), PROFILES[names[0]][1],
+                detail(rows[i], fields, describe(rows[i])[0])) for names, i in profiles]
+    table = mostra(pathlib.Path(data["network"]) / "build" / explore.FOLDER / explore.TABLE)
+    if beaten:
+        every = ("the %d worth choosing, then the %d another beats in everything" % (len(marked), len(beaten)),
+                 "First the %d targets no other beats in size and in cycles at once; then the %d that another "
+                 "target beats in everything, to compare or to try. The whole table is in %s."
+                 % (len(marked), len(beaten), table))
+    else:
+        every = ("every target worth choosing, and what each one is",
+                 "No target beats another in everything here: all %d are worth choosing. The whole table is in %s."
+                 % (len(marked), table))
+    options.append(("See all %d" % (len(marked) + len(beaten)), every[0], [every[1]]))
+    default = next(k for k, (names, _) in enumerate(profiles) if prefer in names)
+    k = ui.choose("What matters most for this accelerator?", options, default,
+                  notes=["Area by Yosys; cycles per sample %s." % cycles])
+    if k < len(profiles):
+        return profiles[k][1]
+
+    def slow_first(i):
+        return -explore.cycles(rows[i]), recommend_key(rows, fields, marked, i)
+    order = sorted(marked, key=slow_first)
+    worse = sorted(beaten, key=slow_first)
+    tags = collections.defaultdict(list)
+    for names, i in profiles:
+        tags[i] += names
+    head = ["what it is"] + [SHORT.get(f, f) for f in fields] + ["cycles"]
+    cells = [[describe(rows[i])[1]] + [str(rows[i]["area"][f]) for f in fields] + [str(explore.cycles(rows[i]))]
+             for i in order + worse]
+    widths = [max(len(c[n]) for c in cells + [head]) for n in range(len(head))]
+
+    def line(c):
+        return "  ".join(c[n].ljust(widths[n]) if n == 0 else c[n].rjust(widths[n]) for n in range(len(c)))
+    options = [(line(c), ", ".join(tags.get(i, [])), detail(rows[i], fields, describe(rows[i])[0], tags.get(i, [])))
+               for c, i in zip(cells, order)]
+    options += [(line(c), "beaten", detail(rows[i], fields, describe(rows[i])[0], beaten_by=rows[beaten[i]]
+                                           if beaten[i] is not None else None), "dim")
+                for c, i in zip(cells[len(order):], worse)]
+    k = ui.choose("Which one? From the slowest to the fastest%s:" % (
+                  ", then those another target beats in everything" if worse else ""), options,
+                  order.index(profiles[default][1]), head=line(head))
+    return (order + worse)[k]
+
+
+def run(a, ui, folder):
+    folder = pathlib.Path(folder)
+    if folder.exists() and not folder.is_dir():
+        raise SienaError("%s is not a folder" % folder)
+
+    # model
+    ui.step("model", "run", "looking in %s" % mostra(folder))
+    has_net = (folder / NETWORK).exists()
+    prepare_it = True
+    if has_net and not a.model:
+        found = models(folder) if folder.is_dir() else []
+        options = [("keep it", "the network as it is")]
+        if found:
+            options.append(("prepare it again from %s" % found[0][0].name if len(found) == 1 else
+                            "prepare it again from a model", "the bits chosen again"))
+        else:
+            options.append(("prepare it again from a model", "the bits chosen again"))
+        prepare_it = ui.choose("%s already has a network in fixed point (%s)." % (mostra(folder), NETWORK), options,
+                               0, notes=[origin_of(folder)] if origin_of(folder) else []) == 1
+    if prepare_it:
+        model, weights, data = find_model(ui, folder, a)
+        name = model_file(model).name + (":" + str(model).split(".py:")[1] if ".py:" in str(model) else "")
+        ui.step("model", "done", "%s%s, samples %s" % (name, ", weights %s" % pathlib.Path(weights).name
+                                                       if weights else "", pathlib.Path(data).name))
+    else:
+        ui.step("model", "done", "the network already here: %s" % NETWORK)
+
+    last = folder / "build" / explore.FOLDER / explore.RESULT
+    old = json.loads(last.read_text(encoding="utf-8")) if last.exists() else None
+    fpga = a.fpga
+    if not fpga:
+        names = list(config.FPGAS)
+        default = names.index(old["fpga"]) if old and old.get("fpga") in names else 0
+        fpga = names[ui.choose("Which FPGA is the accelerator for?",
+                               [(FPGA_NAMES.get(n, n), "") for n in names], default,
+                               notes=["the area is measured with Yosys for this family"])]
+
+    # prepare
+    if prepare_it:
+        from . import prepare
+        ui.step("prepare", "run", "choosing the fraction bits")
+        folder.mkdir(parents=True, exist_ok=True)
+        got = prepare.prepare(folder, str(model), weights and str(weights), str(data), say=ui.say)
+        ui.step("prepare", "done", "FW = %s, FA = %d: %s, against floating point"
+                % (prepare.fw_text(got["fw"]), got["fa"], prepare.error_text(got["task"], got["error"])))
+    else:
+        ui.step("prepare", "done", "kept %s" % NETWORK)
+
+    # explore
+    fresh = old is not None and old.get("fpga") == fpga and old.get("rede_fixa") == explore.digest(folder) \
+        and any(r.get("front") for r in old["rows"])
+    if fresh and not a.fresh:
+        again = ui.choose("The last exploration (%s, %d targets) still holds for this network and FPGA."
+                          % (ago(last.stat().st_mtime), len(old["rows"])),
+                          [("use it", ""), ("explore again", "generate and synthesize every target")], 0) == 1
+    else:
+        again = True
+    if again:
+        ui.step("explore", "run", "targets generated and synthesized")
+        # its last line points to siena init --pick, which this command does in the next step
+        data = explore.explore(folder, fpga=fpga, say=lambda line: line.startswith("next ") or ui.say(line),
+                               progress=ui.progress)
+    else:
+        data = old
+    rows = data["rows"]
+    marked = [r for r in rows if r.get("front")]
+    if not marked:
+        raise SienaError("no target could be measured: see %s" % mostra(last.parent / explore.TABLE))
+    ui.step("explore", "done", "%d targets, %d worth choosing%s" % (len(rows), len(marked),
+                                                                   "" if again else ", from the last exploration"))
+
+    # choose
+    ui.step("choose", "run")
+    pick = choose_target(ui, data, a.prefer or "balanced")
+    row = rows[pick]
+    target = folder / FILE
+    written = [config.template(folder, arch, FILE) for arch in config.ARCHITECTURES] + explore.templates(folder, FILE)
+    text = config.template(folder, row["architecture"], FILE, row["keys"], data["fpga"], explore.note(pick + 1, row))
+    if target.exists() and not config.untouched(target.read_text(encoding="utf-8"), written + [text]):
+        if ui.choose("%s was changed by hand. Where does the target go?" % FILE,
+                     [("%s, next to it" % OTHER, "%s stays as it is" % FILE), ("%s, written over" % FILE, "")], 0) == 0:
+            target = folder / OTHER
+            text = config.template(folder, row["architecture"], OTHER, row["keys"], data["fpga"],
+                                   explore.note(pick + 1, row))
+    target.write_text(text, encoding="utf-8")
+    explore.discard(folder)              # the other targets are only numbers in explore.json from here on
+    ui.step("choose", "done", "%s (%s), written in %s" % (describe(row)[0], row["target"], target.name))
+
+    # generate, test, measure
+    from . import cli
+    cfg = config.load(target)
+    ui.step("generate", "run", "writing the Verilog")
+    m = flow.generate(cfg, False)
+    made = captured(cli.show_generated, m)
+    ui.step("generate", "done", made[0])
+    ui.step("test", "run", "simulating against the reference model")
+    m = flow.test(cfg.output)
+    tested = captured(cli.show_test, m)
+    report = cfg.output / flow.REPORT
+    summary = dict(ok=True, output=cfg.output.as_posix(), report=report.as_posix(), config=target.resolve().as_posix())
+    if m["test"]["status"] != "PASS":
+        ui.step("test", "fail", tested[0])
+        summary.update(ok=False, error="the test did not pass", lines=[("test", t) for t in tested] +
+                       [("report", mostra(report))])
+        return summary
+    ui.step("test", "done", tested[0])
+    ui.step("measure", "run", "synthesizing with Yosys")
+    m = flow.measure(cfg.output)
+    measured = captured(cli.show_measure, m)
+    if "error" in m["measure"]:
+        ui.step("measure", "fail", measured[0])
+        summary.update(ok=False, error=m["measure"]["error"], lines=[("report", mostra(report))])
+        return summary
+    ui.step("measure", "done", measured[0])
+    again = mostra(target) if target.name != FILE else mostra(folder)
+    helpers = m.get("interface", {}).get("helpers") or []
+    summary["lines"] = [("Verilog", mostra(cfg.output) + "/"),
+                        ("connect", "%s, section \"How to connect\"" % mostra(report))]
+    if helpers:
+        summary["lines"].append(("numbers", "%s, in the same folder, convert them" % " and ".join(helpers)))
+    summary["lines"].append(("again", "siena run %s" % again))
+    return summary
+
+
+def start(a):
+    folder = pathlib.Path(a.folder)
+    if a.json:
+        ui = Json()
+    elif a.plain or not Term.usable():
+        ui = Plain()
+    else:
+        ui = Screen(folder)
+    with ui:
+        try:
+            summary = run(a, ui, folder)
+        except SienaError as e:
+            ui.note("failed: %s" % e)
+            ui.write_log(folder)
+            return ui.failed(str(e))
+        except KeyboardInterrupt:
+            ui.stopped()
+            ui.note("stopped with Ctrl+C")
+            ui.write_log(folder)
+            return 130
+        log = ui.write_log(folder)
+        if log:
+            summary.setdefault("lines", []).append(("log", mostra(log)))
+            summary["log"] = log.resolve().as_posix()
+        ui.finish(summary)
+        return 0 if summary["ok"] else 1

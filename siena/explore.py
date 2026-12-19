@@ -21,13 +21,16 @@ measured. The table, explore.md, and the data, explore.json, go to NETWORK/build
 is marked * when no other uses at most as many LUTs, multipliers and memory blocks and at most as
 many cycles per sample, and less of one of them: the choice is among the marked ones.
 
-`siena init NETWORK --pick N` writes the siena.toml of target N of the table.
+`siena init NETWORK --pick N` writes the siena.toml of target N of the table. Once a target is
+chosen, there or in siena start, the folders of the targets are removed (discard): the choice and
+every later one need only explore.json, and the target chosen is generated anew in its own folder.
 """
 import concurrent.futures
 import hashlib
 import json
 import os
 import pathlib
+import shutil
 import time
 
 from . import config, flow, npu_compiler, synthesis
@@ -132,7 +135,8 @@ def front(rows, fields):
             for o in ok if o is not r for theirs in [[o["area"][f] for f in fields] + [cycles(o)]])
 
 
-def explore(network, test=False, jobs=None, samples=SAMPLES, fpga="cyclone_v", say=print):
+def explore(network, test=False, jobs=None, samples=SAMPLES, fpga="cyclone_v", say=print, progress=None):
+    """generates and measures the targets of a network; progress(done, total), if given, after each one"""
     network = pathlib.Path(network).resolve()
     if not (network / NETWORK).exists():
         raise SienaError("%s has no %s: give a network folder" % (network, NETWORK))
@@ -144,13 +148,22 @@ def explore(network, test=False, jobs=None, samples=SAMPLES, fpga="cyclone_v", s
     say("explore    %s: %d targets, generated%s and synthesized (%s), %d at a time"
         % (network.name, len(todo), ", simulated" if test else "", tool.split(", ")[1], jobs))
     rows = []
+    if progress:
+        progress(0, len(todo))
     with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
         work = [pool.submit(run_one, network, n, a, k, base / n, samples, fpga, test) for n, a, k in todo]
-        for f in concurrent.futures.as_completed(work):
-            r = f.result()
-            rows.append(r)
-            say("           %-16s %s" % (r["target"], ("error: " + r["error"]) if "error" in r else
-                                       "done in %.0f s" % r["seconds"]))
+        try:
+            for f in concurrent.futures.as_completed(work):
+                r = f.result()
+                rows.append(r)
+                if progress:
+                    progress(len(rows), len(todo))
+                say("           %-16s %s" % (r["target"], ("error: " + r["error"]) if "error" in r else
+                                           "done in %.0f s" % r["seconds"]))
+        except BaseException:
+            # Ctrl+C: the targets not started yet are dropped (the ones running got the signal too)
+            pool.shutdown(wait=False, cancel_futures=True)
+            raise
     order = {n: i for i, (n, _, _) in enumerate(todo)}
     rows.sort(key=lambda r: order[r["target"]])
     front(rows, compared(fpga_key))
@@ -215,6 +228,23 @@ def templates(network, file):
     data = json.loads(f.read_text(encoding="utf-8"))
     return [config.template(network, row["architecture"], file, row["keys"], data["fpga"], note(n, row))
             for n, row in enumerate(data["rows"], 1) if "error" not in row]
+
+
+def discard(network):
+    """removes the folders of the explored targets, once one is chosen; explore.json and explore.md stay.
+    Only a folder named after a target of explore.json and marked by its siena.json goes. Returns how
+    many went"""
+    base = pathlib.Path(network) / "build" / FOLDER
+    f = base / RESULT
+    if not f.exists():
+        return 0
+    gone = 0
+    for row in json.loads(f.read_text(encoding="utf-8"))["rows"]:
+        d = base / row["target"]
+        if d.is_dir() and (d / flow.MANIFEST).exists():
+            shutil.rmtree(d)
+            gone += 1
+    return gone
 
 
 def picked(network, n):

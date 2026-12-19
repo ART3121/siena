@@ -302,6 +302,14 @@ TAIL = [
 ]
 
 
+def untouched(text, templates):
+    """True when a configuration is still one of these templates, as siena wrote it. The first line is
+    left out: it says how to run the folder, as the command that wrote it was given the folder (t2, ./t2
+    or ., from where it ran), and so it differs for the same file"""
+    rest = text.split("\n", 1)[-1]
+    return any(rest == t.split("\n", 1)[-1] for t in templates)
+
+
 def template(network, architecture, file=FILE, values=None, fpga=None, note=None):
     """the text of a new configuration `file` for the network folder `network`; `values` sets keys of
     [target] (the others stay at their defaults, commented when the template comments them), `fpga`

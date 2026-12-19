@@ -1,5 +1,7 @@
 """The siena command.
 
+    siena start [FOLDER]               a screen that takes a trained model to a checked accelerator,
+                                       asking along the way: prepare, explore, choose, run
     siena prepare NETWORK --model M --data D   a trained Keras model becomes the network in
                                        fixed point (rede_fixa.json) in folder NETWORK
     siena explore NETWORK [--test]     generate and measure the targets worth trying, side by side
@@ -99,7 +101,7 @@ def cmd_init(a):
     from . import explore
     # a file still as siena prepare or siena init wrote it is replaced; one that was edited needs --force
     written = [config.template(folder, arch, a.file) for arch in ("npu", "dataflow")] + explore.templates(folder, a.file)
-    if target.exists() and not a.force and target.read_text(encoding="utf-8") not in written:
+    if target.exists() and not a.force and not config.untouched(target.read_text(encoding="utf-8"), written):
         raise SienaError("%s already exists and was changed (--force writes over it)" % mostra(target))
     if not (folder / config.NETWORK).exists():
         print("note: %s has no %s yet" % (folder, config.NETWORK))
@@ -116,6 +118,9 @@ def cmd_init(a):
         text = config.template(folder, a.architecture or "npu", a.file)
     target.write_text(text, encoding="utf-8")
     print("written %s" % mostra(target))
+    if a.pick is not None and explore.discard(folder):        # the choice is made: the table is enough
+        print("removed the folders of the explored targets; the table stays in %s"
+              % mostra(folder / "build" / explore.FOLDER / explore.TABLE))
     print("every key, what it takes and its default: docs/guide.md, \"Reference: siena.toml\"")
     print("  %s" % config.GUIDE)
     return 0
@@ -213,6 +218,11 @@ def cmd_explore(a):
     return 0
 
 
+def cmd_start(a):
+    from . import start
+    return start.start(a)
+
+
 def cmd_tools(a):
     for tool, where in tools.report():
         print("%-10s %s" % (tool, where))
@@ -228,6 +238,30 @@ def parser():
                                 "docs/guide.md, \"Reference: siena.toml\"\n  %s" % config.GUIDE)
     p.add_argument("--version", action="version", version="siena %s" % __version__)
     sub = p.add_subparsers(dest="command", required=True, metavar="COMMAND")
+
+    s = sub.add_parser("start", help="a screen that takes a trained model to a checked accelerator, asking along "
+                       "the way", description="Finds the trained model and its samples in FOLDER, and runs "
+                       "prepare, explore, choose, generate, test and measure, with their progress on one screen; "
+                       "what it cannot find or choose alone, it asks. Every answer can also come from the options: "
+                       "with all of them, or out of a terminal, nothing is asked.")
+    s.add_argument("folder", nargs="?", default=".", help="the network folder: where the model is, or where "
+                   "rede_fixa.json is or goes (default: the current folder)")
+    s.add_argument("--model", metavar="FILE", help="the trained model, as in siena prepare (default: the one in "
+                   "FOLDER)")
+    s.add_argument("--weights", metavar="FILE", help="its weights, for a Keras 2 or PyTorch model (default: the "
+                   "one next to it)")
+    s.add_argument("--data", metavar="FILE", help="samples of its input, as in siena prepare (default: the one "
+                   "in FOLDER)")
+    s.add_argument("--fpga", choices=list(config.FPGAS), help="the FPGA family (asked; out of a terminal, "
+                   "cyclone_v)")
+    s.add_argument("--prefer", choices=("balanced", "smallest", "fastest"), help="the target chosen first: "
+                   "fewest LUTs times cycles, fewest LUTs, or fewest cycles (default: balanced)")
+    s.add_argument("--fresh", action="store_true", help="explore again even when the last exploration holds")
+    view = s.add_mutually_exclusive_group()
+    view.add_argument("--plain", action="store_true", help="lines instead of the screen, and nothing asked")
+    view.add_argument("--json", action="store_true", help="one JSON object per line (step, say, progress, end), "
+                      "and nothing asked: for a program that shows the progress itself")
+    s.set_defaults(run=cmd_start)
 
     s = sub.add_parser("prepare", help="a trained Keras or PyTorch model and samples of its input become the "
                        "network in fixed point", description="Reads a Keras model (without Keras: numpy and h5py "

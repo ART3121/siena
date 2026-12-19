@@ -38,6 +38,10 @@ writes the Verilog and its testbench, `test` simulates it bit for bit
 against the reference model, `measure` synthesizes it with Yosys. Step 2
 is optional.
 
+`siena start` runs steps 1 to 3 on one screen and asks what it cannot find
+alone: put the model and samples of its input in a folder and run it there
+([section 2](#all-of-it-on-one-screen-siena-start)).
+
 ## 1. Install
 
 You need:
@@ -53,9 +57,9 @@ You need:
   Windows plain Python and pip are enough: see below.
 - **numpy and h5py**, only for `siena prepare`, which reads the Keras files
   without Keras. The `[prepare]` below installs them.
-- **torch**, only to read a PyTorch model: run `siena prepare` in the
-  environment where the model was trained, or install siena with
-  `[prepare,pytorch]`.
+- **torch**, only to read a PyTorch model: run `siena prepare` (or `siena
+  start`) in the environment where the model was trained, or install siena
+  with `[prepare,pytorch]`.
 
 ```sh
 git clone https://github.com/ART3121/siena
@@ -67,6 +71,11 @@ siena --version
 If `siena` is not found, `~/.local/bin` is not on your PATH: run
 `uv tool update-shell` and open a new terminal. Without `[prepare]` the
 command has no dependencies at all, and does everything but `siena prepare`.
+
+If the install stops while building h5py (`Unable to load dependency
+HDF5`), uv chose a Python that h5py has no ready package for yet (3.15, at
+the time of writing): give it one that has, with `uv tool install --python
+3.12 --editable ".[prepare]"`.
 
 **On Windows, with Python and pip** (Python 3.11 or newer, from python.org
 or the Microsoft Store):
@@ -219,6 +228,96 @@ the description of how to connect it. Section 3 explains `siena prepare`.
 A network of your own can live in any folder; `my_cnn/` and `pulsos.npy` are
 only the example, and git lists them as new files until you delete them.
 
+### All of it on one screen: siena start
+
+`siena start` runs the same path and asks along the way. Put the trained
+model and samples of its input in a folder, and run it there or give the
+folder:
+
+```sh
+mkdir my_cnn && cp networks/tile_cnn/modelo_cnn.keras pulsos.npy my_cnn/
+siena start my_cnn
+```
+
+It finds the model (a `.keras`; a Keras 2 `.json` with its `.h5` next to it;
+or a `.py` with a class of `torch.nn.Module`, with its `.pt`) and the samples
+(`.npy`, `.npz` or `.csv`, in the folder or next to the model). It asks only
+what it cannot tell: which file, when there are several; where they are,
+when there are none (Tab completes the path); and which FPGA. Then it runs
+`prepare` and `explore` and asks what matters most: the smallest
+accelerator, the fastest or the balanced one, each shown with its area, its
+cycles per sample and what it is in plain words; or "See all": the targets
+marked `*`, from the slowest to the fastest, and after them, faint, those
+another target beats in everything, each with the one that beats it, so
+that they can still be compared or built (a `compress_weights` NPU on a
+network whose weights fit in one memory block anyway, for one). Enter takes
+the balanced one.
+It writes the `siena.toml` of the target chosen, removes the folders of the
+explored targets (as `siena init --pick` does; the table stays) and runs
+`generate`, `test` and `measure`. The screen shows each step with its
+progress and ends with where the Verilog is and how to connect it;
+everything the steps said is in `build/start.log`.
+
+The screen, halfway through, for a PyTorch network of 105 parameters (the
+name of SIENA, drawn large above it, is left out here):
+
+```
+  ✓ model     rede.py:Rede, weights pesos.pt, samples amostras.npy
+  ✓ prepare   FW = 6, FA = 2: 0.244% of the outputs' spread, against floating point  (2 s)
+  ✓ explore   9 targets, 7 worth choosing  (13 s)
+  ⠼ choose
+  · generate
+  · test
+  · measure
+
+  ── question ─────────────────────────────────────────────────────────
+  What matters most for this accelerator?
+  Area by Yosys; cycles per sample predicted by the generator.
+
+    The smallest   uses the least of the FPGA, and takes the most cycles
+  › Balanced       in the middle, in size and in cycles
+    The fastest    takes the fewest cycles, and uses the most of the FPGA
+    See all 9      the 7 worth choosing, then the 2 another beats in everything
+
+    Dataflow, 12 multipliers
+    1263 LUTs, 12 multipliers; 12 cycles per sample
+    One block of hardware per layer, chained like an assembly line: while a
+    layer works on a sample, the layer before it already takes the next one.
+    12 multipliers, spread over the layers; the weights are fixed in the
+    hardware. (handshake_12 in the table of siena explore)
+```
+
+The arrows (or `j` and `k`) move, a digit jumps to that option, Enter
+accepts, Tab completes a path, and Ctrl+C stops at any step, the terminal
+as it was. A PyTorch model is read by running it, so `siena start` has to
+run where torch is: install siena in the environment of the training (from
+the clone, `uv pip install --python ENV/bin/python -e ".[prepare]"`) and
+run `ENV/bin/siena start`.
+
+A folder that already has `rede_fixa.json` keeps it, unless you choose to
+prepare it again, and an exploration that still holds for the network and
+the FPGA is used again. `siena start` prepares with the defaults of `siena
+prepare`: for `--tolerance`, `--normalize`, `--word` or `--classes`, run
+`siena prepare` first and then `siena start`, which keeps that network. When
+`siena.toml` was changed by hand, the target goes to `start.toml`, next to
+it.
+
+How the three are found: each marked target has a place in the range of
+area (LUTs, multipliers and memory blocks, each by ratio to the least) and
+in the range of cycles per sample. The smallest has the least area, the
+fastest the fewest cycles, and the balanced one the best of its two places
+at worst: the middle of the table rather than one of its ends. `--prefer
+smallest` or `--prefer fastest` puts Enter on another of the three, and out
+of a terminal builds it.
+
+Every answer can come from an option: `--model`, `--weights`, `--data`,
+`--fpga`, `--prefer`, and `--fresh` to explore again. With `--plain`, or when
+the output is not a terminal, nothing is asked: the answers come from the
+options or the defaults, and a question with no default stops with the
+option that answers it. `--json` writes one JSON object per line (`step`,
+`say`, `progress` and, last, `end`), for a program that shows the progress
+its own way.
+
 ## 3. Bring your own network
 
 ### What SIENA accepts
@@ -318,7 +417,8 @@ built without arguments; a call (`MyNet(7)`) or a variable that already is
 the model also work, and without `--weights` the weights are the ones that
 object has. Give it only a file of yours, and keep the training in it under
 `if __name__ == "__main__":`, or it runs again. It needs torch: run `siena
-prepare` in the environment where the model was trained. Before anything
+prepare` (or `siena start`) in the environment where the model was trained.
+Before anything
 else, the network it read is computed on 256 random inputs and compared with
 the model itself; if they differ, it stops.
 
@@ -478,6 +578,11 @@ Then write the target you chose:
 siena init networks/my_net --pick 4                    # siena.toml
 siena init networks/my_net --pick 9 --file fast.toml   # or another file
 ```
+
+Once a target is picked, the folders of the explored targets are removed:
+only the numbers are needed from then on, and they stay in `explore.md` and
+`explore.json`, so another `--pick` still works. The target chosen is
+generated anew, in its own folder, by `siena run`.
 
 The file has every key of that architecture, commented as `siena init`
 writes them, with the keys of the target set. A `siena.toml` that is still
@@ -788,7 +893,10 @@ measured yet.
 | `siena prepare needs numpy` (or `h5py`) | `pip install numpy h5py`, or install siena with `[prepare]` |
 | `layer X: ... is not supported` (or `layer X has activation ...`) | the model has a layer or an activation SIENA does not take: the message lists the ones it takes |
 | `... has samples of N values, and the model takes M` | the data is not the model's input: one sample per row, as the model takes it in training |
-| `a PyTorch model needs torch` | run `siena prepare` in the environment where the model was trained, or install torch |
+| `a PyTorch model needs torch` | run `siena prepare` or `siena start` in the environment where the model was trained, with siena installed there, or install torch |
+| `Which trained model? Found a.keras and b.keras: give --model.` | `siena start` asks nothing out of a terminal, or with `--plain` or `--json`: give the option the message names |
+| the screen of `siena start` shows odd characters, or colors you do not want | `siena start --plain` prints lines instead of the screen; `NO_COLOR=1` leaves the colors out |
+| `Unable to load dependency HDF5`, while installing | uv chose a Python h5py has no package for: `--python 3.12` ([section 1](#1-install)) |
 | `the model does not run on a batch of 2 samples of shape ...` | the shape of a sample is not the one the model takes: data in that shape, or `--shape`, like `2x32` |
 | `x.foo() is not accepted; SIENA reads ...` | `forward` has an operation SIENA does not take; the message lists the ones it takes |
 | `the network read does not compute what the model computes` | a bug of SIENA's PyTorch reader: send the model file |
@@ -830,6 +938,12 @@ measured yet.
   frequency come from `experiments/quartus.py`, a research script, not run
   on this machine since the reorganization. The `multstyle = "logic"`
   attribute of the stream input has not been checked in Quartus either.
+- **Every target in `siena explore` and `siena start`.** They try the NPU (1,
+  2, 4... MACs, compressed weights, skipping zero weights) and the handshake
+  dataflow. The stream dataflow, sized by the clock and the sample rate that
+  only you know, the NPU on a SAPHO processor and the loadable NPU are
+  written by hand in `siena.toml` ([section 4](#4-configure-the-target)).
+  `siena start` also prepares with the defaults of `siena prepare` only.
 
 ## Reference: siena.toml
 

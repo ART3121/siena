@@ -67,7 +67,15 @@ connect    networks/jet_linear/build/jet_linear/report.md, section "How to conne
 On Windows, Python and pip are enough: `python -m pip install --editable
 ".[prepare]"`, then `python -m siena` in place of `siena`.
 
-For your own network:
+For your own network, put the trained model and samples of its input in a
+folder and let `siena start` take it from there, on one screen, asking what
+it cannot find alone:
+
+```sh
+siena start my_net        # prepare, explore, choose, generate, test, measure
+```
+
+The same steps, one at a time:
 
 ```sh
 siena prepare my_net --model model.keras --data samples.npy   # the network in fixed point, and a siena.toml
