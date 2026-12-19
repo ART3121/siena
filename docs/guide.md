@@ -228,9 +228,11 @@ A Keras model (Keras 3: one `.keras` file; Keras 2: `model.json` and
 
 | Layer | Notes |
 |---|---|
-| `Dense` | |
-| `Conv1D` | channels last, no dilation; padding `valid`, or `same` with stride 1 and an odd kernel |
-| `Activation` | ReLU or linear, as a layer or as the `activation` of a Dense or Conv1D. A softmax on the last layer is left out, since it does not change which output is largest. Any other activation (sigmoid, tanh) stops `siena prepare` with a message |
+| `Dense` | with or without bias |
+| `Conv1D` | channels last, no dilation; padding `valid`, or `same` with stride 1 and an odd kernel; with or without bias |
+| `Activation` | as a layer or as the `activation` of a Dense or Conv1D: `relu`, `linear`, `relu6`, `hard_tanh`, `hard_sigmoid` (see the activations below). A softmax on the last layer is left out, since it does not change which output is largest. Any other activation (sigmoid, tanh) stops `siena prepare` with a message |
+| `ReLU`, `LeakyReLU` | `ReLU` with or without `max_value`; a leaky ReLU (`LeakyReLU`, or `ReLU` with `negative_slope`) only with a slope that is a power of 2: 0.5, 0.25, 0.125... |
+| `AveragePooling1D`, `GlobalAveragePooling1D` | padding `valid`; folded into the weights of the next layer |
 | `BatchNormalization` | folded into the weights of a neighbouring layer |
 | `Reshape`, `Flatten` | only change the shape |
 | `Dropout` | removed: it does nothing at inference |
@@ -244,13 +246,41 @@ operations, written as modules (`nn.ReLU`), functions (`F.relu`,
 | `nn.Linear` | |
 | `nn.Conv1d` | no dilation, no groups, zero padding; `padding=0`, or `"same"` (kernel // 2 on each side) with stride 1 and an odd kernel |
 | ReLU | becomes the activation of the layer before |
+| `nn.ReLU6`, `nn.Hardtanh`, `nn.Hardsigmoid` | the same, limiting the value to a range (`Hardtanh` with any `min_val` and `max_val`) |
+| `nn.LeakyReLU` | the same, only with a slope that is a power of 2 (the default, 0.01, is not: train with 0.0078125 or 0.125, say) |
 | Softmax, LogSoftmax | only as the last operation, and left out as in Keras. Any other activation stops `siena prepare` with a message |
+| `nn.AvgPool1d`, `nn.AdaptiveAvgPool1d`, `x.mean(-1)` | no padding; folded into the weights of the next layer. `AdaptiveAvgPool1d(n)` when n divides the positions; the mean only over the positions (the last dimension) |
 | `nn.BatchNorm1d` | folded into the weights of a neighbouring layer |
 | `Flatten`, `Unflatten`, `view`, `reshape`, `flatten`, `unsqueeze`, `squeeze`, `permute`, `transpose` | only change the shape |
 | `Dropout`, `Identity` | removed |
 
 A sum of branches, a concatenation, or a `forward` with a branch that
 depends on the values stops `siena prepare`: the network has to be a chain.
+
+**The activations past ReLU.** ReLU6, hard tanh and hard sigmoid limit the
+value to a range: in the hardware, two comparisons after the saturation.
+Hard sigmoid is that range, 0 to 1, after x / 6 + 0.5 (0.2 x + 0.5 in Keras
+2), and the x / 6 + 0.5 goes into the weights and bias of its layer. A leaky
+ReLU shifts the negative values right, so its slope has to be a power of 2;
+a network trained with another slope stops `siena prepare` with the nearest
+power of 2 to train with. These run on the NPU only: the dataflow
+architectures still take ReLU alone, and say so. In the NPU they are a block
+after the requantization (`hardware/modules/npu/npu_act.v`), generated only
+when a layer uses them, with the ranges of the network in a table fixed at
+synthesis; with 1 MAC it took 41 to 113 LUTs more than the same NPU with ReLU
+in their place (Yosys, Cyclone V, three test networks). Sigmoid, tanh and the
+others need a table of values in the hardware, which SIENA does not have
+yet.
+
+**Average pooling** costs nothing in the hardware: it is a sum of
+activations divided by the pool size, after the activation of the layer
+before, and it goes into the weights of the next layer. A Conv1D of kernel k
+and stride t after a pooling of size p and stride s becomes one of kernel
+(k - 1) s + p and stride t s over the sequence before the pooling; a Dense
+after it reads every position, each weight spread over the positions its
+input averaged. An activation between the pooling and the next layer stops
+`siena prepare` (it would have to come before the pooling), and so does a
+pooling at the end. Max pooling is not taken.
 
 The input is a vector, or a sequence of positions with channels (a
 convolutional network): channels last in Keras, channels first in PyTorch,
@@ -346,8 +376,10 @@ says it outright.
 hardware do it: the weights are W x 2^FW rounded; each bias is b x
 2^(FA+FW) rounded, plus half of 2^FW, so that the right shift of the
 hardware rounds to the nearest instead of down; the accumulator is shifted
-right by FW, goes through ReLU if the layer has it, and saturates at the
-width of the layer's output.
+right by FW, goes through ReLU if the layer has it (a leaky ReLU of slope
+2^-k shifts the negative values right by k more bits), saturates at the
+width of the layer's output, and, in a layer with ReLU6, hard tanh or hard
+sigmoid, is limited to the range, lo x 2^FA to hi x 2^FA rounded.
 
 ### The scripts in tools/
 
@@ -774,8 +806,11 @@ measured yet.
 
 ## 9. What SIENA does not do yet
 
-- **Other activations and layers in `siena prepare`.** ReLU and linear only
-  (and a softmax at the end); no Conv2D, pooling or recurrent layers. The
+- **Other activations and layers in `siena prepare`.** ReLU, linear, ReLU6,
+  hard tanh, hard sigmoid and a leaky ReLU of slope 2^-k (and a softmax at
+  the end); sigmoid, tanh and the others need a table in the hardware. Average
+  pooling only; no max pooling, Conv2D or recurrent layers. The activations
+  past ReLU run on the NPU only, not on the dataflow architectures. The
   normalization of `--normalize` needs a dense first layer.
 - **Vivado, for the stream input.** Not run yet. To check there: whether the
   accelerator closes timing at `clock_mhz` (and so whether the latency in ns

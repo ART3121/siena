@@ -103,7 +103,7 @@ SIENA's own hardware and what SIENA generates never share a folder.
 |---|---|
 | `hardware/` | **SIENA's own hardware**, written by hand, with an AURORA project (`siena.spf`) to simulate the modules |
 | `hardware/modules/common/` | pieces tied to no architecture: `requant` and `requant_bank` (both use them), `ram` (the memories of the NPU) and `rom` (the weights of the dataflow) |
-| `hardware/modules/npu/` | the NPU: `mac`, `lane_dec`, the activation memory and the pieces of `npu_*` the compiler picks for a network (the conv1D window and padding among them) |
+| `hardware/modules/npu/` | the NPU: `mac`, `lane_dec`, the activation memory and the pieces of `npu_*` the compiler picks for a network (the conv1D window and padding among them, and `npu_act`, the activations past ReLU) |
 | `hardware/modules/npu/loadable/` | only with `loadable = true`: `npu_ninputs` |
 | `hardware/modules/npu/skip_zeros/` | only with `skip_zeros = true`: `npu_agu_sparse`, `npu_lanes_sparse` |
 | `hardware/modules/npu/compress_weights/` | only with `compress_weights = true`: the decoders of the Rice-coded weights (`weights_rice_serial`, `weights_rice`) |
@@ -121,7 +121,7 @@ SIENA's own hardware and what SIENA generates never share a folder.
 
 There is no fixed NPU in `hardware/`. The NPU is assembled by the compiler:
 `siena/npu_compiler.py` picks the blocks the networks use (conv1D window,
-padding, per-position bias, variable shift, ReLU, sparse form) and
+padding, per-position bias, variable shift, ReLU, leaky ReLU, clip, sparse form) and
 `siena/npu_writer.py` writes a top, `npu.v`, that instantiates only those,
 from `hardware/modules/`. The folder of each NPU copies only the modules that
 top uses.

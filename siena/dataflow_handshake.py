@@ -126,6 +126,10 @@ def gera(pasta, mult=None, jatos=None, saida=None):
     if any(c.get("posicoes", 1) > 1 for c in camadas):
         raise SienaError("%s has conv1D layers: the handshake dataflow takes dense layers only; use architecture = \"npu\", or input = \"stream\""
                          % pasta.name)
+    novas = [c["nome"] for c in camadas if c.get("vaza") or c.get("corta")]
+    if novas:
+        raise SienaError("layer %s has a leaky ReLU or limits its value (relu6, hard_tanh, hard_sigmoid): the handshake dataflow "
+                         "takes ReLU only, for now; use architecture = \"npu\"" % novas[0])
     for a, b in zip(camadas, camadas[1:]):
         assert a["saidas"] == b["entradas"] and a["bits_saida"] == b["bits_entrada"]
     mult = mult or len(camadas)

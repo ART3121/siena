@@ -153,6 +153,10 @@ def memories(c, shape):
 
 
 def check(layers):
+    novas = [c["nome"] for c in layers if c.get("vaza") or c.get("corta")]
+    if novas:
+        raise SienaError("layer %s has a leaky ReLU or limits its value (relu6, hard_tanh, hard_sigmoid): the stream dataflow "
+                         "takes ReLU only, for now; use architecture = \"npu\"" % novas[0])
     for a, b in zip(layers, layers[1:]):
         if jobs(a) != layer_inputs(b) or a["bits_saida"] != b["bits_entrada"]:
             raise SienaError("layer %s gives %d activations of %d bits and %s reads %d of %d"

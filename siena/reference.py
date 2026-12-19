@@ -23,6 +23,20 @@ Two more things in a conv1D, both optional:
                     pads: at the ends, the part of the window that falls in
                     the padding does not take the normalization term.
 
+The activation of a layer, in this order, after the shift:
+
+  relu              negative values become zero
+  vaza              k: negative values are shifted right by k bits, a leaky
+                    ReLU of slope 2**-k (and floor, like the shift)
+  (the saturation at bits_saida)
+  corta             [lo, hi]: the value is limited to lo..hi, integers in the
+                    scale of the output. ReLU6, hard tanh and hard sigmoid are
+                    this, the last with its slope and offset folded into the
+                    weights and bias.
+
+The saturation comes before corta and after vaza: a leaky ReLU takes the
+value before it saturates.
+
 The keys of rede_fixa.json (camadas, entradas, saidas, pesos, vies, ...) are
 still in Portuguese: the file format is shared with the preparation scripts
 of tools/.
@@ -50,11 +64,12 @@ def mac(w, x, bits_acc):
     return acc
 
 
-def densa(x, W, b, desloca, relu, bits_acc, bits_saida):
-    """uma camada densa: y[j] = satura(relu((b[j] + soma de W[j][k] * x[k]) >> desloca))
+def densa(x, W, b, desloca, relu, bits_acc, bits_saida, vaza=0, corta=None):
+    """uma camada densa: y[j] = corta(satura(vaza(relu((b[j] + soma de W[j][k] * x[k]) >> desloca))))
 
     W[j] são os pesos da saída j. O viés b[j] está na escala do acumulador
-    (a do produto peso * entrada), não na da saída.
+    (a do produto peso * entrada), não na da saída. vaza e corta são as
+    ativações da docstring do módulo; sem elas, a conta de sempre.
     """
     y = []
     for Wj, bj in zip(W, b):
@@ -63,7 +78,12 @@ def densa(x, W, b, desloca, relu, bits_acc, bits_saida):
         acc >>= desloca          # corta os bits de baixo (arredonda para menos infinito)
         if relu and acc < 0:
             acc = 0
-        y.append(satura(acc, bits_saida))
+        if vaza and acc < 0:
+            acc >>= vaza
+        acc = satura(acc, bits_saida)
+        if corta:
+            acc = max(corta[0], min(corta[1], acc))
+        y.append(acc)
     return y
 
 
@@ -79,7 +99,7 @@ def camada(x, c, bits_acc=None, bits_saida=None):
         ini = p * c.get("passo", 0)
         vies = c["vies"][p] if c.get("vies_por_posicao") else c["vies"]
         y += densa(x[ini:ini + c["entradas"]], c["pesos"], vies, c["desloca"], c["relu"],
-                   bits_acc, bits_saida)
+                   bits_acc, bits_saida, c.get("vaza", 0), c.get("corta"))
     return y
 
 

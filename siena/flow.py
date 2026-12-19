@@ -165,6 +165,7 @@ def blocks(npu):
     return [b for b, has in (("conv1D window", npu["HAS_CONV"]), ("padding", npu.get("HAS_PAD")),
                              ("per-position bias", npu.get("HAS_POS_BIAS")),
                              ("variable shift", npu["FIXED_SHIFT"] < 0), ("ReLU", npu["HAS_RELU"]),
+                             ("leaky ReLU", npu.get("LEAK")), ("clip", npu.get("NCLIP")),
                              ("sparse form", npu["SPARSE"])) if has]
 
 

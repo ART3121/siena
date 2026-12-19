@@ -2,7 +2,7 @@
 
 The NPU is assembled by the compiler, not by `generate`: npu_compiler.py
 decides which blocks exist (conv1D window, padding, per-position bias,
-variable shift, ReLU, sparse form) and this file writes a top that
+variable shift, ReLU, leaky ReLU and clip, sparse form) and this file writes a top that
 instantiates only those, from hardware/modules/. Every number is fixed here;
 the top has no parameters.
 
@@ -86,7 +86,9 @@ def campos(npu):
     f["OB"] = 2 * kb + f["EB"] + f["UB"] if conv else 0
     f["DB"] = npu["SB"]
     f["RB"] = 1 if npu["HAS_RELU"] else 0
-    f["CB"] = 2 * kb + f["OB"] + f["DB"] + f["RB"] + 1
+    f["CLB"] = npu.get("NCLIP", 0).bit_length()
+    f["LKB"] = npu.get("LEAK", 0).bit_length()
+    f["CB"] = 2 * kb + f["OB"] + f["DB"] + f["RB"] + f["CLB"] + f["LKB"] + 1
     f["BB"] = kb + 1 if pad else kb
     f["PW"] = npu["WB"] + kb + 1 if npu["SPARSE"] else npu["WB"]
     return f
@@ -154,6 +156,7 @@ def npu_v(npu, fixa=None):
 
     blocos = [b for b, tem in (("conv1D window", conv), ("padding", pad), ("per-position bias", posb),
                                ("variable shift", var), ("ReLU", npu["HAS_RELU"]),
+                               ("leaky ReLU", npu.get("LEAK")), ("clip", npu.get("NCLIP")),
                                ("sparse form", esparsa)) if tem]
     v = ["`timescale 1ns / 1ps", LINHA,
          "// Module Name: npu",
@@ -197,6 +200,14 @@ def npu_v(npu, fixa=None):
         v += [fio(kb, "pad_pre"), fio(kb + 1, "pad_end")]
     v += [fio(1, "keep_vp")]
     v += [fio(max(1, npu["SB"]), "shift"), fio(1, "relu_en")]
+    ativa = f["CLB"] or f["LKB"]             # npu_act after requant
+    ib = xb + npu.get("LEAK", 0)             # requant saturates here, npu_act at XB
+    if f["CLB"]:
+        v += [fio(f["CLB"], "clip_sel")]
+    if f["LKB"]:
+        v += [fio(f["LKB"], "leak")]
+    if ativa:
+        v += [fio(nm * ib, "wide") + "            // requant's output, before npu_act"]
     v += [fio(1, "recv"), fio(1, "run"), fio(1, "load"), fio(1, "start"), fio(1, "clr_kj"), fio(1, "clr_ptr"),
           fio(lb, "layer"), fio(1, "half"), fio(kb, "cnt"), fio(kb, "inputs_m1"), fio(1, "run_end")]
     if rice:
@@ -226,6 +237,11 @@ def npu_v(npu, fixa=None):
     o = 2 * kb + f["OB"]
     v.append("    assign shift      = %s;" % ("cmd[%d:%d]" % (o + npu["SB"] - 1, o) if var else "1'b0"))
     v.append("    assign relu_en    = %s;" % ("cmd[%d]" % (o + f["DB"]) if npu["HAS_RELU"] else "1'b0"))
+    o += f["DB"] + f["RB"]
+    if f["CLB"]:
+        v.append("    assign clip_sel   = cmd[%d:%d];" % (o + f["CLB"] - 1, o))
+    if f["LKB"]:
+        v.append("    assign leak       = cmd[%d:%d];" % (o + f["CLB"] + f["LKB"] - 1, o + f["CLB"]))
     v.append("    assign cfg_cmd    = %s;" % ("cfg_data[%d:0]" % (cb - 1) if cb <= ab
                                           else "{%d'd0, cfg_data}" % (cb - ab)))
 
@@ -320,9 +336,19 @@ def npu_v(npu, fixa=None):
                        [("clk", "clk"), ("rst", "rst"), ("run", run), ("k", "k"), ("last_k", "last_k"),
                         ("vp", "vp"), ("w", "w"), ("a", "a"), ("zero_x", "zero_x"), ("acc", "acc"),
                         ("bias_addr", "bias_addr"), ("sum_done", "sum_done")])
-    v += instancia("requant_bank", "u_requant", [("NM", nm), ("AB", ab), ("YB", xb), ("SB", max(1, npu["SB"])),
-                                                 ("SHIFT_MIN", npu["SHIFT_MIN"])],
-                   [("acc", "acc"), ("bias", "bias"), ("shift", "shift"), ("relu_en", "relu_en"), ("y", "sat")])
+    v += instancia("requant_bank", "u_requant", [("NM", nm), ("AB", ab), ("YB", ib if ativa else xb),
+                                                 ("SB", max(1, npu["SB"])), ("SHIFT_MIN", npu["SHIFT_MIN"])],
+                   [("acc", "acc"), ("bias", "bias"), ("shift", "shift"), ("relu_en", "relu_en"),
+                    ("y", "wide" if ativa else "sat")])
+    if ativa:
+        nc = max(1, npu["NCLIP"])
+        tabela = lambda k: "%d'h%x" % (nc * xb, sum((par[k] & ((1 << xb) - 1)) << (i * xb)   # noqa: E731
+                                                    for i, par in enumerate(npu["CLIPS"])))
+        v += instancia("npu_act", "u_act_fn", [("NM", nm), ("XB", xb), ("IB", ib), ("LB", max(1, f["LKB"])),
+                                               ("CB", max(1, f["CLB"])), ("NC", nc), ("LO", tabela(0)),
+                                               ("HI", tabela(1))],
+                       [("y_in", "wide"), ("leak", "leak" if f["LKB"] else "1'b0"),
+                        ("clip", "clip_sel" if f["CLB"] else "1'b0"), ("y", "sat")])
     v += instancia("npu_out", "u_out", [("NM", nm), ("XB", xb)],
                    [("clk", "clk"), ("rst", "rst"), ("sum_done", "sum_done"), ("last_layer", "last_layer"),
                     ("sat", "sat"), ("y_valid", "y_valid"), ("y_data", "y_data")])

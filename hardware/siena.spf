@@ -125,6 +125,11 @@
         "isTopLevel": false
       },
       {
+        "name": "npu_act.v",
+        "path": "modules/npu/npu_act.v",
+        "isTopLevel": false
+      },
+      {
         "name": "npu_act_mem.v",
         "path": "modules/npu/npu_act_mem.v",
         "isTopLevel": false

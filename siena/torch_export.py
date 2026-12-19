@@ -14,6 +14,14 @@ Operations accepted, as a module (nn.ReLU), a function (F.relu, torch.relu) or a
   Conv1d              no dilation or groups, zero padding; padding 0 ("valid"), or "same"
                       (kernel // 2 on each side) with stride 1 and an odd kernel
   ReLU                becomes the activation of the layer before
+  ReLU6, Hardtanh, Hardsigmoid
+                      the same, limiting the value to a range (Hardsigmoid is x / 6 + 0.5 limited to
+                      0..1: the x / 6 + 0.5 goes into the weights and bias of the layer)
+  LeakyReLU           the same, with a slope that is a power of 2 (0.5, 0.25, 0.125...): the hardware
+                      makes it a shift
+  AvgPool1d, AdaptiveAvgPool1d, mean over the positions (x.mean(-1), torch.mean(x, 2))
+                      folded into the weights of the next layer (keras_export.py says how); no
+                      padding, and AdaptiveAvgPool1d only when its output divides the positions
   Softmax, LogSoftmax only at the end; both become "softmax", which siena prepare leaves out
                       (the largest output is the same)
   BatchNorm1d         folded into a neighbouring layer
@@ -70,9 +78,15 @@ NOTHING_METHODS = ("contiguous", "float")
 NOTHING_MODULES = (nn.Identity, nn.Dropout, nn.Dropout1d, nn.AlphaDropout)
 DROPOUT_FUNCTIONS = (F.dropout, F.dropout1d, F.alpha_dropout)
 RELU_FUNCTIONS = (F.relu, torch.relu)
+# activation functions with their parameters, as F.hardtanh(x, min_val, max_val) takes them
+ACTIVATION_FUNCTIONS = {F.relu6: ("relu6", ()), F.hardtanh: ("hardtanh", (("min_val", -1.0), ("max_val", 1.0))),
+                        F.hardsigmoid: ("hardsigmoid", ()), F.leaky_relu: ("leaky_relu", (("negative_slope", 0.01),))}
+POOL_FUNCTIONS = {F.avg_pool1d: "avg_pool", F.adaptive_avg_pool1d: "adaptive", torch.mean: "mean"}
 SOFTMAX_FUNCTIONS = {F.softmax: "softmax", torch.softmax: "softmax",
                      F.log_softmax: "log_softmax", torch.log_softmax: "log_softmax"}
-ACCEPTED = "Linear, Conv1d, BatchNorm1d, ReLU, Softmax and LogSoftmax at the end, Dropout, Flatten and changes of shape"
+ACCEPTED = ("Linear, Conv1d, BatchNorm1d, ReLU, ReLU6, Hardtanh, Hardsigmoid, LeakyReLU (slope a power of 2), "
+            "AvgPool1d, AdaptiveAvgPool1d, mean over the positions, Softmax and LogSoftmax at the end, Dropout, "
+            "Flatten and changes of shape")
 
 
 def open_model(target, weights=None):
@@ -144,17 +158,25 @@ def classify(node, modules):
     if node.op == "call_module":
         m = modules[node.target]
         for kind, name in ((nn.Linear, "linear"), (nn.Conv1d, "conv"), (nn.BatchNorm1d, "norm"), (nn.ReLU, "relu"),
-                           (nn.Softmax, "softmax"), (nn.LogSoftmax, "log_softmax")):
+                           (nn.Softmax, "softmax"), (nn.LogSoftmax, "log_softmax"), (nn.ReLU6, "act"),
+                           (nn.Hardtanh, "act"), (nn.Hardsigmoid, "act"), (nn.LeakyReLU, "act"),
+                           (nn.AvgPool1d, "pool"), (nn.AdaptiveAvgPool1d, "pool")):
             if type(m) is kind:
                 return name, m
         return ("shape" if type(m) in SHAPE_MODULES else "nothing" if type(m) in NOTHING_MODULES else None), m
     if node.op == "call_method":
         if node.target in ("relu", "softmax", "log_softmax"):
             return node.target, None
+        if node.target == "mean":
+            return "pool", None
         return ("shape" if node.target in SHAPE_METHODS else "nothing" if node.target in NOTHING_METHODS else None), None
     if node.op == "call_function":
         if node.target in SOFTMAX_FUNCTIONS:
             return SOFTMAX_FUNCTIONS[node.target], None
+        if node.target in ACTIVATION_FUNCTIONS:
+            return "act", None
+        if node.target in POOL_FUNCTIONS:
+            return "pool", None
         if node.target in DROPOUT_FUNCTIONS:
             if node.kwargs.get("training", True) is not False:
                 raise SienaError("%s with training=True: the dropout stays on at inference; pass "
@@ -162,6 +184,66 @@ def classify(node, modules):
             return "nothing", None
         return ("relu" if node.target in RELU_FUNCTIONS else "shape" if node.target in SHAPE_FUNCTIONS else None), None
     return None, None
+
+
+def argument(node, k, name, default):
+    """argument k of a call (counting the tensor as 0), given by position or by name"""
+    if len(node.args) > k:
+        return node.args[k]
+    return node.kwargs.get(name, default)
+
+
+def activation_spec(node, m, modules):
+    """the activation of a module or function, as keras_export.activation_of takes it"""
+    if m is not None:
+        kind = {nn.ReLU6: "relu6", nn.Hardtanh: "hardtanh", nn.Hardsigmoid: "hardsigmoid",
+                nn.LeakyReLU: "leaky_relu"}[type(m)]
+        get = {"min_val": getattr(m, "min_val", None), "max_val": getattr(m, "max_val", None),
+               "negative_slope": getattr(m, "negative_slope", None)}.get
+    else:
+        kind, names = ACTIVATION_FUNCTIONS[node.target]
+        values = {n: argument(node, k + 1, n, d) for k, (n, d) in enumerate(names)}
+        get = values.get
+    if kind == "relu6":
+        return {"siena": "clip", "limites": [0.0, 6.0]}
+    if kind == "hardtanh":
+        return {"siena": "clip", "limites": [float(get("min_val")), float(get("max_val"))]}
+    if kind == "hardsigmoid":
+        return {"siena": "clip", "limites": [0.0, 1.0], "afim": [1.0 / 6.0, 0.5]}
+    slope = float(get("negative_slope"))
+    return {"siena": "leaky_relu", "inclinacao": slope} if slope else "relu"
+
+
+def pool_spec(node, m, modules, positions):
+    """("window", size, stride) or ("global", keepdims) of a pooling over the positions of a sequence"""
+    what = describe(node, modules)
+    if isinstance(m, nn.AvgPool1d) or (m is None and node.op == "call_function" and node.target is F.avg_pool1d):
+        if m is not None:
+            size, stride, padding = m.kernel_size, m.stride, m.padding
+        else:
+            size = argument(node, 1, "kernel_size", None)
+            stride = argument(node, 2, "stride", None)
+            padding = argument(node, 3, "padding", 0)
+        one = lambda v: v[0] if isinstance(v, (tuple, list)) else v      # noqa: E731
+        size, stride, padding = one(size), one(stride) or one(size), one(padding)
+        if padding:
+            raise SienaError("%s with padding: SIENA takes a pooling without padding" % what)
+        return "window", int(size), int(stride)
+    if isinstance(m, nn.AdaptiveAvgPool1d) or (m is None and node.target is F.adaptive_avg_pool1d):
+        n = m.output_size if m is not None else argument(node, 1, "output_size", None)
+        n = n[0] if isinstance(n, (tuple, list)) else n
+        if n == 1:
+            return "global", True
+        if positions % n:
+            raise SienaError("%s to %d positions from %d: the windows would not all have the same size"
+                             % (what, n, positions))
+        return "window", positions // n, positions // n
+    dim = argument(node, 1, "dim", None)
+    dims = tuple(dim) if isinstance(dim, (tuple, list)) else (dim,)
+    if dims not in ((-1,), (2,)):
+        raise SienaError("%s over dimension %s: SIENA takes the mean over the positions of a sequence, the last "
+                         "dimension of (batch, channels, positions)" % (what, dim))
+    return "global", bool(argument(node, 2, "keepdim", False))
 
 
 def translate(model, shape):
@@ -335,6 +417,37 @@ def translate(model, shape):
             name = name_of(node)
             sets[name] = p
             emit("BatchNormalization", name=name, epsilon=m.eps, center=True, scale=True)
+        elif kind == "act":
+            if last is None:
+                raise SienaError("%s before the first layer" % describe(node, modules))
+            if pending:
+                raise SienaError("%s after a normalization that came after another activation: there is nowhere to "
+                                 "fold the normalization" % describe(node, modules))
+            spec = activation_spec(node, m, modules)
+            if spec == "relu":
+                if last["activation"] != "relu":
+                    emit("Activation", activation="relu")
+                    last["activation"] = "relu"
+            else:
+                emit("Activation", name=name_of(node), activation=spec)
+                last["activation"] = spec["siena"]
+        elif kind == "pool":
+            if ind.ndim != 2:
+                raise SienaError("%s on a vector: it averages the positions of a sequence" % describe(node, modules))
+            channels, positions = sequence(node)
+            spec = pool_spec(node, m, modules, positions)
+            if spec[0] == "window":
+                emit("AveragePooling1D", pool_size=[spec[1]], strides=[spec[2]], padding="valid",
+                     data_format="channels_last")
+                out_positions = (positions - spec[1]) // spec[2] + 1
+                if env[node].shape[2] != out_positions:
+                    raise SienaError("%s gives %d positions, and a pooling without padding %d (ceil_mode?)"
+                                     % (describe(node, modules), env[node].shape[2], out_positions))
+                form, ind = ("seq", out_positions, channels), canonical(channels, out_positions)
+            else:
+                emit("GlobalAveragePooling1D", keepdims=spec[1], data_format="channels_last")
+                form, ind = (("seq", 1, channels), canonical(channels, 1)) if spec[1] else \
+                    (("flat", channels), np.arange(channels))
         elif kind in ("relu", "softmax", "log_softmax"):
             if last is None:
                 raise SienaError("%s before the first layer" % describe(node, modules))
@@ -387,15 +500,13 @@ def evaluate(net, X, final):
         a = np.pad(a[:, :read], ((0, 0), (pad, pad)))
         windows = a[:, np.arange(positions)[:, None] * step + np.arange(c["entradas"])]
         a = (windows @ c["W"].T + c["b"]).reshape(len(X), -1)        # the bias per position fits here too
-        if c["ativacao"] == "relu":
-            a = np.maximum(a, 0)
-        elif c["ativacao"] == "softmax":
+        if c["ativacao"] == "softmax":
             a = a - a.max(1, keepdims=True)
             a = a - np.log(np.exp(a).sum(1, keepdims=True))
             if final == "softmax":
                 a = np.exp(a)
         else:
-            assert c["ativacao"] == "linear", "activation " + c["ativacao"]
+            a = keras_export.activate(a, c)
     return a
 
 
