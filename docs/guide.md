@@ -70,9 +70,14 @@ and Yosys, it offers to install, at your choice:
   lists for the file);
 - nothing, to install them yourself.
 
-It ends with `siena tools`. Running it again updates siena; a siena installed
-from a clone (below) is left as it is. Without questions, for a lab or a
-script: `... | sh -s -- --yes --tools aurora` (or `oss-cad-suite`, `none`),
+It ends with what `siena tools` finds. In a terminal it draws a screen in the
+look of `siena start`: each step with a spinner and its time, a bar for the
+download, the choice with the arrow keys; what uv and the tool installers
+print goes to a log, shown only if a step fails. Out of a terminal, or with
+`--plain` (`$env:SIENA_PLAIN = "1"` on Windows), it prints plain lines with
+all of that output. Running it again updates siena; a siena installed from a
+clone (below) is left as it is. Without questions, for a lab or a script:
+`... | sh -s -- --yes --tools aurora` (or `oss-cad-suite`, `none`),
 `--pytorch` for torch too; on Windows, `$env:SIENA_TOOLS = "aurora"` and
 `$env:SIENA_PYTORCH = "1"` before the line. The comment at the top of
 [`install.sh`](../install.sh) and [`install.ps1`](../install.ps1) lists every
