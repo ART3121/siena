@@ -4,14 +4,17 @@ version = "0.1.0"
 description = "SIENA: Synthesis of Inference Engines for Neural Acceleration. The hardware of a fixed-point neural network, generated, checked bit for bit in AURORA and measured."
 readme = "README.md"
 license-files = ["LICENSE"]
-requires-python = ">=3.11"
-dependencies = []
+# below 3.15 while h5py has no ready package for 3.15 (3.16.0, December 2026): uv then takes a
+# Python from 3.11 to 3.14, and downloads one if the machine has none. Lift the limit when h5py has it
+requires-python = ">=3.11,<3.15"
+# siena prepare reads the Keras files (HDF5) without Keras, and computes the network in numpy
+dependencies = ["numpy", "h5py"]
 
 [project.optional-dependencies]
-# siena prepare reads the Keras files (HDF5) without Keras, and computes the network in numpy
-prepare = ["numpy", "h5py"]
+# numpy and h5py come with siena now; [prepare] is kept so that the install lines that name it still work
+prepare = []
 # a PyTorch model is read by running it: siena prepare needs torch (the environment of the training serves)
-pytorch = ["numpy", "torch"]
+pytorch = ["torch"]
 
 [project.scripts]
 siena = "siena.cli:main"

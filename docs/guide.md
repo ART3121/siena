@@ -44,46 +44,54 @@ alone: put the model and samples of its input in a folder and run it there
 
 ## 1. Install
 
-You need:
+The dependencies, and which steps need each one:
 
-- **The OSS CAD Suite** ([github.com/YosysHQ/oss-cad-suite-build](https://github.com/YosysHQ/oss-cad-suite-build/releases)):
-  Icarus Verilog for `siena test`, Yosys for `siena measure`, and Verilator,
-  which makes the test of the SAPHO and stream targets some ten times faster. Separate
-  installs of the three work as well.
-- **YANC** ([github.com/nipscernlab/yanc](https://github.com/nipscernlab/yanc)),
-  only for an NPU on a SAPHO processor (`host = "sapho"`): it compiles the C± program.
-- **uv** ([docs.astral.sh/uv](https://docs.astral.sh/uv/)). It installs the
-  `siena` command and fetches a suitable Python if the machine has none. On
-  Windows plain Python and pip are enough: see below.
-- **numpy and h5py**, only for `siena prepare`, which reads the Keras files
-  without Keras. The `[prepare]` below installs them.
-- **torch**, only to read a PyTorch model: run `siena prepare` (or `siena
-  start`) in the environment where the model was trained, or install siena
-  with `[prepare,pytorch]`.
+| Dependency | Used by | Needed |
+|---|---|---|
+| Python 3.11 to 3.14 | the `siena` command | always; uv picks one, and downloads it if the machine has none |
+| [uv](https://docs.astral.sh/uv/), or pip | installing the command | always; on Windows plain Python and pip are enough (below) |
+| Icarus Verilog (`iverilog`, `vvp`) | `siena test`, `siena run` | to simulate |
+| Yosys (`yosys`, `yosys-abc`) | `siena measure`, `siena run`, `siena explore` | to count the area |
+| Verilator 5, with a C++ compiler (g++ or clang) and `make` | the test of a stream dataflow and of an NPU on a SAPHO processor, some ten times faster | no: without Verilator, Icarus runs those tests too |
+| [YANC](https://github.com/nipscernlab/yanc) | an NPU on a SAPHO processor (`host = "sapho"`): it compiles the C± program | only for that target |
+| numpy and h5py | `siena prepare` and `siena start`: a Keras model is read without Keras | always; they are installed with the command |
+| torch | `siena prepare` with a PyTorch model | only for PyTorch: run in the environment where the model was trained, or install with `[pytorch]` |
+
+Icarus Verilog, Yosys and Verilator come together in the
+[OSS CAD Suite](https://github.com/YosysHQ/oss-cad-suite-build/releases);
+separate installs of the three work as well. The C++ compiler and `make` that
+Verilator calls are not in the OSS CAD Suite: on Linux they come from the
+distribution (`build-essential` on Debian and Ubuntu, `gcc-c++` and `make` on
+Fedora), on macOS from the Xcode command line tools, and on Windows the
+AURORA bundle carries them (below). Verilator does not work without them,
+and SIENA uses it whenever it finds it, so install them with it.
+
+SIENA is used here with Python 3.12 and 3.14, Icarus Verilog 14.0 (devel),
+Verilator 5.053 and Yosys 0.70, on Linux.
 
 ```sh
 git clone https://github.com/ART3121/siena
 cd siena
-uv tool install --editable ".[prepare]"   # puts `siena` in ~/.local/bin
+uv tool install --editable .              # puts `siena` in ~/.local/bin, with numpy and h5py
 siena --version
 ```
 
 If `siena` is not found, `~/.local/bin` is not on your PATH: run
-`uv tool update-shell` and open a new terminal. Without `[prepare]` the
-command has no dependencies at all, and does everything but `siena prepare`.
+`uv tool update-shell` and open a new terminal. For a PyTorch model add
+torch: `uv tool install --editable ".[pytorch]"`.
 
-If the install stops while building h5py (`Unable to load dependency
-HDF5`), uv chose a Python that h5py has no ready package for yet (3.15, at
-the time of writing): give it one that has, with `uv tool install --python
-3.12 --editable ".[prepare]"`.
+SIENA takes Python 3.11 to 3.14 for now, because h5py has no ready package
+for 3.15 yet (h5py 3.16.0, December 2026). uv takes care of it: on a machine
+with only 3.15 it downloads a 3.14 for the command, and the rest of the
+machine keeps its Python.
 
-**On Windows, with Python and pip** (Python 3.11 or newer, from python.org
+**On Windows, with Python and pip** (Python 3.11 to 3.14, from python.org
 or the Microsoft Store):
 
 ```powershell
 git clone https://github.com/ART3121/siena
 cd siena
-python -m pip install --editable ".[prepare]"
+python -m pip install --editable .
 python -m siena --version
 ```
 
@@ -127,8 +135,8 @@ the compiler, the `make` and the Python of the same tree, so nothing has to
 be on the PATH. `SIENA_OSS_CAD` can also point at an MSYS2 prefix of your
 own, the folder that has `bin\iverilog.exe`.
 
-With `--editable`, a `git pull` updates the command too. Without a clone (only
-to generate from networks you already have in fixed point):
+With `--editable`, a `git pull` updates the command too. Without a clone
+(no example networks then, only your own):
 `uv tool install git+https://github.com/ART3121/siena`, and
 `uv tool upgrade siena` to update.
 
@@ -291,7 +299,7 @@ The arrows (or `j` and `k`) move, a digit jumps to that option, Enter
 accepts, Tab completes a path, and Ctrl+C stops at any step, the terminal
 as it was. A PyTorch model is read by running it, so `siena start` has to
 run where torch is: install siena in the environment of the training (from
-the clone, `uv pip install --python ENV/bin/python -e ".[prepare]"`) and
+the clone, `uv pip install --python ENV/bin/python -e .`) and
 run `ENV/bin/siena start`.
 
 A folder that already has `rede_fixa.json` keeps it, unless you choose to
@@ -892,13 +900,13 @@ measured yet.
 | `siena: command not found` | `uv tool update-shell`, then a new terminal |
 | `networks/x has no siena.toml` | `siena init networks/x` |
 | `... has no rede_fixa.json` | prepare the network first: `siena prepare`, [section 3](#3-bring-your-own-network) |
-| `siena prepare needs numpy` (or `h5py`) | `pip install numpy h5py`, or install siena with `[prepare]` |
+| `siena prepare needs numpy` (or `h5py`) | they come with siena: install it again (`uv tool install --editable .`), or `pip install numpy h5py` where siena runs |
 | `layer X: ... is not supported` (or `layer X has activation ...`) | the model has a layer or an activation SIENA does not take: the message lists the ones it takes |
 | `... has samples of N values, and the model takes M` | the data is not the model's input: one sample per row, as the model takes it in training |
 | `a PyTorch model needs torch` | run `siena prepare` or `siena start` in the environment where the model was trained, with siena installed there, or install torch |
 | `Which trained model? Found a.keras and b.keras: give --model.` | `siena start` asks nothing out of a terminal, or with `--plain` or `--json`: give the option the message names |
 | the screen of `siena start` shows odd characters, or colors you do not want | `siena start --plain` prints lines instead of the screen; `NO_COLOR=1` leaves the colors out |
-| `Unable to load dependency HDF5`, while installing | uv chose a Python h5py has no package for: `--python 3.12` ([section 1](#1-install)) |
+| `Unable to load dependency HDF5`, while installing | the Python has no ready package of h5py, and pip tried to build it: use a Python from 3.11 to 3.14 ([section 1](#1-install)) |
 | `the model does not run on a batch of 2 samples of shape ...` | the shape of a sample is not the one the model takes: data in that shape, or `--shape`, like `2x32` |
 | `x.foo() is not accepted; SIENA reads ...` | `forward` has an operation SIENA does not take; the message lists the ones it takes |
 | `the network read does not compute what the model computes` | a bug of SIENA's PyTorch reader: send the model file |
@@ -914,6 +922,7 @@ measured yet.
 | `test FAIL` | the report lists the first differing outputs. If the network files did not change, this is a SIENA bug: send the output folder |
 | `iverilog not found` (or `yosys`, `verilator`) | install the OSS CAD Suite, then put its `bin/` on the PATH or set `SIENA_OSS_CAD`; `siena tools` shows what is found |
 | `YANC not found` | only an NPU with `host = "sapho"` needs it: install YANC and set `SIENA_YANC` |
+| `verilator (compiling ...) failed`, with `g++`, `c++` or `make` not found | Verilator needs a C++ compiler and `make`, which the OSS CAD Suite does not carry: install them ([section 1](#1-install)) |
 | `... was generated by an older siena` | the folder is from before AURORA became optional: run `siena generate` again |
 | `aurora is not installed` | only `--aurora` needs AURORA: leave the option out |
 

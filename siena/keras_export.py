@@ -72,8 +72,9 @@ def need(module):
     try:
         return __import__(module)
     except ImportError:
-        raise SienaError("siena prepare needs %s: install it with `pip install numpy h5py` (or install siena "
-                         "with `uv tool install --editable \".[prepare]\"`)" % module) from None
+        raise SienaError("siena prepare needs %s, which comes with siena: install siena again "
+                         "(`uv tool install --editable .`, in the clone), or `pip install numpy h5py` "
+                         "where siena runs" % module) from None
 
 
 def weights_in(h5, name):

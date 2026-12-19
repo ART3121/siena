@@ -44,14 +44,23 @@ a trained Keras or PyTorch model to an accelerator you know how to connect: inst
 prepare the network, choose the target, generate, test, measure, and connect
 it to the rest of the design. Its section 2 is ten minutes long.
 
-In short, with the [OSS CAD Suite](https://github.com/YosysHQ/oss-cad-suite-build/releases)
-(Icarus Verilog, Verilator, Yosys) and [uv](https://docs.astral.sh/uv/)
-installed, plus [YANC](https://github.com/nipscernlab/yanc) for an NPU on a
-SAPHO processor:
+What it needs:
+
+| Dependency | Needed |
+|---|---|
+| Python 3.11 to 3.14, and [uv](https://docs.astral.sh/uv/) (or pip) | always; uv downloads a Python if needed |
+| numpy and h5py | always; installed with siena |
+| Icarus Verilog and Yosys, from the [OSS CAD Suite](https://github.com/YosysHQ/oss-cad-suite-build/releases) | to simulate and to measure the area |
+| Verilator 5, with a C++ compiler and `make` (not in the OSS CAD Suite) | optional: faster tests of the stream dataflow and of an NPU on SAPHO |
+| [YANC](https://github.com/nipscernlab/yanc) | only for an NPU on a SAPHO processor |
+| torch | only for a PyTorch model: `".[pytorch]"`, or the training environment |
+
+The guide's [Install](docs/guide.md#1-install) says which step uses each one.
+In short:
 
 ```sh
 git clone https://github.com/ART3121/siena && cd siena
-uv tool install --editable ".[prepare]"   # the siena command
+uv tool install --editable .              # the siena command, with numpy and h5py
 siena tools                               # where the simulators, Yosys and YANC were found
 siena run networks/jet_linear             # generate, test bit for bit, measure
 ```
@@ -64,8 +73,8 @@ report     networks/jet_linear/build/jet_linear/report.md
 connect    networks/jet_linear/build/jet_linear/report.md, section "How to connect"; siena_io.py and siena_io.h convert the numbers
 ```
 
-On Windows, Python and pip are enough: `python -m pip install --editable
-".[prepare]"`, then `python -m siena` in place of `siena`.
+On Windows, Python and pip are enough: `python -m pip install --editable .`,
+then `python -m siena` in place of `siena`.
 
 For your own network, put the trained model and samples of its input in a
 folder and let `siena start` take it from there, on one screen, asking what
