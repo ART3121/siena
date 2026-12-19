@@ -10,7 +10,8 @@ npu_v(npu, fixa) returns the Verilog. npu is the dict of compila_npu.dimensiona.
 fixa, for an NPU with the network fixed in memory (npu_fixed.py), is {"dir": the folder of npu.v
 relative to its circuit's project ("." for the project's own folder),
 "n_inputs": inputs}: the memories start with the .hex files next to npu.v
-(comandos.hex, pesos.hex, vies.hex) and the number of inputs is a constant.
+(comandos.hex, pesos.hex or one pesos_K.hex per bank, vies.hex) and the number of inputs is a
+constant.
 
 With npu["RICE"] (compress_weights) the weight memory is a decoder of the
 Rice-coded weights (hardware/modules/npu/compress_weights/, from pesos_rice.hex

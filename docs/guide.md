@@ -630,7 +630,7 @@ run` took 37 s for `jet_tagger` with 133 multipliers, most of it in
 | `report.md` | what was generated, the test result and the area, for people |
 | `siena.json` | the same, as data, for scripts; also what the configuration asked, and the project: the sources in order, the top module, the testbench |
 | `net.v`, `npu.v`, `system.v` | the generated Verilog (which ones depends on the architecture) |
-| `*.hex` | the memory contents: weights, biases, commands; with `compress_weights`, `pesos_rice.hex` (the coded weights) and `rice_camadas.hex` (each layer's code parameter and first word) in place of `pesos.hex` |
+| `*.hex` | the memory contents: weights, biases, commands; a weight memory in banks has one file per bank, `pesos_0.hex`, `pesos_1.hex`...; with `compress_weights`, `pesos_rice.hex` (the coded weights) and `rice_camadas.hex` (each layer's code parameter and first word) in place of `pesos.hex` |
 | `modules/` | copies of the hand-written SIENA modules this accelerator uses |
 | `*_tb.v`, `*_x.hex`, `*_y.hex` | the testbench, its inputs and the expected outputs |
 | `siena_io.py`, `siena_io.h` | the numbers of the network to the integers of the ports, and back |
@@ -865,9 +865,11 @@ fpga = "kintex_ultrascale"
 **The input.** When the first layer is a conv1D, the accelerator takes one
 time step per sample (one ADC value for a calorimeter channel), keeps the
 last ones in a window as long as the first layer reads (7 for `tile_cnn`),
-and gives one result per sample, for the window that ends there. When the
-first layer is dense, the whole input vector comes in each sample. There is
-no `ready`: `in_valid` may come every K cycles or more, never fewer.
+and gives one result per sample, for the window that ends there. A conv1D of
+one position, its kernel as long as the window, is how an MLP reads the last
+samples: its first dense layer written as that conv1D. When the first layer
+is dense, the whole input vector comes in each sample. There is no `ready`:
+`in_valid` may come every K cycles or more, never fewer.
 
 **The test** feeds one sample every K cycles without a pause, and fails if an
 output differs from the reference model, if two outputs are not exactly K

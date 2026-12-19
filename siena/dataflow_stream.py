@@ -17,7 +17,9 @@ The input:
                       dataflow/stream/stream_window.v), W the time steps the
                       first layer reads, and computes the network on that
                       window at every sample: one output per sample. After
-                      reset the window is zeros.
+                      reset the window is zeros. A conv1D of one position,
+                      its kernel the whole window, is an MLP over the last
+                      W samples.
   first layer dense   the whole input vector per sample.
 
 Every layer is a hardware/modules/dataflow/stream/stream_layer.v: NM lanes of
@@ -170,8 +172,12 @@ def check(layers):
 
 
 def input_shape(first):
-    """(W, C): time steps in the window and values per sample"""
-    if first.get("posicoes", 1) > 1:
+    """(W, C): time steps in the window and values per sample
+
+    A conv1D reads a window even with one position: its kernel is then the
+    whole window, and it is the dense layer of an MLP over the last W samples.
+    """
+    if "passo" in first:
         c = first["passo"]
         return layer_inputs(first) // c, c
     return 1, first["entradas"]
