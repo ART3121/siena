@@ -263,12 +263,15 @@ Hard sigmoid is that range, 0 to 1, after x / 6 + 0.5 (0.2 x + 0.5 in Keras
 2), and the x / 6 + 0.5 goes into the weights and bias of its layer. A leaky
 ReLU shifts the negative values right, so its slope has to be a power of 2;
 a network trained with another slope stops `siena prepare` with the nearest
-power of 2 to train with. These run on the NPU only: the dataflow
-architectures still take ReLU alone, and say so. In the NPU they are a block
-after the requantization (`hardware/modules/npu/npu_act.v`), generated only
-when a layer uses them, with the ranges of the network in a table fixed at
+power of 2 to train with. In the NPU they are a block after the
+requantization (`hardware/modules/npu/npu_act.v`), generated only when a
+layer uses them, with the ranges of the network in a table fixed at
 synthesis; with 1 MAC it took 41 to 113 LUTs more than the same NPU with ReLU
-in their place (Yosys, Cyclone V, three test networks). Sigmoid, tanh and the
+in their place (Yosys, Cyclone V, three test networks). In the dataflow
+architectures every layer has its own requantization
+(`hardware/modules/common/requant.v`), and the shift and the range are
+constants of the layer: against the same networks with ReLU, handshake and
+stream, they took 1 to 699 LUTs fewer, not more. Sigmoid, tanh and the
 others need a table of values in the hardware, which SIENA does not have
 yet.
 
@@ -809,8 +812,7 @@ measured yet.
 - **Other activations and layers in `siena prepare`.** ReLU, linear, ReLU6,
   hard tanh, hard sigmoid and a leaky ReLU of slope 2^-k (and a softmax at
   the end); sigmoid, tanh and the others need a table in the hardware. Average
-  pooling only; no max pooling, Conv2D or recurrent layers. The activations
-  past ReLU run on the NPU only, not on the dataflow architectures. The
+  pooling only; no max pooling, Conv2D or recurrent layers. The
   normalization of `--normalize` needs a dense first layer.
 - **Vivado, for the stream input.** Not run yet. To check there: whether the
   accelerator closes timing at `clock_mhz` (and so whether the latency in ns

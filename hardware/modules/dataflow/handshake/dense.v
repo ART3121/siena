@@ -6,8 +6,9 @@
 //
 // Description: Dense layer with NM MACs of NP products per cycle:
 //                y[j] = sat(relu((bias[j] + sum of w[j][k] * x[k]) >>> SHIFT))
-//              The arithmetic is that of siena/reference.py, and the result must
-//              match it bit for bit for any NM.
+//              with LEAK and CLIP, if given, around relu and sat (see
+//              requant). The arithmetic is that of siena/reference.py, and
+//              the result must match it bit for bit for any NM.
 //
 //              NM and NP are the multiplier knob: the layer has NM * NP.
 //              The NM MACs work in parallel, each on the sum of one output:
@@ -51,6 +52,10 @@ module dense #(
     parameter YB           = 16,        // output bits
     parameter SHIFT        = 10,        // bits dropped from the accumulator
     parameter RELU         = 0,
+    parameter LEAK         = 0,         // leaky ReLU: negatives >>> LEAK (0: none)
+    parameter CLIP         = 0,         // 1: y limited to [LO, HI] (relu6, hard tanh...)
+    parameter LO           = 0,
+    parameter HI           = 0,
     parameter WEIGHTS_FILE = "",
     parameter BIAS_FILE    = ""
 )(
@@ -189,7 +194,11 @@ module dense #(
         .NM(NM),
         .AB(AB),
         .YB(YB),
-        .SB(8)
+        .SB(8),
+        .LEAK(LEAK),
+        .CLIP(CLIP),
+        .LO(LO),
+        .HI(HI)
     ) u_requant (
         .acc(acc),
         .bias(bias),

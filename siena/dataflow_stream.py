@@ -152,13 +152,19 @@ def memories(c, shape):
     return weights, biases, offsets
 
 
+def past_relu(c):
+    """the LEAK, CLIP, LO and HI parameters of a layer, only those it uses (leaky ReLU, relu6, hard tanh...)"""
+    lines = ["        .LEAK(%d)," % c["vaza"]] if c.get("vaza") else []
+    if c.get("corta"):
+        lines += ["        .CLIP(1),", "        .LO(%d)," % c["corta"][0], "        .HI(%d)," % c["corta"][1]]
+    return lines
+
+
 def check(layers):
-    novas = [c["nome"] for c in layers if c.get("vaza") or c.get("corta")]
-    if novas:
-        raise SienaError("layer %s has a leaky ReLU or limits its value (relu6, hard_tanh, hard_sigmoid): the stream dataflow "
-                         "takes ReLU only, for now; use architecture = \"npu\"" % novas[0])
+    # a layer may read only the first activations of the one before: the positions
+    # an average pooling with no room for one more window leaves out
     for a, b in zip(layers, layers[1:]):
-        if jobs(a) != layer_inputs(b) or a["bits_saida"] != b["bits_entrada"]:
+        if jobs(a) < layer_inputs(b) or a["bits_saida"] != b["bits_entrada"]:
             raise SienaError("layer %s gives %d activations of %d bits and %s reads %d of %d"
                              % (a["nome"], jobs(a), a["bits_saida"], b["nome"], layer_inputs(b), b["bits_entrada"]))
 
@@ -279,7 +285,7 @@ def write(folder, k, clock_mhz, rate_mhz, multiply="dsp", samples=None, out=None
               "        .AB(%d)," % lay["bits_acc"],
               "        .YB(%d)," % lay["bits_saida"],
               "        .SHIFT(%d)," % lay["desloca"],
-              "        .RELU(%d)," % int(lay["relu"]),
+              "        .RELU(%d)," % int(lay["relu"])] + past_relu(lay) + [
               ('        .WEIGHTS_FILE("%s"),' % rel(wfile)) if len(weights) > 1 else
               "        .WEIGHTS(%d'h%x)," % (wbits, weights[0]),
               ('        .BIAS_FILE("%s")' % rel(bfile)) if len(biases) > 1 else
@@ -287,7 +293,8 @@ def write(folder, k, clock_mhz, rate_mhz, multiply="dsp", samples=None, out=None
               "    ) u_layer%d (" % i,
               "        .clk(clk),",
               "        .rst(rst),",
-              "        .x(a%d)," % (i - 1),
+              "        .x(a%d%s)," % (i - 1, "" if i == 1 or jobs(layers[i - 2]) == ni else
+                                    "[%d:0]" % (ni * lay["bits_entrada"] - 1)),
               "        .in_valid(v%d)," % (i - 1),
               "        .y(%s)," % ("y" if final else "a%d" % i),
               "        .out_valid(%s)" % ("out_valid" if final else "v%d" % i),

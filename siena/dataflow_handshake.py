@@ -118,6 +118,14 @@ def memorias(c, nm, npc=1):
     return hexa(palavras, nm * npc * wb), hexa(grupos_vies, nm * ab)
 
 
+def alem_da_relu(c):
+    """os parâmetros LEAK, CLIP, LO e HI da camada, só os que ela usa (leaky ReLU, relu6, hard tanh...)"""
+    linhas = ["        .LEAK(%d)," % c["vaza"]] if c.get("vaza") else []
+    if c.get("corta"):
+        linhas += ["        .CLIP(1),", "        .LO(%d)," % c["corta"][0], "        .HI(%d)," % c["corta"][1]]
+    return linhas
+
+
 def gera(pasta, mult=None, jatos=None, saida=None):
     """escreve o circuito e o testbench; devolve a pasta escrita e o plano"""
     pasta = pathlib.Path(pasta)
@@ -126,10 +134,6 @@ def gera(pasta, mult=None, jatos=None, saida=None):
     if any(c.get("posicoes", 1) > 1 for c in camadas):
         raise SienaError("%s has conv1D layers: the handshake dataflow takes dense layers only; use architecture = \"npu\", or input = \"stream\""
                          % pasta.name)
-    novas = [c["nome"] for c in camadas if c.get("vaza") or c.get("corta")]
-    if novas:
-        raise SienaError("layer %s has a leaky ReLU or limits its value (relu6, hard_tanh, hard_sigmoid): the handshake dataflow "
-                         "takes ReLU only, for now; use architecture = \"npu\"" % novas[0])
     for a, b in zip(camadas, camadas[1:]):
         assert a["saidas"] == b["entradas"] and a["bits_saida"] == b["bits_entrada"]
     mult = mult or len(camadas)
@@ -187,7 +191,7 @@ def gera(pasta, mult=None, jatos=None, saida=None):
               "        .AB(%d)," % c["bits_acc"],
               "        .YB(%d)," % c["bits_saida"],
               "        .SHIFT(%d)," % c["desloca"],
-              "        .RELU(%d)," % int(c["relu"]),
+              "        .RELU(%d)," % int(c["relu"])] + alem_da_relu(c) + [
               '        .WEIGHTS_FILE("%s"),' % rel(destino / ("camada%d_pesos.hex" % l)),
               '        .BIAS_FILE("%s")' % rel(destino / ("camada%d_vies.hex" % l)),
               "    ) u_layer%d (" % l,

@@ -6,7 +6,8 @@
 //
 // Description: NM requant lanes side by side, one per MAC, sharing the
 //              shift and relu_en of the layer (the shift is SHIFT_MIN plus
-//              shift). Lane m reads acc and bias at
+//              shift), and LEAK, CLIP, LO and HI (see requant). Lane m reads
+//              acc and bias at
 //              [m*AB +: AB] and writes y at [m*YB +: YB]. Combinational.
 // ======================================================================== //
 module requant_bank #(
@@ -14,7 +15,11 @@ module requant_bank #(
     parameter AB = 40,                  // accumulator bits
     parameter YB = 16,                  // output bits
     parameter SB = 8,                   // shift bits
-    parameter SHIFT_MIN = 0             // shift common to every layer
+    parameter SHIFT_MIN = 0,            // shift common to every layer
+    parameter LEAK = 0,                 // leaky ReLU: negatives >>> LEAK (0: none)
+    parameter CLIP = 0,                 // 1: y limited to [LO, HI]
+    parameter LO = 0,
+    parameter HI = 0
 )(
     input  [NM*AB-1:0] acc,
     input  [NM*AB-1:0] bias,
@@ -30,7 +35,11 @@ module requant_bank #(
             .AB(AB),
             .YB(YB),
             .SB(SB),
-            .SHIFT_MIN(SHIFT_MIN)
+            .SHIFT_MIN(SHIFT_MIN),
+            .LEAK(LEAK),
+            .CLIP(CLIP),
+            .LO(LO),
+            .HI(HI)
         ) u_requant (
             .acc(acc[m*AB +: AB]),
             .bias(bias[m*AB +: AB]),
