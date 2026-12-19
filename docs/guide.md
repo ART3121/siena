@@ -19,9 +19,10 @@ an area estimate. This guide goes from installing it to reading the results.
 ## The workflow
 
 ```
- trained Keras model                         you
+ trained Keras or PyTorch model              you
         |
         |  1. export      tools/exporta_keras.py      ->  rede.json        (float)
+        |                 or exporta_pytorch.py
         |  2. quantize    tools/quantiza_rede.py      ->  rede_fixa.json   (fixed point + test samples)
         |
         |  3. configure   siena init                  ->  siena.toml       (what to generate)
@@ -143,6 +144,23 @@ file) made of these layers:
 | `Reshape`, `Flatten` | only change the shape |
 | `Dropout` | removed: it does nothing at inference |
 
+Or a PyTorch model: an `nn.Module` whose `forward` is a chain of these
+operations, written as modules (`nn.ReLU`), functions (`F.relu`,
+`torch.relu`) or tensor methods (`x.relu()`):
+
+| Operation | Notes |
+|---|---|
+| `nn.Linear` | |
+| `nn.Conv1d` | no dilation, no groups, zero padding; `padding=0`, or `"same"` (kernel // 2 on each side) with stride 1 and an odd kernel |
+| ReLU | becomes the activation of the layer before |
+| Softmax, LogSoftmax | only as the last operation, and left out as in Keras. Any other activation stops the export |
+| `nn.BatchNorm1d` | folded into the weights of a neighbouring layer |
+| `Flatten`, `Unflatten`, `view`, `reshape`, `flatten`, `unsqueeze`, `squeeze`, `permute`, `transpose` | only change the shape. PyTorch keeps a sequence channels first and `rede.json` keeps it position by position, so the exporter follows where each activation goes and reorders the weights |
+| `Dropout`, `Identity` | removed |
+
+A sum of branches, a concatenation, or a `forward` with a branch that
+depends on the values stops the export: the network has to be a chain.
+
 Make a folder for the network, for example `networks/my_net/`, and put the
 model there.
 
@@ -156,10 +174,33 @@ uv run --no-project --python 3.12 --with h5py --with numpy \
 # Keras 2, architecture and weights apart
 uv run --no-project --python 3.12 --with h5py --with numpy \
     python tools/exporta_keras.py networks/my_net/model.json networks/my_net/weights.h5 networks/my_net/rede.json
+
+# PyTorch: the file that defines the model, its state_dict, the shape of one sample
+uv run --no-project --python 3.12 --with torch --with numpy \
+    python tools/exporta_pytorch.py networks/my_net/model.py:MyNet networks/my_net/weights.pt 7 networks/my_net/rede.json
 ```
 
-It reads the files directly, without Keras, and prints each layer with its
-size. `rede.json` is the network in floating point.
+The Keras exporter reads the files directly, without Keras. Both print each
+layer with its size. `rede.json` is the network in floating point.
+
+The PyTorch exporter needs PyTorch, and runs `model.py`: a PyTorch weights
+file (`torch.save(model.state_dict(), "weights.pt")`) does not hold the
+architecture, which is the code of `forward`. Keep the training in that
+file under `if __name__ == "__main__":`, or it runs again. `MyNet` is the
+class, built without arguments; a call (`MyNet(7)`) or a variable that
+already is the model also work, and without `weights.pt` the weights are
+the ones that object has. The shape is of one sample, without the batch:
+`7` for a vector of 7 numbers, `2x32` for 2 channels by 32 positions.
+
+Before writing, the exporter computes `rede.json` on random inputs and
+compares it with the model itself; if they differ, nothing is written.
+
+When the input of the model has more than one channel, the input of the
+exported network is the sequence position by position (the channels of a
+position together), and not the flattened input tensor. The exporter says
+so and writes the order in `rede.json`: a sample in the order of the
+network is `x.reshape(-1)[ordem_entrada]`. The data given to the quantizer
+has to be in that order.
 
 ### Step 2: quantize
 

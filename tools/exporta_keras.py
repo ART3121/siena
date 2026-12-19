@@ -52,12 +52,15 @@ import json
 import sys
 import zipfile
 
-import h5py
 import numpy as np
+
+# o h5py é importado só por quem abre arquivo do Keras: exporta_pytorch.py usa exporta() e grava() sem ele
 
 
 def acha_pesos(h5, nome):
     """os conjuntos da camada `nome` (kernel, bias, gamma, ...), onde quer que o Keras os tenha posto"""
+    import h5py
+
     achados = {}
 
     def visita(caminho, obj):
@@ -85,6 +88,8 @@ def acha_pesos_keras3(h5, nome, tipo):
 
 def abre(argumentos):
     """devolve a configuração do modelo, uma função pesos(nome, tipo), a origem e o arquivo de saída"""
+    import h5py
+
     if len(argumentos) == 2:
         arq, saida = argumentos
         z = zipfile.ZipFile(arq)
@@ -223,10 +228,8 @@ def exporta(modelo, pesos, origem):
     return rede, dobradas
 
 
-def main():
-    modelo, pesos, origem, arq_saida = abre(sys.argv[1:])
-    rede, dobradas = exporta(modelo, pesos, origem)
-
+def grava(rede, dobradas, arq_saida):
+    """imprime o resumo de cada camada e grava a descrição que exporta() devolveu ("W" e "b" viram listas)"""
     total = produtos = 0
     for c in rede["camadas"]:
         W = c.pop("W")
@@ -245,6 +248,12 @@ def main():
     json.dump(rede, open(arq_saida, "w", encoding="utf-8"))
     print("total: %d parâmetros, %d multiplicações por inferência%s"
           % (total, produtos, ", %d normalizações em lote dobradas" % dobradas if dobradas else ""))
+
+
+def main():
+    modelo, pesos, origem, arq_saida = abre(sys.argv[1:])
+    rede, dobradas = exporta(modelo, pesos, origem)
+    grava(rede, dobradas, arq_saida)
 
 
 if __name__ == "__main__":
