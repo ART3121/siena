@@ -51,12 +51,26 @@ What it needs:
 | Python 3.11 to 3.14, and [uv](https://docs.astral.sh/uv/) (or pip) | always; uv downloads a Python if needed |
 | numpy and h5py | always; installed with siena |
 | Icarus Verilog and Yosys, from the [OSS CAD Suite](https://github.com/YosysHQ/oss-cad-suite-build/releases) | to simulate and to measure the area |
-| Verilator 5, with a C++ compiler and `make` (not in the OSS CAD Suite) | optional: faster tests of the stream dataflow and of an NPU on SAPHO |
+| Verilator 5, with a C++ compiler, `make` and Perl (not in the OSS CAD Suite) | optional: faster tests of the stream dataflow and of an NPU on SAPHO |
 | [YANC](https://github.com/nipscernlab/yanc) | only for an NPU on a SAPHO processor |
 | torch | only for a PyTorch model: `".[pytorch]"`, or the training environment |
 
-The guide's [Install](docs/guide.md#1-install) says which step uses each one.
-In short:
+The installer puts in siena and, if they are missing, the simulators and
+Yosys: through AURORA or the OSS CAD Suite, as you choose. On Linux and macOS:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/ART3121/siena/main/install.sh | sh
+```
+
+On Windows, in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/ART3121/siena/main/install.ps1 | iex
+```
+
+The guide's [Install](docs/guide.md#1-install) says what the installer does
+and which step uses each dependency. From a clone, which brings the example
+networks:
 
 ```sh
 git clone https://github.com/ART3121/siena && cd siena
@@ -135,6 +149,7 @@ SIENA's own hardware and what SIENA generates never share a folder.
 | `networks/` | one folder per network: `rede.json` (float), `rede_fixa.json` (fixed point, with test samples) and `siena.toml`, the target to generate (some have more targets: `family.toml`, `sapho_npu.toml`, `stream.toml`) |
 | `results/` | measured tables and figures |
 | `docs/` | visual identity, literature review, notes, and the study document (LaTeX) |
+| `install.sh`, `install.ps1` | the installer: uv, the `siena` command, and the simulators and Yosys through AURORA or the OSS CAD Suite |
 
 There is no fixed NPU in `hardware/`. The NPU is assembled by the compiler:
 `siena/npu_compiler.py` picks the blocks the networks use (conv1D window,

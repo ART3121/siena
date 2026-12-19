@@ -44,7 +44,41 @@ alone: put the model and samples of its input in a folder and run it there
 
 ## 1. Install
 
-The dependencies, and which steps need each one:
+**The installer** does it all in one line, from the main branch of the
+repository (no release needed). On Linux and macOS:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/ART3121/siena/main/install.sh | sh
+```
+
+On Windows, in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/ART3121/siena/main/install.ps1 | iex
+```
+
+It installs uv if it is missing, then the `siena` command with numpy and
+h5py, and then checks the simulators. If SIENA does not find Icarus Verilog
+and Yosys, it offers to install, at your choice:
+
+- **AURORA**, with YANC, Icarus Verilog, Verilator and Yosys and without the
+  IDE, through AURORA's own installer (Linux x64, macOS on Apple Silicon,
+  Windows). An AURORA already installed only gets the ones it lacks;
+- **the OSS CAD Suite** (Icarus Verilog, Verilator, Yosys), about 650 MB to
+  download and 2.2 GB unpacked, into `~/.local/share/siena/oss-cad-suite`,
+  where SIENA looks (Linux and macOS only; checked against the SHA-256 GitHub
+  lists for the file);
+- nothing, to install them yourself.
+
+It ends with `siena tools`. Running it again updates siena; a siena installed
+from a clone (below) is left as it is. Without questions, for a lab or a
+script: `... | sh -s -- --yes --tools aurora` (or `oss-cad-suite`, `none`),
+`--pytorch` for torch too; on Windows, `$env:SIENA_TOOLS = "aurora"` and
+`$env:SIENA_PYTORCH = "1"` before the line. The comment at the top of
+[`install.sh`](../install.sh) and [`install.ps1`](../install.ps1) lists every
+option.
+
+**By hand.** The dependencies, and which steps need each one:
 
 | Dependency | Used by | Needed |
 |---|---|---|
@@ -52,22 +86,26 @@ The dependencies, and which steps need each one:
 | [uv](https://docs.astral.sh/uv/), or pip | installing the command | always; on Windows plain Python and pip are enough (below) |
 | Icarus Verilog (`iverilog`, `vvp`) | `siena test`, `siena run` | to simulate |
 | Yosys (`yosys`, `yosys-abc`) | `siena measure`, `siena run`, `siena explore` | to count the area |
-| Verilator 5, with a C++ compiler (g++ or clang) and `make` | the test of a stream dataflow and of an NPU on a SAPHO processor, some ten times faster | no: without Verilator, Icarus runs those tests too |
+| Verilator 5, with a C++ compiler (g++ or clang), `make` and Perl | the test of a stream dataflow and of an NPU on a SAPHO processor, some ten times faster | no: without Verilator, Icarus runs those tests too |
 | [YANC](https://github.com/nipscernlab/yanc) | an NPU on a SAPHO processor (`host = "sapho"`): it compiles the C± program | only for that target |
 | numpy and h5py | `siena prepare` and `siena start`: a Keras model is read without Keras | always; they are installed with the command |
 | torch | `siena prepare` with a PyTorch model | only for PyTorch: run in the environment where the model was trained, or install with `[pytorch]` |
 
 Icarus Verilog, Yosys and Verilator come together in the
 [OSS CAD Suite](https://github.com/YosysHQ/oss-cad-suite-build/releases);
-separate installs of the three work as well. The C++ compiler and `make` that
-Verilator calls are not in the OSS CAD Suite: on Linux they come from the
-distribution (`build-essential` on Debian and Ubuntu, `gcc-c++` and `make` on
-Fedora), on macOS from the Xcode command line tools, and on Windows the
-AURORA bundle carries them (below). Verilator does not work without them,
-and SIENA uses it whenever it finds it, so install them with it.
+separate installs of the three work as well. The C++ compiler, `make` and
+Perl that Verilator calls are not in the OSS CAD Suite: on Linux they come
+from the distribution (`build-essential` and `perl` on Debian and Ubuntu,
+`gcc-c++`, `make` and `perl` on Fedora), on macOS from the Xcode command line
+tools, and on Windows the AURORA bundle carries them (below). Verilator does
+not work without them, and SIENA uses it whenever it finds it, so install
+them with it.
 
 SIENA is used here with Python 3.12 and 3.14, Icarus Verilog 14.0 (devel),
-Verilator 5.053 and Yosys 0.70, on Linux.
+Verilator 5.053 and Yosys 0.70, on Linux. The area changes with the version
+of Yosys: `jet_linear` measures 808 LUTs with Yosys 0.70 (the AURORA bundle)
+and 708 with Yosys 0.72 (the OSS CAD Suite of 2026-12-19). Compare areas
+measured with the same version.
 
 ```sh
 git clone https://github.com/ART3121/siena
@@ -119,8 +157,10 @@ aurora     not installed (optional)
 
 SIENA looks for each tool first in `SIENA_OSS_CAD` (a folder with `bin/`
 inside, such as the OSS CAD Suite's) and `SIENA_YANC` (the YANC folder, the
-one with `bin/` and `SAPHO/`), then on the PATH. A tool marked `missing` is
-needed only by the step that uses it.
+one with `bin/` and `SAPHO/`), then on the PATH, then in the OSS CAD Suite of
+the installer, then in the AURORA bundle. A tool marked `missing` is needed
+only by the step that uses it; `siena tools --check` exits with 1 when
+Icarus Verilog or Yosys is missing.
 
 **AURORA is optional.** If it is installed, SIENA also finds the tools in its
 bundle, so nothing else is needed: on Windows, installing AURORA is the
@@ -136,9 +176,12 @@ be on the PATH. `SIENA_OSS_CAD` can also point at an MSYS2 prefix of your
 own, the folder that has `bin\iverilog.exe`.
 
 With `--editable`, a `git pull` updates the command too. Without a clone
-(no example networks then, only your own):
-`uv tool install git+https://github.com/ART3121/siena`, and
-`uv tool upgrade siena` to update.
+(no example networks then, only your own), as the installer does:
+`uv tool install --python ">=3.11,<3.15"
+https://github.com/ART3121/siena/archive/main.tar.gz`. The `--python` is
+needed here: from an address uv chooses the Python before it reads the
+limit of the package. Run the same line with `--reinstall --refresh` to
+update.
 
 ## 2. The first ten minutes
 
@@ -922,7 +965,7 @@ measured yet.
 | `test FAIL` | the report lists the first differing outputs. If the network files did not change, this is a SIENA bug: send the output folder |
 | `iverilog not found` (or `yosys`, `verilator`) | install the OSS CAD Suite, then put its `bin/` on the PATH or set `SIENA_OSS_CAD`; `siena tools` shows what is found |
 | `YANC not found` | only an NPU with `host = "sapho"` needs it: install YANC and set `SIENA_YANC` |
-| `verilator (compiling ...) failed`, with `g++`, `c++` or `make` not found | Verilator needs a C++ compiler and `make`, which the OSS CAD Suite does not carry: install them ([section 1](#1-install)) |
+| `verilator (compiling ...) failed`, with `g++`, `c++`, `make` or `perl` not found | Verilator needs a C++ compiler, `make` and Perl, which the OSS CAD Suite does not carry: install them ([section 1](#1-install)) |
 | `... was generated by an older siena` | the folder is from before AURORA became optional: run `siena generate` again |
 | `aurora is not installed` | only `--aurora` needs AURORA: leave the option out |
 

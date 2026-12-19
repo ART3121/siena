@@ -7,7 +7,10 @@ in this order:
    folder with a bin/ holding iverilog, vvp, verilator, yosys, yosys-abc) and
    SIENA_YANC (a YANC package: bin/ with cmmcomp and asmcomp, and SAPHO/);
 2. the PATH;
-3. the AURORA bundle, if AURORA is installed: it carries the same tools.
+3. the OSS CAD Suite that install.sh downloads, in ~/.local/share/siena/
+   oss-cad-suite ($XDG_DATA_HOME/siena/ when that is set; on Windows, the
+   folder siena in %LOCALAPPDATA%);
+4. the AURORA bundle, if AURORA is installed: it carries the same tools.
 
 | tool        | needed by                                  |
 |-------------|--------------------------------------------|
@@ -50,6 +53,15 @@ HINT = {
 }
 
 
+def own_oss_cad():
+    """the folder where install.sh puts the OSS CAD Suite (it may not exist)"""
+    if WINDOWS and os.environ.get("LOCALAPPDATA"):
+        data = pathlib.Path(os.environ["LOCALAPPDATA"])
+    else:
+        data = pathlib.Path(os.environ.get("XDG_DATA_HOME") or pathlib.Path.home() / ".local/share")
+    return data / "siena" / "oss-cad-suite"
+
+
 def _bundle():
     """the AURORA bundle folder, if AURORA is installed; None otherwise"""
     if shutil.which("aurora"):
@@ -89,6 +101,7 @@ def find(tool, required=True):
         on_path = shutil.which(n)
         if on_path:
             places.append(pathlib.Path(on_path))
+    places += [own_oss_cad() / "bin" / n for n in names]
     b = bundle()
     if b:
         places += [b / folder / n for folder in BUNDLE_BINS for n in names]
@@ -167,6 +180,10 @@ def verilator_flags(tool_path):
     if python.is_file():
         flags += ["-MAKEFLAGS", "PYTHON3=" + make_path(python)]
     return flags
+
+
+# what siena test and siena measure cannot do without; Verilator and YANC are for some targets only
+NEEDED = ("iverilog", "vvp", "yosys", "yosys-abc")
 
 
 def report():

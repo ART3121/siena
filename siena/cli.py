@@ -224,9 +224,11 @@ def cmd_start(a):
 
 
 def cmd_tools(a):
-    for tool, where in tools.report():
+    lines = tools.report()
+    for tool, where in lines:
         print("%-10s %s" % (tool, where))
-    return 0
+    missing = [t for t, where in lines if t in tools.NEEDED and where == "missing"]
+    return 1 if a.check and missing else 0
 
 
 def parser():
@@ -335,6 +337,8 @@ def parser():
     s.set_defaults(run=cmd_explore)
 
     s = sub.add_parser("tools", help="show where the simulators, Yosys and YANC were found")
+    s.add_argument("--check", action="store_true", help="exit with 1 when Icarus Verilog or Yosys is missing "
+                   "(what siena test and siena measure need)")
     s.set_defaults(run=cmd_tools)
     return p
 
