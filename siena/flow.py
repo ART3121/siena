@@ -1,8 +1,10 @@
 """The steps of the siena command: generate, test and measure one target.
 
 generate  writes the accelerator of a configuration into its output folder, and
-          siena.json there: what was asked, what was generated, and the
-          project (sources, top module, testbench, SAPHO processors)
+          siena.json there: what was asked, what was generated, the
+          project (sources, top module, testbench, SAPHO processors) and the
+          interface (interface.py: ports, numbers, one sample cycle by cycle),
+          with siena_io.py and siena_io.h, which convert the numbers
 test      simulates the output with Icarus Verilog or Verilator (simulate.py)
           and checks it against the reference model, bit for bit; the
           result goes to siena.json and report.md
@@ -23,7 +25,7 @@ import re
 import shutil
 
 from . import __version__
-from . import dataflow_handshake, dataflow_stream, npu_compiler, npu_fixed, npu_sapho, simulate, synthesis
+from . import dataflow_handshake, dataflow_stream, interface, npu_compiler, npu_fixed, npu_sapho, simulate, synthesis
 from .config import FPGAS, NETWORK
 from .paths import SienaError, arquivos_do_projeto, le_marca, mostra, projeto_aurora
 
@@ -83,6 +85,9 @@ def generate(cfg, aurora=False):
     manifest = {"siena": __version__, "generated_at": now(), "config_file": cfg.file.as_posix(),
                 "config": cfg.summary(), "generated": made, "project": le_marca(cfg.output)["project"]}
     write_manifest(cfg.output, manifest)
+    manifest["interface"] = interface.describe(cfg, made, cfg.output)
+    manifest["interface"]["helpers"] = interface.write_helpers(cfg.output, manifest["interface"], cfg.name)
+    write_manifest(cfg.output, manifest)
     if aurora:
         projeto_aurora(cfg.output)
     return manifest
@@ -96,7 +101,7 @@ def generate_npu(cfg):
                            t["sapho_program"] == "unrolled", saida=cfg.output, bloco=t["block_depth"],
                            rice=rice_bits(t))
         return {"architecture": "npu", "loadable": False, "host": "sapho", "macs": g["npu"]["NM"],
-                **compressed(g["npu"]), "processor": g["proc"], "word_bits": g["bits"],
+                **compressed(g["npu"]), "processor": g["proc"], "word_bits": g["bits"], "port_bits": g["npu"]["XB"],
                 "predicted_npu_latency": g["previsto"], "top": g["nome"], "testbench": "sapho_npu_tb.v"}
     if t["loadable"]:
         networks = [cfg.network] + t["networks"]
@@ -110,8 +115,8 @@ def generate_npu(cfg):
     _, npu, predicted = npu_fixed.gera_serie(cfg.network, t["macs"], cfg.samples, t["skip_zeros"], saida=cfg.output,
                                              bloco=t["block_depth"], rice=rice_bits(t))
     return {"architecture": "npu", "loadable": False, "macs": npu["NM"], "skip_zeros": t["skip_zeros"],
-            **compressed(npu), "predicted_latency": predicted, "top": "net_" + cfg.network.name,
-            "testbench": "net_tb.v"}
+            **compressed(npu), "predicted_latency": predicted, "port_bits": npu["XB"],
+            "top": "net_" + cfg.network.name, "testbench": "net_tb.v"}
 
 
 def rice_bits(target):
@@ -144,10 +149,11 @@ def generate_dataflow(cfg):
                 "latency_ns": round(lat * 1000 / t["clock_mhz"], 1),
                 "top": "net_" + cfg.network.name, "testbench": "stream_tb.v"}
     _, plan, layers = dataflow_handshake.gera(cfg.network, t["multipliers"], cfg.samples, saida=cfg.output)
+    cycles = [dataflow_handshake.ciclos(c, f) for c, f in zip(layers, plan)]
+    # a layer takes the next sample the cycle after it hands its result on: the slowest one sets the pace
     return {"architecture": "dataflow", "input": "handshake", "plan": dataflow_handshake.descreve(plan),
-            "multipliers": sum(nm * npc for nm, npc in plan),
-            "predicted_latency": sum(dataflow_handshake.ciclos(c, f) for c, f in zip(layers, plan)),
-            "top": "net_" + cfg.network.name, "testbench": "net_tb.v"}
+            "multipliers": sum(nm * npc for nm, npc in plan), "predicted_latency": sum(cycles),
+            "predicted_interval": max(cycles) + 1, "top": "net_" + cfg.network.name, "testbench": "net_tb.v"}
 
 
 def read_layers(network):
@@ -240,7 +246,7 @@ def write_report(folder, m):
              "| architecture | %s |" % c["architecture"],
              "| network | %s |" % pathlib.Path(c["network"]).name]
     lines += ["| %s | %s |" % (k.replace("_", " "), text(v)) for k, v in g.items()
-              if k not in ("architecture", "top", "testbench", "envelope", "networks") and v is not None]
+              if k not in ("architecture", "top", "testbench", "envelope", "networks", "port_bits") and v is not None]
     if "networks" in g:
         lines.append("| networks | %s |" % text(g["networks"]))
     if "envelope" in g:
@@ -278,4 +284,6 @@ def write_report(folder, m):
         if "latency_ns" in g:
             lines += ["", "The latency in nanoseconds assumes the clock of the configuration "
                       "(%s MHz); Yosys does not tell whether the accelerator reaches it." % m["config"]["target"]["clock_mhz"]]
+    if m.get("interface"):
+        lines += [""] + interface.markdown(m["interface"])
     (pathlib.Path(folder) / REPORT).write_text("\n".join(lines) + "\n", encoding="utf-8")

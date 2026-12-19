@@ -18,4 +18,4 @@ multiply = "dsp"                # stream: dsp (DSP blocks) | lut (logic)
 fpga = "kintex_ultrascale"      # cyclone_v | kintex_ultrascale (for siena measure)
 
 # [output]
-# dir = "../../build/tile_cnn_stream"  # relative to this file; default: build/tile_cnn_stream in the current folder
+# dir = "../../build/tile_cnn_stream"  # relative to this file; default: build/tile_cnn_stream next to this file

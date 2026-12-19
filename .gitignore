@@ -8,6 +8,7 @@
 # Everything SIENA generates: circuits, SAPHO processors, Quartus projects,
 # rebuilt by the siena command and the scripts in experiments/
 /build/
+/networks/*/build/
 
 # What a simulation of SIENA's own modules writes (Icarus or AURORA)
 .aurora8/

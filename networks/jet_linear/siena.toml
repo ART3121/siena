@@ -18,4 +18,4 @@ multipliers = 5                 # handshake: multipliers of the whole accelerato
 # fpga = "cyclone_v"            # cyclone_v | kintex_ultrascale (for siena measure)
 
 # [output]
-# dir = "../../build/jet_linear"  # relative to this file; default: build/jet_linear in the current folder
+# dir = "../../build/jet_linear"  # relative to this file; default: build/jet_linear next to this file

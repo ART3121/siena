@@ -7,6 +7,12 @@ license-files = ["LICENSE"]
 requires-python = ">=3.11"
 dependencies = []
 
+[project.optional-dependencies]
+# siena prepare reads the Keras files (HDF5) without Keras, and computes the network in numpy
+prepare = ["numpy", "h5py"]
+# a PyTorch model is read by running it: siena prepare needs torch (the environment of the training serves)
+pytorch = ["numpy", "torch"]
+
 [project.scripts]
 siena = "siena.cli:main"
 

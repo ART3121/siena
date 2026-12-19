@@ -1,7 +1,10 @@
 """The siena command.
 
+    siena prepare NETWORK --model M --data D   a trained Keras model becomes the network in
+                                       fixed point (rede_fixa.json) in folder NETWORK
+    siena explore NETWORK [--test]     generate and measure the targets worth trying, side by side
     siena init NETWORK [--architecture A] [--file F]   write a commented siena.toml (or F) in a
-                                       network folder
+                                       network folder; --pick N: target N of siena explore
     siena generate [CONFIG] [--aurora] write the accelerator into the output folder
     siena test [CONFIG] [--wave]       simulate it, bit for bit against the reference model
     siena measure [CONFIG]             synthesize it with Yosys (Cyclone V, or the FPGA of [measure])
@@ -53,8 +56,9 @@ def show_generated(m):
                       g["interval"], c["target"]["clock_mhz"], count(g["multipliers"], "multiplier"), g["plan"],
                       "DSP" if g["multiply"] == "dsp" else "logic", g["predicted_latency"], g["latency_ns"]))
     else:
-        detail = "dataflow, handshake input: %s (%s), predicted latency %d cycles" % (
-            count(g["multipliers"], "multiplier"), g["plan"], g["predicted_latency"])
+        detail = "dataflow, handshake input: %s (%s), predicted latency %d cycles%s" % (
+            count(g["multipliers"], "multiplier"), g["plan"], g["predicted_latency"],
+            ", one sample every %d" % g["predicted_interval"] if "predicted_interval" in g else "")
     print("generated  %s: %s" % (c["name"], detail))
 
 
@@ -92,14 +96,45 @@ def cmd_init(a):
     if not a.file.endswith(".toml") or "/" in a.file:
         raise SienaError("--file takes a file name ending in .toml, such as stream.toml")
     target = folder / a.file
-    if target.exists() and not a.force:
-        raise SienaError("%s already exists (--force writes over it)" % target)
+    from . import explore
+    # a file still as siena prepare or siena init wrote it is replaced; one that was edited needs --force
+    written = [config.template(folder, arch, a.file) for arch in ("npu", "dataflow")] + explore.templates(folder, a.file)
+    if target.exists() and not a.force and target.read_text(encoding="utf-8") not in written:
+        raise SienaError("%s already exists and was changed (--force writes over it)" % mostra(target))
     if not (folder / config.NETWORK).exists():
         print("note: %s has no %s yet" % (folder, config.NETWORK))
-    target.write_text(config.template(folder, a.architecture, a.file), encoding="utf-8")
-    print("written %s" % target)
+    if a.pick is not None:
+        row, fpga, stale = explore.picked(folder, a.pick)
+        if a.architecture and a.architecture != row["architecture"]:
+            raise SienaError("target %d is architecture %s, and --architecture says %s"
+                             % (a.pick, row["architecture"], a.architecture))
+        text = config.template(folder, row["architecture"], a.file, row["keys"], fpga, explore.note(a.pick, row))
+        if stale:
+            print("warning: %s changed after siena explore; run it again to compare the targets anew"
+                  % config.NETWORK)
+    else:
+        text = config.template(folder, a.architecture or "npu", a.file)
+    target.write_text(text, encoding="utf-8")
+    print("written %s" % mostra(target))
     print("every key, what it takes and its default: docs/guide.md, \"Reference: siena.toml\"")
     print("  %s" % config.GUIDE)
+    return 0
+
+
+def cmd_prepare(a):
+    from . import prepare
+    folder = pathlib.Path(a.network)
+    if (folder / config.NETWORK).exists() and not a.force:
+        raise SienaError("%s already has %s (--force writes over it)" % (folder, config.NETWORK))
+    classes = [c.strip() for c in a.classes.split(",")] if a.classes else None
+    shape = prepare.parse_shape(a.shape) if a.shape else None
+    prepare.prepare(folder, a.model, a.weights, a.data, fw=a.fw, fa=a.fa, word=a.word, task=a.task,
+                    tolerance=a.tolerance, normalize=a.normalize, samples=a.samples, classes=classes, shape=shape)
+    target = folder / config.FILE
+    if not target.exists():
+        target.write_text(config.template(folder, "npu", config.FILE), encoding="utf-8")
+        print("written    %s: an NPU with the defaults, every key commented" % mostra(target))
+    print("next       siena run %s" % mostra(folder))
     return 0
 
 
@@ -113,11 +148,19 @@ def warn_stale(cfg):
         print("warning: %s changed after the output was generated; run `siena generate`" % mostra(cfg.file))
 
 
+def show_connect(cfg, m):
+    """where the user reads how to connect the accelerator"""
+    helpers = m.get("interface", {}).get("helpers")
+    print("connect    %s, section \"How to connect\"%s" % (
+        mostra(cfg.output / flow.REPORT), "; %s convert the numbers" % " and ".join(helpers) if helpers else ""))
+
+
 def cmd_generate(a):
     cfg = load(a)
     m = flow.generate(cfg, a.aurora)
     show_generated(m)
     print("output     %s%s" % (mostra(cfg.output), "  (AURORA project %s.spf)" % cfg.output.name if a.aurora else ""))
+    show_connect(cfg, m)
     return 0
 
 
@@ -160,7 +203,14 @@ def cmd_run(a):
     m = flow.measure(cfg.output)
     show_measure(m)
     print("report     %s" % mostra(cfg.output / flow.REPORT))
+    show_connect(cfg, m)
     return 1 if "error" in m["measure"] else 0
+
+
+def cmd_explore(a):
+    from . import explore
+    explore.explore(a.network, test=a.test, jobs=a.jobs, samples=a.samples, fpga=a.fpga)
+    return 0
 
 
 def cmd_tools(a):
@@ -179,10 +229,45 @@ def parser():
     p.add_argument("--version", action="version", version="siena %s" % __version__)
     sub = p.add_subparsers(dest="command", required=True, metavar="COMMAND")
 
+    s = sub.add_parser("prepare", help="a trained Keras or PyTorch model and samples of its input become the "
+                       "network in fixed point", description="Reads a Keras model (without Keras: numpy and h5py "
+                       "are enough) or a PyTorch model (with torch, running the file that defines it) and samples "
+                       "of its input, chooses the fraction bits, and writes NETWORK/rede.json and "
+                       "NETWORK/rede_fixa.json, with test samples; and NETWORK/siena.toml if there is none.")
+    s.add_argument("network", help="the network folder to write (created if missing)")
+    s.add_argument("--model", required=True, metavar="FILE",
+                   help="the trained model: MODEL.keras (Keras 3); MODEL.json (Keras 2) with --weights; or "
+                   "MODEL.py:NAME (PyTorch: the file that defines the network, and the class or call that builds "
+                   "it) with --weights")
+    s.add_argument("--weights", metavar="FILE",
+                   help="the weights: the .h5 of a Keras 2 model, or the state_dict (.pt) of a PyTorch model")
+    s.add_argument("--shape", metavar="SHAPE",
+                   help="the shape of one sample of a PyTorch model, without the batch: 7, or 2x32 for 2 channels "
+                   "by 32 positions (default: the shape of the samples of --data)")
+    s.add_argument("--data", required=True, metavar="FILE",
+                   help="input samples, as the model takes them: .npy, .npz (array X; and y, the class of each "
+                   "sample, if any) or .csv (one sample per line)")
+    s.add_argument("--fw", type=int, help="fraction bits of the weights (with --fa; default: chosen)")
+    s.add_argument("--fa", type=int, help="fraction bits of the activations, the input included (default: chosen)")
+    s.add_argument("--word", type=int, metavar="BITS",
+                   help="the weights of every layer take BITS bits, each layer with its own fraction")
+    s.add_argument("--task", choices=("classification", "regression"),
+                   help="how the error is counted (default: from the model and the data)")
+    s.add_argument("--tolerance", type=float, metavar="PERCENT",
+                   help="the error accepted when choosing the fraction bits: classes that differ, or the mean "
+                   "error over the spread of the outputs (default: 1)")
+    s.add_argument("--normalize", action="store_true",
+                   help="normalize each input over the data and fold the opposite into the first layer (dense)")
+    s.add_argument("--samples", type=int, default=100, help="test samples, besides the 2 corners (default: 100)")
+    s.add_argument("--classes", metavar="A,B,...", help="the names of the outputs of a classification")
+    s.add_argument("--force", action="store_true", help="write over an existing rede_fixa.json")
+    s.set_defaults(run=cmd_prepare)
+
     s = sub.add_parser("init", help="write a commented siena.toml in a network folder")
     s.add_argument("network", help="the network folder (with rede_fixa.json)")
-    s.add_argument("--architecture", choices=config.ARCHITECTURES, default="npu",
+    s.add_argument("--architecture", choices=config.ARCHITECTURES,
                    help="npu (one set of MACs runs every layer) or dataflow (hardware per layer); default: npu")
+    s.add_argument("--pick", type=int, metavar="N", help="the keys of target N of the last `siena explore`")
     s.add_argument("--file", default=config.FILE, help="the file name, for another target of the same network "
                    "(default: siena.toml)")
     s.add_argument("--force", action="store_true", help="write over an existing file")
@@ -203,6 +288,18 @@ def parser():
             s.add_argument("--wave", action="store_true", help="also write the waveform (TESTBENCH.fst), "
                            "with Icarus")
         s.set_defaults(run=run)
+    s = sub.add_parser("explore", help="generate and measure the targets worth trying for a network, side by side",
+                       description="Generates the targets worth trying for a network (NPUs of 1, 2, 4... MACs, "
+                       "with compressed weights, and the dataflow of a network of dense layers), synthesizes "
+                       "them with Yosys, and shows a table of area and cycles; `siena init NETWORK --pick N` "
+                       "writes the siena.toml of one of them.")
+    s.add_argument("network", help="the network folder (with rede_fixa.json)")
+    s.add_argument("--test", action="store_true", help="also simulate each target and measure its cycles")
+    s.add_argument("--samples", type=int, default=10, help="test samples with --test (default: 10)")
+    s.add_argument("--jobs", type=int, help="targets at a time (default: half the processors)")
+    s.add_argument("--fpga", choices=list(config.FPGAS), default="cyclone_v", help="the FPGA family for Yosys")
+    s.set_defaults(run=cmd_explore)
+
     s = sub.add_parser("tools", help="show where the simulators, Yosys and YANC were found")
     s.set_defaults(run=cmd_tools)
     return p

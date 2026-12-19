@@ -2,15 +2,16 @@
 
 SIENA takes a trained neural network and gives you Verilog for an FPGA,
 checked bit for bit against a model of the same network in fixed point, with
-an area estimate. This guide goes from installing it to reading the results.
+an area estimate and a description of how to connect it. This guide goes
+from installing it to connecting the accelerator to the rest of your design.
 
 - [The workflow](#the-workflow)
 - [1. Install](#1-install)
-- [2. Try it with a network that is already here](#2-try-it-with-a-network-that-is-already-here)
+- [2. The first ten minutes](#2-the-first-ten-minutes)
 - [3. Bring your own network](#3-bring-your-own-network)
 - [4. Configure the target](#4-configure-the-target)
 - [5. Generate, test, measure](#5-generate-test-measure)
-- [6. Read the results](#6-read-the-results)
+- [6. Read the results and connect the accelerator](#6-read-the-results-and-connect-the-accelerator)
 - [7. Which architecture, and how large](#7-which-architecture-and-how-large)
 - [8. When something goes wrong](#8-when-something-goes-wrong)
 - [9. What SIENA does not do yet](#9-what-siena-does-not-do-yet)
@@ -19,23 +20,23 @@ an area estimate. This guide goes from installing it to reading the results.
 ## The workflow
 
 ```
- trained Keras model                         you
+ trained Keras or PyTorch model and samples of its input               you
         |
-        |  1. export      tools/exporta_keras.py      ->  rede.json        (float)
-        |  2. quantize    tools/quantiza_rede.py      ->  rede_fixa.json   (fixed point + test samples)
-        |
-        |  3. configure   siena init                  ->  siena.toml       (what to generate)
-        |  4. generate    siena generate              ->  build/NAME/      (the Verilog and its testbench)
-        |  5. test        siena test                  ->  PASS or FAIL     (bit for bit, in simulation)
-        |  6. measure     siena measure               ->  LUTs, registers, multipliers, memory
+        |  1. prepare   siena prepare NET --model M --data D   ->  NET/rede_fixa.json  (fixed point, test samples)
+        |                                                          NET/siena.toml      (an NPU, every key commented)
+        |  2. choose    siena explore NET                      ->  a table of area and cycles   (optional)
+        |               siena init NET --pick N                ->  NET/siena.toml      (the target you chose)
+        |  3. build     siena run NET                          ->  NET/build/NAME/     (Verilog, test, area)
+        |  4. connect   NET/build/NAME/report.md               ->  ports, numbers, one sample cycle by cycle,
+        |                                                          siena_io.py and siena_io.h
         v
- build/NAME/report.md
+ an accelerator you know how to use
 ```
 
-Steps 1 and 2 prepare the network and are done once per network. They are
-still two scripts in `tools/`; a `siena prepare` command will replace them
-(see [section 9](#9-what-siena-does-not-do-yet)). Steps 3 to 6 are the
-`siena` command; `siena run` does 4, 5 and 6 in one go.
+`siena run` is three steps that can also run one at a time: `generate`
+writes the Verilog and its testbench, `test` simulates it bit for bit
+against the reference model, `measure` synthesizes it with Yosys. Step 2
+is optional.
 
 ## 1. Install
 
@@ -48,19 +49,40 @@ You need:
 - **YANC** ([github.com/nipscernlab/yanc](https://github.com/nipscernlab/yanc)),
   only for an NPU on a SAPHO processor (`host = "sapho"`): it compiles the C± program.
 - **uv** ([docs.astral.sh/uv](https://docs.astral.sh/uv/)). It installs the
-  `siena` command and fetches a suitable Python if the machine has none.
-- **A clone of this repository**, for now: the preparation scripts (steps 1
-  and 2) live in `tools/` and are not installed with the command.
+  `siena` command and fetches a suitable Python if the machine has none. On
+  Windows plain Python and pip are enough: see below.
+- **numpy and h5py**, only for `siena prepare`, which reads the Keras files
+  without Keras. The `[prepare]` below installs them.
+- **torch**, only to read a PyTorch model: run `siena prepare` in the
+  environment where the model was trained, or install siena with
+  `[prepare,pytorch]`.
 
 ```sh
 git clone https://github.com/ART3121/siena
 cd siena
-uv tool install --editable .      # puts `siena` in ~/.local/bin
+uv tool install --editable ".[prepare]"   # puts `siena` in ~/.local/bin
 siena --version
 ```
 
 If `siena` is not found, `~/.local/bin` is not on your PATH: run
-`uv tool update-shell` and open a new terminal.
+`uv tool update-shell` and open a new terminal. Without `[prepare]` the
+command has no dependencies at all, and does everything but `siena prepare`.
+
+**On Windows, with Python and pip** (Python 3.11 or newer, from python.org
+or the Microsoft Store):
+
+```powershell
+git clone https://github.com/ART3121/siena
+cd siena
+python -m pip install --editable ".[prepare]"
+python -m siena --version
+```
+
+`python -m siena` is the `siena` command: every `siena ...` line of this
+guide works as `python -m siena ...`, in any folder. The `siena` command
+itself also works once Python's `Scripts` folder is on the PATH (pip names
+the folder in a warning when it is not). From the root of the clone,
+`python -m siena` works even without installing.
 
 Then check that SIENA finds the tools:
 
@@ -84,8 +106,10 @@ one with `bin/` and `SAPHO/`), then on the PATH. A tool marked `missing` is
 needed only by the step that uses it.
 
 **AURORA is optional.** If it is installed, SIENA also finds the tools in its
-bundle, so nothing else is needed. `siena generate --aurora` writes the
-output as an AURORA project as well, to open it in the IDE.
+bundle, so nothing else is needed: on Windows, installing AURORA is the
+simplest way to get Icarus, Verilator, Yosys and YANC. `siena generate
+--aurora` writes the output as an AURORA project as well, to open it in the
+IDE.
 
 **On Windows** the AURORA bundle keeps only Yosys in `oss-cad-suite\bin`;
 Icarus Verilog and Verilator come from MSYS2, in `msys\ucrt64\bin`. SIENA
@@ -99,20 +123,22 @@ to generate from networks you already have in fixed point):
 `uv tool install git+https://github.com/ART3121/siena`, and
 `uv tool upgrade siena` to update.
 
-## 2. Try it with a network that is already here
+## 2. The first ten minutes
 
-Every folder in `networks/` is ready: it has the network in fixed point
-(`rede_fixa.json`) and a `siena.toml`. From the repository root:
+**A network that is already here.** Every folder in `networks/` has a
+network in fixed point (`rede_fixa.json`) and a `siena.toml`. From the root
+of the clone:
 
 ```sh
 siena run networks/jet_linear
 ```
 
 ```
-generated  jet_linear: dataflow, handshake input: 5 multipliers (5), predicted latency 19 cycles
+generated  jet_linear: dataflow, handshake input: 5 multipliers (5), predicted latency 19 cycles, one sample every 20
 test       PASS: 100 samples, latency 19 cycles, one every 20 cycles (Icarus Verilog)
 measure    808 LUTs, 338 registers, 5 multipliers, 2 M10K, 0 MLAB (Yosys, Cyclone V)
-report     build/jet_linear/report.md
+report     networks/jet_linear/build/jet_linear/report.md
+connect    networks/jet_linear/build/jet_linear/report.md, section "How to connect"; siena_io.py and siena_io.h convert the numbers
 ```
 
 - `generated`: what was written, and the latency the generator predicts.
@@ -120,115 +146,222 @@ report     build/jet_linear/report.md
   every output bit matched the reference model. Latency is from the input
   accepted to the output valid; "one every" is how often it takes a new input.
 - `measure`: the area that Yosys estimates for a Cyclone V.
+- The output is in `build/` next to the network: `networks/jet_linear/build/jet_linear/`.
 
-`networks/jet_tagger/` has three target files: `siena.toml` (a dataflow
-accelerator), `family.toml` (a loadable NPU that also runs `jet_mlp_b`) and
-`sapho_npu.toml` (an NPU on a SAPHO processor). The stream input is in
-`networks/tile_cnn/stream.toml`. Try
-`siena run networks/jet_tagger/family.toml`.
+**How to connect it.** `report.md` ends with a section "How to connect": the
+top module and the files to add to your project, a table of the ports, what
+the numbers on them mean, one sample cycle by cycle, and the instance to
+paste. Next to it, `siena_io.py` (and `siena_io.h`, for C) turns real values
+into the integers of the ports and back. For `jet_linear`, whose input port
+`x` carries the 16 inputs side by side and whose output `y` the 5 scores:
+
+```python
+import siena_io                               # from networks/jet_linear/build/jet_linear
+x = siena_io.pack(siena_io.to_hardware(features), siena_io.INPUT_PORT_BITS)   # 16 reals -> the value for port x
+scores = siena_io.from_hardware(siena_io.unpack(y, siena_io.OUTPUTS, siena_io.OUTPUT_PORT_BITS))  # port y -> 5 reals
+siena_io.predicted_class(scores)              # "g", "q", "w", "z" or "t"
+```
+
+`python siena_io.py check`, in that folder, converts the test samples to
+real values and back, and checks that nothing changes.
+
+**The other sizes.** One network gives many accelerators: an NPU of 1, 2, 4...
+MACs, or a dataflow with more or fewer multipliers.
+
+```sh
+siena explore networks/jet_linear
+```
+
+```
+| #  | target       | keys                                     | LUTs | registers | multipliers | M10K | MLAB | cycles per sample |   |
+|----|--------------|------------------------------------------|------|-----------|-------------|------|------|-------------------|---|
+| 1  | npu_m1       | macs = 1                                 | 228  | 125       | 1           | 1    | 10   | 100 (predicted)   | * |
+| 2  | npu_m2       | macs = 2                                 | 386  | 181       | 2           | 1    | 20   | 68 (predicted)    | * |
+| 3  | npu_m4       | macs = 4                                 | 680  | 286       | 4           | 2    | 40   | 52 (predicted)    |   |
+...
+| 8  | handshake_4  | input = "handshake", multipliers = 4     | 443  | 285       | 4           | 2    | 0    | 24 (predicted)    | * |
+| 9  | handshake_16 | input = "handshake", multipliers = 16    | 803  | 591       | 16          | 0    | 0    | 9 (predicted)     | * |
+| 10 | handshake_64 | input = "handshake", multipliers = 64    | 2276 | 655       | 40          | 0    | 0    | 6 (predicted)     | * |
+```
+
+The ones marked `*` are the choices worth making: every other target is
+larger in some resource or slower. `siena init networks/jet_linear
+--pick 9 --file fast.toml` writes that target as `fast.toml`, and `siena run
+networks/jet_linear/fast.toml` builds it. Section 4 says more.
+
+**Your own model.** `siena prepare` takes a trained Keras or PyTorch model and samples
+of its input, chooses the bits, and writes the network in fixed point and a
+`siena.toml`. With the reference CNN of this repository and synthetic
+pulses as the samples:
+
+```sh
+python tools/pulsos_tile.py pulsos.npy        # 20020 windows of 7 ADC samples (needs numpy)
+siena prepare my_cnn --model networks/tile_cnn/modelo_cnn.keras --data pulsos.npy
+siena run my_cnn
+```
+
+```
+model      modelo_cnn.keras: 5 layers, 11185 parameters, 21120 multiplications per sample, 2 batch normalizations folded
+...
+fraction   the fraction bits tried against the network in floating point, on 2000 samples (the cheapest within the tolerance):
+              FW        FA  weight bits  activation bits  memory (kbit)  error
+              10         8           16               20          184.1  2.318% of the outputs' spread, over the tolerance
+           -> 12         2           18               14          203.3  0.339% of the outputs' spread
+...
+fixed      FW = 12, FA = 2; on 20000 samples, against the network in floating point: 0.345% of the outputs' spread
+written    my_cnn/rede.json and my_cnn/rede_fixa.json: 102 test samples (2 corners, 100 of the data), the same in numpy and in the reference model
+written    my_cnn/siena.toml: an NPU with the defaults, every key commented
+next       siena run my_cnn
+```
+
+That is the whole path: a model and data in, a checked accelerator out, with
+the description of how to connect it. Section 3 explains `siena prepare`.
+A network of your own can live in any folder; `my_cnn/` and `pulsos.npy` are
+only the example, and git lists them as new files until you delete them.
 
 ## 3. Bring your own network
 
 ### What SIENA accepts
 
-A Keras model (Keras 2: `model.json` + `weights.h5`; Keras 3: one `.keras`
-file) made of these layers:
+A Keras model (Keras 3: one `.keras` file; Keras 2: `model.json` and
+`weights.h5`) made of these layers:
 
 | Layer | Notes |
 |---|---|
 | `Dense` | |
 | `Conv1D` | channels last, no dilation; padding `valid`, or `same` with stride 1 and an odd kernel |
-| `Activation` | ReLU or linear. A softmax on the last layer is left out, since it does not change which output is largest. Any other activation (sigmoid, tanh) is not supported, and `quantiza_rede.py` does not warn: it treats it as linear |
+| `Activation` | ReLU or linear, as a layer or as the `activation` of a Dense or Conv1D. A softmax on the last layer is left out, since it does not change which output is largest. Any other activation (sigmoid, tanh) stops `siena prepare` with a message |
 | `BatchNormalization` | folded into the weights of a neighbouring layer |
 | `Reshape`, `Flatten` | only change the shape |
 | `Dropout` | removed: it does nothing at inference |
 
-Make a folder for the network, for example `networks/my_net/`, and put the
-model there.
+Or a PyTorch model: an `nn.Module` whose `forward` is a chain of these
+operations, written as modules (`nn.ReLU`), functions (`F.relu`,
+`torch.relu`) or tensor methods (`x.relu()`):
 
-### Step 1: export the model
+| Operation | Notes |
+|---|---|
+| `nn.Linear` | |
+| `nn.Conv1d` | no dilation, no groups, zero padding; `padding=0`, or `"same"` (kernel // 2 on each side) with stride 1 and an odd kernel |
+| ReLU | becomes the activation of the layer before |
+| Softmax, LogSoftmax | only as the last operation, and left out as in Keras. Any other activation stops `siena prepare` with a message |
+| `nn.BatchNorm1d` | folded into the weights of a neighbouring layer |
+| `Flatten`, `Unflatten`, `view`, `reshape`, `flatten`, `unsqueeze`, `squeeze`, `permute`, `transpose` | only change the shape |
+| `Dropout`, `Identity` | removed |
 
-```sh
-# Keras 3, one file
-uv run --no-project --python 3.12 --with h5py --with numpy \
-    python tools/exporta_keras.py networks/my_net/model.keras networks/my_net/rede.json
+A sum of branches, a concatenation, or a `forward` with a branch that
+depends on the values stops `siena prepare`: the network has to be a chain.
 
-# Keras 2, architecture and weights apart
-uv run --no-project --python 3.12 --with h5py --with numpy \
-    python tools/exporta_keras.py networks/my_net/model.json networks/my_net/weights.h5 networks/my_net/rede.json
-```
+The input is a vector, or a sequence of positions with channels (a
+convolutional network): channels last in Keras, channels first in PyTorch,
+as each one keeps it.
 
-It reads the files directly, without Keras, and prints each layer with its
-size. `rede.json` is the network in floating point.
-
-### Step 2: quantize
-
-Quantizing turns the weights into integers and chooses the bit width of each
-layer from the range its signals reach on real data. It needs **data**, and
-writes `rede_fixa.json` with test samples taken from that data. The bit
-widths of each layer come out of the data; you choose the **fraction bits**:
-FW for the weights and FA for the activations.
-
-There are two quantizers today, each made for one kind of data:
-
-**Classification, jet tagging style** (`tools/quantiza_rede.py`):
+### siena prepare
 
 ```sh
-uv run --no-project --python 3.12 --with pyarrow --with numpy \
-    python tools/quantiza_rede.py networks/my_net 10 4      # FW = 10, FA = 4
+siena prepare NETWORK --model MODEL.keras --data DATA
+siena prepare NETWORK --model MODEL.json --weights WEIGHTS.h5 --data DATA
+siena prepare NETWORK --model model.py:MyNet --weights weights.pt --data DATA
 ```
 
-It takes its data from one of two places:
+`NETWORK` is the folder to write, created if missing. It gets `rede.json`
+(the network in floating point), `rede_fixa.json` (in fixed point, with test
+samples) and, if it has none, a `siena.toml` for an NPU.
 
-- **The hls4ml jet dataset**, for a network with the 16 jet features as
-  input: OpenML dataset 42468 (`hls4ml_lhc_jets_hlf`), in parquet, saved as
-  `networks/jet_tagger/dados/hls4ml_lhc_jets_hlf.pq`. It is not in git (80
-  MB). The script finds by itself whether the network expects raw or
-  normalized inputs and the order of the classes.
-- **Your own data**: add to `rede.json` a key `"dados"` with the path,
-  relative to the repository root, of an `.npz` file holding `X` (the inputs,
-  already prepared as in training, one sample per row) and `classe` (the
-  class of each sample), and a key `"classes"` with the class names in the
-  order of the network outputs. `experiments/treina_conv.py` writes a
-  `rede.json` this way.
+**The data** is samples of the input, as the model takes them in training,
+the more the better (thousands): the range of every layer is measured on
+them.
 
-**Regression over sample windows** (`tools/quantiza_janelas.py`), made for
-the TileCal reference CNN (`networks/tile_cnn`):
+| File | What it holds |
+|---|---|
+| `.npy` | one array, a sample per row: `(samples, inputs)`, or `(samples, time, channels)` for a sequence |
+| `.npz` | the array `X` (or the first one), and optionally `y`: the class of each sample, to print the accuracy |
+| `.csv` | a sample per line, numbers only, an optional header line |
 
-```sh
-uv run --no-project --python 3.12 --with numpy \
-    python tools/quantiza_janelas.py networks/my_net 14 6
-```
+**A PyTorch model.** A PyTorch weights file (`torch.save(model.state_dict(),
+"weights.pt")`) does not hold the architecture, which is the code of
+`forward`, so `siena prepare` runs `model.py` and builds `MyNet`: the class,
+built without arguments; a call (`MyNet(7)`) or a variable that already is
+the model also work, and without `--weights` the weights are the ones that
+object has. Give it only a file of yours, and keep the training in it under
+`if __name__ == "__main__":`, or it runs again. It needs torch: run `siena
+prepare` in the environment where the model was trained. Before anything
+else, the network it read is computed on 256 random inputs and compared with
+the model itself; if they differ, it stops.
 
-It reads `networks/my_net/janelas.json` (`{"janelas": [[sample, ...], ...]}`,
-noise windows in ADC counts) and adds synthetic pulses. The pulse shape and
-the input range are constants at the top of the script, written for the
-TileCal CNN: check them before using it on another network.
+A sample of the data has the shape the model takes, without the batch:
+`(samples, 7)` for a vector, `(samples, 2, 32)` for 2 channels by 32
+positions. The shape comes from the array; in a `.csv` a sample is a line,
+flattened as `x.reshape(-1)` does, and `--shape 2x32` gives the shape. The
+accelerator reads a sequence position by position, with the channels of a
+position together, and PyTorch keeps it channels first: `siena prepare` puts
+the inputs of every sample in the order of the accelerator, and `siena_io`
+does the same with each sample you convert ([section 6](#how-to-connect)).
+For a network that ends in a `Conv1d`, the same holds for the outputs.
 
-With `--palavra P` the weights of every layer take P bits, and each layer
-gets its own fraction: P minus the integer bits its largest weight needs.
-A layer of small weights keeps the bits a single FW would leave unused, and
-the NPU gets a shifter for the per-layer shifts. In tile_cnn, `--palavra 20`
-gives the fractions 18, 16, 18, 14, 17 and, on the synthetic pulses, an
-error of 0.085 counts on average against 0.198 with FW = 14 for every
-layer, in the same 20-bit words. `--saida DIR` writes `rede_fixa.json` into
-DIR instead of the network folder.
+**What it does.**
 
-**Choosing FW and FA.** Each quantizer prints the accuracy (or the error)
-in floating point and in fixed point:
+1. Reads the model: Dense and Conv1D layers (Linear and Conv1d in PyTorch),
+   with the batch normalizations folded in. A Keras file is read without
+   Keras; a PyTorch model is run, and checked against itself.
+2. Runs the network in floating point over the data, and takes from the
+   largest value each layer reaches the integer bits of its output. The
+   integer bits of the weights come from the largest weight of each layer.
+3. Chooses the fraction bits, FW for the weights and FA for the activations
+   (the input included): it tries a grid of pairs against the network in
+   floating point and keeps the one that takes the least memory with an
+   error within the tolerance. The table it prints shows the pairs kept and
+   the cheaper ones that were not. The grid runs on 2000 samples; the line
+   `fixed` gives the error of the chosen pair on 20000 (all the data, if
+   fewer), and says when it is more than the tolerance.
+4. Writes the test samples: two corners first (every input at the top of its
+   range, then at the bottom, so that saturation is tested), then
+   `--samples` samples of the data (100). Their outputs are computed in numpy
+   and again by SIENA's reference model, which must agree on every bit.
 
-```
-  100000 jatos: acurácia 0.7637 em float, 0.7575 em ponto fixo, 95.38% das escolhas iguais
-```
+**The error.** For a classification it is the share of samples whose class
+(the largest output) differs from the one of the network in floating point;
+the tolerance is 1%. For a regression it is the mean distance to the
+network in floating point, over the spread (standard deviation) of its
+outputs; the tolerance is 1% of that spread. With more than one
+output, it is a classification when the last layer had a softmax, when the
+data has a `y` with one class per sample, or with `--classes`; `--task`
+says it outright.
 
-More fraction bits bring fixed point closer to float and make the hardware
-wider. Start with the defaults (10 and 4 for classification, 14 and 6 for
-windows), and raise them while the loss is too large. The values used are
-stored in `rede_fixa.json` (`fracao_pesos`, `fracao_ativacoes`): keep them,
-because quantizing again with other values gives another network. In this
-repository, `jet_conv` was made with 10 and 6.
+**Options.**
 
-The scripts print in Portuguese, like the rest of `tools/`.
+| Option | What it does |
+|---|---|
+| `--fw F --fa A` | the fraction bits by hand, no grid |
+| `--tolerance P` | the error accepted when choosing, in percent (default 1) |
+| `--word P` | the weights of every layer take P bits, each layer with its own fraction: P minus the integer bits its largest weight needs. A layer of small weights keeps the bits a single FW would leave unused; the NPU gets a shifter for the per-layer shifts |
+| `--normalize` | each input becomes (x - mean) / std of the data, and the opposite is folded into the first layer, so every input gets the same precision. Only with a dense first layer. The mean and std go into `rede_fixa.json`, and `siena_io` applies them |
+| `--classes g,q,w` | the names of the outputs of a classification, used in the report and by `siena_io.predicted_class` |
+| `--samples N` | test samples besides the two corners (default 100) |
+| `--shape 2x32` | the shape of one sample of a PyTorch model, without the batch, when the data does not say it (a `.csv`) |
+| `--task` | `classification` or `regression`, when the guess is wrong |
+| `--force` | write over an existing `rede_fixa.json` |
+
+**The arithmetic,** as the reference model (`siena/reference.py`) and the
+hardware do it: the weights are W x 2^FW rounded; each bias is b x
+2^(FA+FW) rounded, plus half of 2^FW, so that the right shift of the
+hardware rounds to the nearest instead of down; the accumulator is shifted
+right by FW, goes through ReLU if the layer has it, and saturates at the
+width of the layer's output.
+
+### The scripts in tools/
+
+The networks of this repository were prepared before `siena prepare`, with
+the scripts in `tools/`, and their `rede_fixa.json` came from them:
+`tools/quantiza_rede.py` for the jet networks (it reads the hls4ml jet
+dataset, OpenML 42468, saved as
+`networks/jet_tagger/dados/hls4ml_lhc_jets_hlf.pq`, which is not in git) and
+`tools/quantiza_janelas.py` for `tile_cnn`. They still work, print in
+Portuguese, and are run with `uv run` as their headers say.
+`tools/exporta_keras.py` and `tools/exporta_pytorch.py` read the model with
+the same code as `siena prepare` and write `rede.json`; the order of the
+inputs of a PyTorch sequence they leave to you, in `ordem_entrada`. For a
+new network, `siena prepare` is the way.
 
 ## 4. Configure the target
 
@@ -276,6 +409,49 @@ siena init networks/my_net --architecture dataflow --file stream.toml
 
 Every key is in the [reference](#reference-sienatoml) at the end.
 
+The networks of this repository show the kinds of target:
+`networks/jet_tagger/` has three files, `siena.toml` (a dataflow
+accelerator), `family.toml` (a loadable NPU that also runs `jet_mlp_b`) and
+`sapho_npu.toml` (an NPU on a SAPHO processor), and the stream input is in
+`networks/tile_cnn/stream.toml`. Try `siena run networks/jet_tagger/family.toml`.
+
+### Choosing by measuring: siena explore
+
+Instead of guessing the size, generate the targets worth trying and compare
+them:
+
+```sh
+siena explore networks/my_net            # generate and synthesize; cycles predicted
+siena explore networks/my_net --test     # also simulate each one; cycles measured
+```
+
+It tries an NPU of 1, 2, 4... MACs, up to the most the network can use; an
+NPU with compressed weights (`decode_bits` 1 and 8); one that skips zero
+weights, when a fifth of them or more are zero; and, for a network of dense
+layers, a handshake dataflow with L, 4L, 16L and 64L multipliers (L layers).
+Each is generated into `networks/my_net/build/explore/` and synthesized with
+Yosys, a few at a time, and the table goes to `explore.md` there. A target
+is marked `*` when no other uses at most as many LUTs, multipliers and
+memory blocks and at most as many cycles per sample, with fewer of one: the
+choice is among the marked ones. The cycles the generator predicts are the
+ones the test measures (all 13 targets of `jet_tagger` agree to the cycle);
+`--test` checks it.
+
+Then write the target you chose:
+
+```sh
+siena init networks/my_net --pick 4                    # siena.toml
+siena init networks/my_net --pick 9 --file fast.toml   # or another file
+```
+
+The file has every key of that architecture, commented as `siena init`
+writes them, with the keys of the target set. A `siena.toml` that is still
+the one `siena prepare` or `siena init` wrote is replaced; one you changed
+needs `--force`. Left out of the exploration:
+the NPU on a SAPHO processor (its cycles are the program's), the loadable
+NPU (it is chosen for what it runs, not for its size) and the stream input
+(sized by the clock and the sample rate, which only you know).
+
 ## 5. Generate, test, measure
 
 ```sh
@@ -294,17 +470,18 @@ siena measure networks/my_net
 The argument is a network folder (its `siena.toml` is used) or a `.toml`
 file. Without one, the current folder.
 
-**Where the output goes.** `build/NAME/` under the folder where you run the
-command, where NAME is the network folder's name (with `_stream` and so on for
-the other files). Change it with `[output] dir` in the file, or with
-`--out DIR` on the command. `generate` writes over that folder each time; it
-refuses a folder that is not an earlier SIENA output.
+**Where the output goes.** `build/NAME/` next to the configuration file,
+where NAME is the network folder's name (with `_stream` and so on for the
+other files): `networks/my_net/build/my_net/`. It does not depend on the
+folder you run the command from. Change it with `[output] dir` in the file,
+or with `--out DIR` on the command. `generate` writes over that folder each
+time; it refuses a folder that is not an earlier SIENA output.
 
 **How long it takes.** On the machine where this guide was written, `siena
 run` took 37 s for `jet_tagger` with 133 multipliers, most of it in
 `measure`.
 
-## 6. Read the results
+## 6. Read the results and connect the accelerator
 
 `build/NAME/` holds:
 
@@ -316,6 +493,8 @@ run` took 37 s for `jet_tagger` with 133 multipliers, most of it in
 | `*.hex` | the memory contents: weights, biases, commands; with `compress_weights`, `pesos_rice.hex` (the coded weights) and `rice_camadas.hex` (each layer's code parameter and first word) in place of `pesos.hex` |
 | `modules/` | copies of the hand-written SIENA modules this accelerator uses |
 | `*_tb.v`, `*_x.hex`, `*_y.hex` | the testbench, its inputs and the expected outputs |
+| `siena_io.py`, `siena_io.h` | the numbers of the network to the integers of the ports, and back |
+| `load_NET.txt` | a loadable NPU only: the writes that load network NET, one per clock |
 
 The folder does not depend on the repository: you can send it to someone
 and it still simulates and synthesizes.
@@ -337,6 +516,67 @@ must be equal. Any difference is a FAIL, and the report lists the first ones.
 V by default, or Kintex UltraScale), before placement and routing: good to
 compare accelerators with each other. Quartus may count the
 same Verilog differently, and there is no maximum frequency here.
+
+### How to connect
+
+The last section of `report.md`, "How to connect", is written for the
+accelerator in that folder:
+
+- **the sources**, in order, to add to your project, and the memory files
+  (`*.hex`). The Verilog reads them by a path relative to the output folder:
+  in Quartus or Vivado, add that folder to the search path, or copy the
+  files next to the project keeping their subfolders;
+- **the ports**: name, direction, width and what each one does;
+- **the numbers**: every value on a port is a signed integer n (two's
+  complement) that stands for n / 2^F, F the fraction bits. The input of the
+  network is round(x x 2^F) limited to the range of its first layer; an
+  output is the word read as a signed integer divided by 2^F. The table
+  gives F and the range for this accelerator, the order of the inputs (for
+  a PyTorch sequence, where each element of `x.reshape(-1)` goes), what x is
+  (with `--normalize`, the input after the normalization), and the classes,
+  if the network has them;
+- **one sample, cycle by cycle**, and the latency;
+- **the instance**, to paste.
+
+The protocol of each architecture, in short:
+
+| Architecture | A sample goes in | The outputs come out |
+|---|---|---|
+| NPU | on `x_data`, one input per transfer: taken at a rising edge with `x_valid` and `x_ready` both 1 | on `y_data`, in groups of `macs`, one group per cycle with `y_valid` (no ready: capture it then); `done` after the last |
+| NPU, `loadable = true` | the same, after loading the network: the lines of `load_NET.txt`, one per clock with `cfg_we` = 1 | the same |
+| NPU, `host = "sapho"` | on `in`, taken at each rising edge with `req_in` = 1 | on `out`, one per rising edge with `out_en` = 1 |
+| dataflow, handshake | on `x`, every input side by side: taken with `in_valid` and `in_ready` both 1 | on `y`, every output side by side, with `out_valid`, held until `out_ready` takes them |
+| dataflow, stream | on `x`, one time step (or the whole vector) with `in_valid`, every K cycles or more | on `y` with `out_valid` for one cycle, a fixed latency later; no ready |
+
+Every top has one clock, `clk`, and `rst`, active high and synchronous.
+
+**siena_io.py and siena_io.h** do the conversions, with the numbers of this
+accelerator written in:
+
+```python
+import siena_io
+n = siena_io.to_hardware(sample)        # the real inputs of one sample -> integers (normalized first, with --normalize;
+                                        # a PyTorch sample as x.reshape(-1), put in the order of the accelerator)
+w = [siena_io.word(k) for k in n]       # as unsigned words of the port
+y = siena_io.from_hardware(words)       # the words read from the output port -> real outputs (in the model's order)
+siena_io.pack(n, bits), siena_io.unpack(bus, count, bits)    # inputs or outputs side by side on one bus
+siena_io.predicted_class(y)             # the class with the largest output
+```
+
+```c
+#include "siena_io.h"                   /* the names start with the name of the target */
+int64_t n[MY_NET_INPUTS];
+my_net_to_hardware(x, n);               /* double x[MY_NET_INPUTS] -> integers */
+double y0 = my_net_from_hardware(word); /* a word read from the port -> a real output */
+my_net_outputs_from_hardware(words, y); /* the words of one sample -> the real outputs, in the model's order */
+```
+
+From the command line, `python siena_io.py in 0.5 -1.25 ...` gives the input
+words of one sample, `python siena_io.py out 3ffc0 ...` the real value of
+output words, and `python siena_io.py check` converts the test samples of
+the folder and back. Rounding is to the nearest, ties to even, as in
+`siena prepare`. A network prepared before `siena prepare` does not keep
+what its input is: the report says so, and says where it came from.
 
 ## 7. Which architecture, and how large
 
@@ -509,7 +749,16 @@ measured yet.
 |---|---|
 | `siena: command not found` | `uv tool update-shell`, then a new terminal |
 | `networks/x has no siena.toml` | `siena init networks/x` |
-| `... has no rede_fixa.json` | do steps 1 and 2 of [section 3](#3-bring-your-own-network) first |
+| `... has no rede_fixa.json` | prepare the network first: `siena prepare`, [section 3](#3-bring-your-own-network) |
+| `siena prepare needs numpy` (or `h5py`) | `pip install numpy h5py`, or install siena with `[prepare]` |
+| `layer X: ... is not supported` (or `layer X has activation ...`) | the model has a layer or an activation SIENA does not take: the message lists the ones it takes |
+| `... has samples of N values, and the model takes M` | the data is not the model's input: one sample per row, as the model takes it in training |
+| `a PyTorch model needs torch` | run `siena prepare` in the environment where the model was trained, or install torch |
+| `the model does not run on a batch of 2 samples of shape ...` | the shape of a sample is not the one the model takes: data in that shape, or `--shape`, like `2x32` |
+| `x.foo() is not accepted; SIENA reads ...` | `forward` has an operation SIENA does not take; the message lists the ones it takes |
+| `the network read does not compute what the model computes` | a bug of SIENA's PyTorch reader: send the model file |
+| `none has ...: chosen the least error` | no pair of fraction bits reached the tolerance, and the one with the least error was taken: a larger `--tolerance`, `--word`, or `--fw` and `--fa` by hand |
+| `... has not been explored` | `siena init --pick` reads the table of `siena explore`: run it first |
 | `target.input = "fast": it takes "handshake" or "stream"` | every config error names the key and its valid values: fix that line |
 | `target.mode is from an older siena` | the file is from before the architectures: rewrite `[target]` with `architecture`, using the table of old names in [section 7](#7-which-architecture-and-how-large), or write a new one with `siena init` |
 | `target.networks only applies when loadable = true` | a key that needs another key's value: set that one, or remove this one |
@@ -525,9 +774,9 @@ measured yet.
 
 ## 9. What SIENA does not do yet
 
-- **`siena prepare`.** Export and quantization are the scripts of section 3,
-  each quantizer made for one kind of data. The plan is one command that
-  takes the model, a data file and the fraction bits from `siena.toml`.
+- **Other activations and layers in `siena prepare`.** ReLU and linear only
+  (and a softmax at the end); no Conv2D, pooling or recurrent layers. The
+  normalization of `--normalize` needs a dense first layer.
 - **Vivado, for the stream input.** Not run yet. To check there: whether the
   accelerator closes timing at `clock_mhz` (and so whether the latency in ns
   holds), the area against the Yosys estimate, whether `multiply = "lut"`
@@ -544,8 +793,6 @@ measured yet.
   frequency come from `experiments/quartus.py`, a research script, not run
   on this machine since the reorganization. The `multstyle = "logic"`
   attribute of the stream input has not been checked in Quartus either.
-- **A board.** Everything is checked in simulation; nothing has run on an
-  FPGA yet.
 
 ## Reference: siena.toml
 
@@ -563,7 +810,7 @@ samples = 30                    # optional; how many test samples (default: all 
 fpga = "cyclone_v"              # optional; cyclone_v | kintex_ultrascale
 
 [output]
-dir = "../../build/my_net"      # optional; relative to this file (default: build/NAME in the current folder)
+dir = "../../build/my_net"      # optional; relative to this file (default: build/NAME next to this file)
 ```
 
 The default `name` is the network folder's name, plus `_STEM` for a file

@@ -20,4 +20,4 @@ host = "none"                   # none | sapho (the NPU on the link of a SAPHO p
 # fpga = "cyclone_v"            # cyclone_v | kintex_ultrascale (for siena measure)
 
 # [output]
-# dir = "../../build/jet_tagger_family"  # relative to this file; default: build/jet_tagger_family in the current folder
+# dir = "../../build/jet_tagger_family"  # relative to this file; default: build/jet_tagger_family next to this file
