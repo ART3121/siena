@@ -47,26 +47,6 @@
 
     # ------------------------------------------------------------ the screen
 
-    # The banner of siena start, drawn by siena/start.py itself: the fan of the
-    # identity, in 24-bit colour, and the name
-    $banner = @{
-        fan_t_0 = '  \u001b[38;2;196;87;43m\u2584\u2588\u2584\u001b[0m        '
-        fan_t_1 = ' \u001b[38;2;210;121;70m\u2584\u001b[0m \u001b[38;2;196;87;43m\u2580\u2588\u2588\u2584\u001b[0m      '
-        fan_t_2 = ' \u001b[38;2;210;121;70m\u2588\u2588\u2588\u2584\u2584\u001b[0m\u001b[38;2;196;87;43m\u2580\u2588\u2584\u001b[0m    '
-        fan_t_3 = '\u001b[38;2;227;163;104m\u2584\u2584\u2584\u2584\u2584\u001b[0m\u001b[38;2;210;121;70;48;2;227;163;104m\u2580\u2580\u001b[0m\u001b[38;2;210;121;70m\u2580\u001b[0m\u001b[38;2;205;108;60m\u2580\u001b[0m \u2584\u2588\u2584'
-        fan_t_4 = '\u001b[38;2;227;163;104m\u2580\u2580\u2580\u2580\u2580\u001b[0m\u001b[38;2;227;163;104;48;2;210;121;70m\u2580\u2580\u001b[0m\u001b[38;2;210;121;70m\u2584\u001b[0m\u001b[38;2;205;108;60m\u2584\u001b[0m \u2580\u2588\u2580'
-        fan_t_5 = ' \u001b[38;2;210;121;70m\u2588\u2588\u2588\u2580\u2580\u001b[0m\u001b[38;2;196;87;43m\u2584\u2588\u2580\u001b[0m    '
-        fan_t_6 = ' \u001b[38;2;210;121;70m\u2580\u001b[0m \u001b[38;2;196;87;43m\u2584\u2588\u2588\u2580\u001b[0m      '
-        fan_t_7 = '  \u001b[38;2;196;87;43m\u2580\u2588\u2580\u001b[0m        '
-        name_0 = '\u001b[1m\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u001b[0m\u001b[2m\u2557\u001b[0m\u001b[1m \u2588\u2588\u001b[0m\u001b[2m\u2557\u001b[0m\u001b[1m \u2588\u2588\u2588\u2588\u2588\u2588\u2588\u001b[0m\u001b[2m\u2557\u001b[0m\u001b[1m \u2588\u2588\u2588\u001b[0m\u001b[2m\u2557\u001b[0m\u001b[1m   \u2588\u2588\u001b[0m\u001b[2m\u2557\u001b[0m\u001b[1m  \u2588\u2588\u2588\u2588\u2588\u001b[0m\u001b[2m\u2557\u001b[0m\u001b[1m \u001b[0m'
-        name_1 = '\u001b[1m\u2588\u2588\u001b[0m\u001b[2m\u2554\u2550\u2550\u2550\u2550\u255d\u001b[0m\u001b[1m \u2588\u2588\u001b[0m\u001b[2m\u2551\u001b[0m\u001b[1m \u2588\u2588\u001b[0m\u001b[2m\u2554\u2550\u2550\u2550\u2550\u255d\u001b[0m\u001b[1m \u2588\u2588\u2588\u2588\u001b[0m\u001b[2m\u2557\u001b[0m\u001b[1m  \u2588\u2588\u001b[0m\u001b[2m\u2551\u001b[0m\u001b[1m \u2588\u2588\u001b[0m\u001b[2m\u2554\u2550\u2550\u001b[0m\u001b[1m\u2588\u2588\u001b[0m\u001b[2m\u2557\u001b[0m'
-        name_2 = '\u001b[1m\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u001b[0m\u001b[2m\u2557\u001b[0m\u001b[1m \u2588\u2588\u001b[0m\u001b[2m\u2551\u001b[0m\u001b[1m \u2588\u2588\u2588\u2588\u2588\u001b[0m\u001b[2m\u2557\u001b[0m\u001b[1m   \u2588\u2588\u001b[0m\u001b[2m\u2554\u001b[0m\u001b[1m\u2588\u2588\u001b[0m\u001b[2m\u2557\u001b[0m\u001b[1m \u2588\u2588\u001b[0m\u001b[2m\u2551\u001b[0m\u001b[1m \u2588\u2588\u2588\u2588\u2588\u2588\u2588\u001b[0m\u001b[2m\u2551\u001b[0m'
-        name_3 = '\u001b[2m\u255a\u2550\u2550\u2550\u2550\u001b[0m\u001b[1m\u2588\u2588\u001b[0m\u001b[2m\u2551\u001b[0m\u001b[1m \u2588\u2588\u001b[0m\u001b[2m\u2551\u001b[0m\u001b[1m \u2588\u2588\u001b[0m\u001b[2m\u2554\u2550\u2550\u255d\u001b[0m\u001b[1m   \u2588\u2588\u001b[0m\u001b[2m\u2551\u255a\u001b[0m\u001b[1m\u2588\u2588\u001b[0m\u001b[2m\u2557\u001b[0m\u001b[1m\u2588\u2588\u001b[0m\u001b[2m\u2551\u001b[0m\u001b[1m \u2588\u2588\u001b[0m\u001b[2m\u2554\u2550\u2550\u001b[0m\u001b[1m\u2588\u2588\u001b[0m\u001b[2m\u2551\u001b[0m'
-        name_4 = '\u001b[1m\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u001b[0m\u001b[2m\u2551\u001b[0m\u001b[1m \u2588\u2588\u001b[0m\u001b[2m\u2551\u001b[0m\u001b[1m \u2588\u2588\u2588\u2588\u2588\u2588\u2588\u001b[0m\u001b[2m\u2557\u001b[0m\u001b[1m \u2588\u2588\u001b[0m\u001b[2m\u2551\u001b[0m\u001b[1m \u001b[0m\u001b[2m\u255a\u001b[0m\u001b[1m\u2588\u2588\u2588\u2588\u001b[0m\u001b[2m\u2551\u001b[0m\u001b[1m \u2588\u2588\u001b[0m\u001b[2m\u2551\u001b[0m\u001b[1m  \u2588\u2588\u001b[0m\u001b[2m\u2551\u001b[0m'
-        name_5 = '\u001b[2m\u255a\u2550\u2550\u2550\u2550\u2550\u2550\u255d\u001b[0m\u001b[1m \u001b[0m\u001b[2m\u255a\u2550\u255d\u001b[0m\u001b[1m \u001b[0m\u001b[2m\u255a\u2550\u2550\u2550\u2550\u2550\u2550\u255d\u001b[0m\u001b[1m \u001b[0m\u001b[2m\u255a\u2550\u255d\u001b[0m\u001b[1m  \u001b[0m\u001b[2m\u255a\u2550\u2550\u2550\u255d\u001b[0m\u001b[1m \u001b[0m\u001b[2m\u255a\u2550\u255d\u001b[0m\u001b[1m  \u001b[0m\u001b[2m\u255a\u2550\u255d\u001b[0m'
-    }
-    foreach ($k in @($banner.Keys)) { $banner[$k] = [regex]::Unescape($banner[$k]) }
-
     $E = [char]27
     $tui = (-not $env:SIENA_PLAIN) -and $Host.Name -eq 'ConsoleHost' -and -not [Console]::IsOutputRedirected
     # Windows Terminal (the console of Windows 11) and the terminal of VS Code
@@ -256,20 +236,8 @@
     }
 
     function Write-Banner {
-        if ($tui -and $cols -ge 45) {
-            $motto = "${A}S$R${D}ynthesis of $R${A}I$R${D}nference $R${A}E$R${D}ngines for $R${A}N$R${D}eural $R${A}A$R${D}cceleration$R"
-            $fan = $vt -and $cols -ge 64
-            $need = if ($fan) { 77 } else { 60 }    # the motto, where it fits
-            Write-Host ''
-            for ($r = 0; $r -le 7; $r++) {
-                $left = if ($fan) { $banner["fan_t_$r"] + '   ' } else { '' }
-                $right = if ($r -le 5) { $banner["name_$r"] } elseif ($r -eq 7 -and $cols -ge $need) { " $motto" } else { '' }
-                Write-Styled ("  " + $left + $right)
-            }
-        } else {
-            Write-Host ''
-            Write-Styled "  ${A}SIENA$R  ${D}Synthesis of Inference Engines for Neural Acceleration$R"
-        }
+        Write-Host ''
+        Write-Styled "  ${A}SIENA$R  ${D}Synthesis of Inference Engines for Neural Acceleration$R"
         $from = if ($env:SIENA_SOURCE) { $env:SIENA_SOURCE } else { "github.com/$repo ($ref)" }
         Write-Host ''
         Write-Styled ("  $D" + (Get-Fit "the installer, siena from $from" ($cols - 3)) + $R)
