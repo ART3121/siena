@@ -1,0 +1,87 @@
+{
+ "caminho": {
+  "planos_L1": {
+   "alms_est": 120,
+   "intervalo": 192713,
+   "luts": 258,
+   "m10k": 9,
+   "regs": 163
+  },
+  "planos_f_L1": {
+   "alms_est": 72,
+   "intervalo": 188491,
+   "luts": 156,
+   "m10k": 9,
+   "regs": 137
+  },
+  "planos_lfsr_L1": {
+   "alms_est": 108,
+   "intervalo": 192713,
+   "luts": 218,
+   "m10k": 9,
+   "regs": 164
+  },
+  "planos_w_L1": {
+   "alms_est": 91,
+   "intervalo": 192713,
+   "luts": 179,
+   "m10k": 9,
+   "regs": 132
+  }
+ },
+ "critico": {
+  "base_tile_cnn_m1": {
+   "ate": "u_npu.acc_TRELLIS_FF_Q",
+   "de": "u_npu.u_weights_b0.g_whole.mem.0.1",
+   "ns": 21.3
+  },
+  "m18_L1": {
+   "ate": "u_weights.w_TRELLIS_FF_Q_9",
+   "de": "u_weights.mem.0.0",
+   "ns": 10.2
+  },
+  "p10_L1": {
+   "ate": "u_weights.w_TRELLIS_FF_Q",
+   "de": "u_weights.mem.0.0",
+   "ns": 10.9
+  }
+ },
+ "modulos": {
+  "base_tile_cnn_m1": {
+   "ativacoes": 19,
+   "conta": 48,
+   "controle": 124,
+   "resto": 7,
+   "selecao_pesos": 44,
+   "soma": 338,
+   "vies_relu_sat": 96
+  },
+  "m18_L1": {
+   "ativacoes": 0,
+   "conta": 21,
+   "controle": 41,
+   "resto": 6,
+   "selecao_pesos": 27,
+   "soma": 99,
+   "vies_relu_sat": 4
+  },
+  "p10_L1": {
+   "ativacoes": 0,
+   "conta": 15,
+   "controle": 44,
+   "resto": 6,
+   "selecao_pesos": 18,
+   "soma": 87,
+   "vies_relu_sat": 4
+  },
+  "p10_L1_estreita": {
+   "ativacoes": 0,
+   "conta": 15,
+   "controle": 45,
+   "resto": 6,
+   "selecao_pesos": 4,
+   "soma": 74,
+   "vies_relu_sat": 4
+  }
+ }
+}

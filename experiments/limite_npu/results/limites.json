@@ -1,0 +1,140 @@
+{
+ "acumulador": {
+  "exigido_por_uma_entrada": 26,
+  "maior_valor_log2": 24.8465617716849,
+  "provado": 27
+ },
+ "ciclos": {
+  "ativacoes": 439,
+  "difusao": 915,
+  "produtos": 21120,
+  "produtos_sem_preenchimento": 19904
+ },
+ "distorcao": [
+  {
+   "calibrada": {
+    "fase": 0.07334256787671474,
+    "pulsos": 0.04189799772187321
+   },
+   "digitos": 118312,
+   "perto": {
+    "fase": 1.2495896684342447,
+    "pulsos": 1.1264990376650321
+   }
+  },
+  {
+   "calibrada": {
+    "fase": 0.1218230711369547,
+    "pulsos": 0.047208442457714606
+   },
+   "digitos": 107223,
+   "perto": {
+    "fase": 2.266497782607645,
+    "pulsos": 3.3472972049139504
+   }
+  },
+  {
+   "calibrada": {
+    "fase": 0.2181213685588034,
+    "pulsos": 0.07513615368015698
+   },
+   "digitos": 96134,
+   "perto": {
+    "fase": 11.03679343609829,
+    "pulsos": 20.4990432912698
+   }
+  },
+  {
+   "calibrada": {
+    "fase": 0.44382529455449626,
+    "pulsos": 0.1447542423561653
+   },
+   "digitos": 85045,
+   "perto": {
+    "fase": 27.286634367067137,
+    "pulsos": 49.17442165588961
+   }
+  },
+  {
+   "calibrada": {
+    "fase": 0.8384757447079128,
+    "pulsos": 0.25468429411741467
+   },
+   "digitos": 73953,
+   "perto": {
+    "fase": 48.80715432915615,
+    "pulsos": 63.847415435609776
+   }
+  },
+  {
+   "calibrada": {
+    "fase": 2.480696587541804,
+    "pulsos": 0.6340432610417424
+   },
+   "digitos": 62861,
+   "perto": {
+    "fase": 54.61113620946931,
+    "pulsos": 103.49107788694877
+   }
+  }
+ ],
+ "memoria": {
+  "bits_20": 218880,
+  "contagem_exata_bits": 109381.08579439894,
+  "entropia_ordem0_bits": 120020.34355591475,
+  "mac_14": 155246,
+  "pesos": 10944,
+  "planos_10": 94006,
+  "planos_15": 142202,
+  "planos_8": 73894
+ },
+ "rice": {
+  "mac_14": {
+   "economia_blocos": 2.69013671875,
+   "fixo": 153216,
+   "rice": 125669
+  },
+  "mac_18": {
+   "economia_blocos": 2.703125,
+   "fixo": 196992,
+   "rice": 169312
+  },
+  "planos_10": {
+   "economia_blocos": 1.601953125,
+   "fixo": 92128,
+   "rice": 75724
+  },
+  "planos_15": {
+   "economia_blocos": 1.63701171875,
+   "fixo": 139584,
+   "rice": 122821
+  },
+  "planos_8": {
+   "economia_blocos": 1.5951171875,
+   "fixo": 72256,
+   "rice": 55922
+  }
+ },
+ "sobra": {
+  "mac_14": {
+   "digitos_processados": 295680,
+   "entropia_ordem0": 111054.13468276958,
+   "pesos_guardados": 153216
+  },
+  "planos_10": {
+   "digitos_processados": 217120,
+   "entropia_ordem0": 67387.135780369,
+   "pesos_guardados": 92128
+  },
+  "planos_15": {
+   "digitos_processados": 304320,
+   "entropia_ordem0": 105477.2241516258,
+   "pesos_guardados": 139584
+  },
+  "planos_8": {
+   "digitos_processados": 177856,
+   "entropia_ordem0": 49320.62966147059,
+   "pesos_guardados": 72256
+  }
+ }
+}

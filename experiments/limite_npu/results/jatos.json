@@ -1,0 +1,282 @@
+{
+ "base_jet_conv": {
+  "alms_est": 194,
+  "amostras": 30,
+  "arit": 199,
+  "dsp": 1,
+  "faixas": 1,
+  "intervalo": 6608,
+  "latencia": 6608,
+  "luts": 367,
+  "m10k": 8,
+  "mlab": 0,
+  "rede": "jet_conv",
+  "regs": 161,
+  "teste": "PASS",
+  "tipo": "hoje"
+ },
+ "base_jet_linear": {
+  "alms_est": 119,
+  "amostras": 30,
+  "arit": 126,
+  "dsp": 1,
+  "faixas": 1,
+  "intervalo": 100,
+  "latencia": 100,
+  "luts": 228,
+  "m10k": 1,
+  "mlab": 10,
+  "rede": "jet_linear",
+  "regs": 125,
+  "teste": "PASS",
+  "tipo": "hoje"
+ },
+ "base_jet_mlp_b": {
+  "alms_est": 149,
+  "amostras": 30,
+  "arit": 161,
+  "dsp": 1,
+  "faixas": 1,
+  "intervalo": 1132,
+  "latencia": 1132,
+  "luts": 286,
+  "m10k": 5,
+  "mlab": 0,
+  "rede": "jet_mlp_b",
+  "regs": 110,
+  "teste": "PASS",
+  "tipo": "hoje"
+ },
+ "base_jet_norm_lote": {
+  "alms_est": 170,
+  "amostras": 30,
+  "arit": 181,
+  "dsp": 1,
+  "faixas": 1,
+  "intervalo": 4288,
+  "latencia": 4288,
+  "luts": 330,
+  "m10k": 9,
+  "mlab": 0,
+  "rede": "jet_norm_lote",
+  "regs": 122,
+  "teste": "PASS",
+  "tipo": "hoje"
+ },
+ "jet_conv_mac_L4": {
+  "alms_est": 155,
+  "amostras": 12,
+  "arit": 125,
+  "bits_acc": 30,
+  "camadas": 4,
+  "dsp": 2,
+  "erro": [
+   0.009399969289112655,
+   0.33427116423768943
+  ],
+  "estresse": "PASS",
+  "faixas": 4,
+  "hoje": [
+   0.04652585173195362,
+   0.2370724020541839
+  ],
+  "intervalo": 2436,
+  "latencia": 2436,
+  "luts": 272,
+  "m10k": 7,
+  "mlab": 0,
+  "rede": "jet_conv",
+  "regs": 382,
+  "teste": "PASS",
+  "tipo": "mac"
+ },
+ "jet_conv_planos_L4": {
+  "alms_est": 141,
+  "amostras": 12,
+  "arit": 97,
+  "bits_acc": 24,
+  "camadas": 4,
+  "dsp": 0,
+  "erro": [
+   0.008428080124553261,
+   0.36552116423768943
+  ],
+  "estresse": "PASS",
+  "faixas": 4,
+  "hoje": [
+   0.04652585173195362,
+   0.2370724020541839
+  ],
+  "intervalo": 22415,
+  "latencia": 22415,
+  "luts": 373,
+  "m10k": 6,
+  "mlab": 0,
+  "rede": "jet_conv",
+  "regs": 200,
+  "teste": "PASS",
+  "tipo": "planos"
+ },
+ "jet_linear_mac_L1": {
+  "alms_est": 35,
+  "amostras": 12,
+  "arit": 30,
+  "bits_acc": 27,
+  "camadas": 1,
+  "dsp": 1,
+  "erro": [
+   0.009374581060135487,
+   0.0540850414031695
+  ],
+  "estresse": "PASS",
+  "faixas": 1,
+  "hoje": [
+   0.059418142437587605,
+   0.3615645259164866
+  ],
+  "intervalo": 153,
+  "latencia": 153,
+  "luts": 62,
+  "m10k": 2,
+  "mlab": 0,
+  "rede": "jet_linear",
+  "regs": 118,
+  "teste": "PASS",
+  "tipo": "mac"
+ },
+ "jet_linear_planos_L1": {
+  "alms_est": 39,
+  "amostras": 12,
+  "arit": 22,
+  "bits_acc": 21,
+  "camadas": 1,
+  "dsp": 0,
+  "erro": [
+   0.007251236619323972,
+   0.07616064583640725
+  ],
+  "estresse": "PASS",
+  "faixas": 1,
+  "hoje": [
+   0.059418142437587605,
+   0.3615645259164866
+  ],
+  "intervalo": 1192,
+  "latencia": 1192,
+  "luts": 82,
+  "m10k": 2,
+  "mlab": 0,
+  "rede": "jet_linear",
+  "regs": 76,
+  "teste": "PASS",
+  "tipo": "planos"
+ },
+ "jet_mlp_b_mac_L4": {
+  "alms_est": 142,
+  "amostras": 12,
+  "arit": 119,
+  "bits_acc": 29,
+  "camadas": 3,
+  "dsp": 2,
+  "erro": [
+   0.011162918871882376,
+   0.0927976496505254
+  ],
+  "estresse": "PASS",
+  "faixas": 4,
+  "hoje": [
+   0.12395792213718651,
+   1.348655734554109
+  ],
+  "intervalo": 472,
+  "latencia": 472,
+  "luts": 251,
+  "m10k": 4,
+  "mlab": 0,
+  "rede": "jet_mlp_b",
+  "regs": 348,
+  "teste": "PASS",
+  "tipo": "mac"
+ },
+ "jet_mlp_b_planos_L4": {
+  "alms_est": 119,
+  "amostras": 12,
+  "arit": 87,
+  "bits_acc": 22,
+  "camadas": 3,
+  "dsp": 0,
+  "erro": [
+   0.009919355877411462,
+   0.08209127145681805
+  ],
+  "estresse": "PASS",
+  "faixas": 4,
+  "hoje": [
+   0.12395792213718651,
+   1.348655734554109
+  ],
+  "intervalo": 3392,
+  "latencia": 3392,
+  "luts": 326,
+  "m10k": 3,
+  "mlab": 0,
+  "rede": "jet_mlp_b",
+  "regs": 175,
+  "teste": "PASS",
+  "tipo": "planos"
+ },
+ "jet_norm_lote_mac_L4": {
+  "alms_est": 139,
+  "amostras": 12,
+  "arit": 115,
+  "bits_acc": 28,
+  "camadas": 4,
+  "dsp": 2,
+  "erro": [
+   0.01255281347103505,
+   0.09645865103155549
+  ],
+  "estresse": "PASS",
+  "faixas": 4,
+  "hoje": [
+   0.058743455439566446,
+   0.49257145305491257
+  ],
+  "intervalo": 1492,
+  "latencia": 1492,
+  "luts": 246,
+  "m10k": 9,
+  "mlab": 0,
+  "rede": "jet_norm_lote",
+  "regs": 351,
+  "teste": "PASS",
+  "tipo": "mac"
+ },
+ "jet_norm_lote_planos_L4": {
+  "alms_est": 129,
+  "amostras": 12,
+  "arit": 91,
+  "bits_acc": 23,
+  "camadas": 4,
+  "dsp": 0,
+  "erro": [
+   0.012243622833025736,
+   0.08586007755546587
+  ],
+  "estresse": "PASS",
+  "faixas": 4,
+  "hoje": [
+   0.058743455439566446,
+   0.49257145305491257
+  ],
+  "intervalo": 12105,
+  "latencia": 12105,
+  "luts": 352,
+  "m10k": 6,
+  "mlab": 0,
+  "rede": "jet_norm_lote",
+  "regs": 187,
+  "teste": "PASS",
+  "tipo": "planos"
+ }
+}
