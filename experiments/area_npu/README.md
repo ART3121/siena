@@ -87,9 +87,9 @@ mais que o SAPHO. Com `block_depth` 1024 deu o mesmo, porque o `max_depth`
 só age numa memória que o Quartus reconheceu. Com a profundidade trocada à
 mão por 16384, a memória foi reconhecida, mas o Quartus não leu o
 `pesos.hex` (aviso crítico 127002) e a zerou; o mesmo aviso saía para
-`comandos.hex` em todas as rodadas. Com o arquivo renomeado para
-`pesos.mem`, ele o tomou por MIF e parou com erro: entregou o arquivo cru
-ao bloco de memória, que só lê MIF ou Intel HEX.
+`comandos.hex` em todas as compilações dessa rodada. Com o arquivo
+renomeado para `pesos.mem`, ele o tomou por MIF e parou com erro: entregou
+o arquivo cru ao bloco de memória, que só lê MIF ou Intel HEX.
 
 A causa era a escrita. O `ram.v` escrevia a memória com arquivo faixa por
 faixa, e isso levou o Quartus a um caminho de inferência que não converte
@@ -225,7 +225,84 @@ o erro contra o SAPHO é o da tabela.
 Com 18 bits, o Yosys gasta mais blocos que com 20 (30 contra 25). Pela
 conta das configurações do M10K, as duas larguras dão o mesmo número de
 blocos com 10944 palavras: 18 bits reduz os bits de memória em 10%, mas
-não os blocos. A largura recomendada é 20 bits.
+não os blocos. A largura recomendada é 20 bits. Com a memória de pesos em
+bancos (seção `block_depth`), o Yosys dá 25 M10K às duas: 674 LUTs com 20
+bits e 655 com 18.
+
+## Possibilidade: pesos em lógica
+
+Guardada para o futuro, a pedido do usuário (2026-12-12): deixar o
+usuário escolher se a memória de pesos vai para blocos de memória (M10K)
+ou para lógica (ALMs). Não implementado.
+
+A rodada com a escrita por faixa (seção `block_depth`) mediu sem querer a
+NPU de 1 MAC com os pesos em lógica, com o conteúdo certo: o Quartus
+montou a tabela dos pesos em ALMs a partir do `$readmemh`. Na FPGA da
+DE10-Nano (41910 ALMs e 553 M10K, o total que o Quartus informa para a
+5CSEBA6U23I7):
+
+| | ALMs | % dos ALMs | M10K | % dos M10K | Fmax (MHz) |
+|---|---|---|---|---|---|
+| NPU, pesos em lógica | 3730 | 8,9% | 3 | 0,5% | 77,9 |
+| SAPHO com a CNN em C± | 2521 | 6,0% | 50 | 9,0% | 32,9 |
+| NPU, pesos em bancos de ROM | 255 | 0,6% | 25 | 4,5% | 70,1 |
+
+Com os pesos em lógica, a NPU gasta mais ALMs que o SAPHO e menos M10K:
+qual dos dois é menor depende do peso dado a cada recurso. Em bancos de
+ROM ela é menor em todas as colunas.
+
+Contra a lógica, para a `tile_cnn`:
+
+- os M10K só servem para memória e ficam parados se ninguém os usa; os
+  ALMs servem a qualquer circuito do sistema (leitura do TileCal, SAPHO,
+  outra NPU);
+- não escala: em lógica um ALM guarda uns 64 bits, um M10K guarda 10240.
+  Os 218880 bits da `tile_cnn` levaram 3500 ALMs; uma rede 10 vezes maior
+  levaria uns 35 mil, quase a FPGA inteira (conta, não medida);
+- a área passa a depender dos valores dos pesos, porque a síntese
+  simplifica a tabela (zeros e padrões repetidos saem de graça): a mesma
+  rede retreinada daria outra área (dedução, não medido com outros pesos).
+  Em M10K a área depende só de quantos pesos há;
+- não serve à NPU carregável, que escreve os pesos pela porta de carga.
+
+A favor da lógica:
+
+- a Fmax: 77,9 MHz contra 70,1 dos bancos, com uma semente só em cada;
+- redes muito pequenas (abaixo);
+- quando os M10K estão ocupados por outro circuito.
+
+### O caso que motiva a opção: redes muito pequenas, como a do LAr
+
+O motivo principal para guardar a opção é o das redes muito pequenas. O
+exemplo à vista é uma rede do calorímetro de argônio líquido (LAr) do
+ATLAS com uns 200 pesos em 5 camadas. O número foi informado de passagem
+e não está confirmado, e o modelo ainda não está disponível.
+
+Com 200 pesos de 16 a 20 bits, a memória inteira tem de 3200 a 4000 bits:
+em lógica, de 50 a 63 ALMs pela conta de 64 bits por ALM. Num M10K, os
+mesmos pesos ocupam um bloco inteiro de 10240 bits, com mais da metade
+vazia. Numa rede desse tamanho a lógica deixa de ser o desperdício que é
+na `tile_cnn`: lá os pesos levaram 3500 ALMs, aqui levariam poucas
+dezenas, e o bloco fica livre para outro circuito.
+
+O argumento cresce se a mesma rede for replicada muitas vezes na mesma
+FPGA, como pede um detector com muitos canais lidos por FPGA: cada cópia
+com os pesos num M10K gastaria um bloco inteiro, e os blocos acabariam
+antes dos ALMs (dedução, não medido). Nesse caso a escolha entre lógica e
+M10K, ou uma memória de pesos compartilhada entre as cópias, decide
+quantos canais cabem.
+
+Não sabemos o que o Quartus escolhe sozinho para uma ROM de 200 palavras:
+a de comandos, de 8 palavras, ele já põe em lógica ("inappropriate RAM
+size"), e uma de 200 pode ir para M10K ou para MLAB. A chave tornaria a
+escolha explícita em vez de deixá-la ao Quartus. Para medir, falta a rede.
+
+### Como seria
+
+Uma chave em `[target]`, só com a rede fixa em memória, que põe na ROM de
+pesos o atributo de síntese que pede lógica (no Quartus,
+`romstyle = "logic"`; no Yosys, a conferir). Com isso a escolha deixa de
+depender de um acidente da descrição, como foi a escrita por faixa.
 
 ## O que falta medir
 
