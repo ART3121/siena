@@ -256,68 +256,9 @@ class Json(Display):
 # ---------------------------------------------------------------- the screen
 
 QUEIMADO = (0xC4, 0x57, 0x2B)     # burnt sienna, from docs/identidade/gera.py
-CRU = (0xE3, 0xA3, 0x68)          # raw sienna
 GREEN, RED = (0x5F, 0xA8, 0x5A), (0xD0, 0x4B, 0x3E)
 
-# the fan of the identity in its reduced form (gera.py, REDUZIDO: the one drawn up to 32 px), with the
-# gaps a little wider, so that five sectors still part at ten lines of a terminal
-FAN = dict(n=5, cx=392, r0=70, R=300, opening=90, gap=0.6, node=40)
-
-LETTERS = {
-    "S": ["███████╗", "██╔════╝", "███████╗", "╚════██║", "███████║", "╚══════╝"],
-    "I": ["██╗", "██║", "██║", "██║", "██║", "╚═╝"],
-    "E": ["███████╗", "██╔════╝", "█████╗  ", "██╔══╝  ", "███████╗", "╚══════╝"],
-    "N": ["███╗   ██╗", "████╗  ██║", "██╔██╗ ██║", "██║╚██╗██║", "██║ ╚████║", "╚═╝  ╚═══╝"],
-    "A": [" █████╗ ", "██╔══██╗", "███████║", "██╔══██║", "██║  ██║", "╚═╝  ╚═╝"],
-}
-NAME = [" ".join(LETTERS[c][i] for c in "SIENA") for i in range(6)]
-MOTTO = [[("S", "ynthesis of "), ("I", "nference "), ("E", "ngines")],
-         [("", "for "), ("N", "eural "), ("A", "cceleration")]]
 SPIN = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
-
-
-def mix(a, b, t):
-    return tuple(round(x + (y - x) * t) for x, y in zip(a, b))
-
-
-def fan_pixels(rows, ss=6):
-    """the fan and its node in pixels of half a line: a colour, "fg" for the node, or None"""
-    p = FAN
-    height, cy = rows * 2, 256.0
-    half = p["R"] * math.sin(math.radians(p["opening"] / 2))
-    x0, y0 = p["cx"] - p["R"], cy - half
-    k = height / (2 * half)
-    width = max(1, round((p["R"] + p["node"]) * k))
-    sector = p["opening"] / (p["n"] + (p["n"] - 1) * p["gap"])
-    pitch = sector * (1 + p["gap"])
-    first = 180 - p["opening"] / 2
-    middle = (p["n"] - 1) / 2
-    tones = [mix(QUEIMADO, CRU, (1 - abs(i - middle) / middle) ** 1.15) for i in range(p["n"])]
-    image = []
-    for py in range(height):
-        row = []
-        for px in range(width):
-            acc, hits, node = [0, 0, 0], 0, 0
-            for sy in range(ss):
-                for sx in range(ss):
-                    dx = x0 + (px + (sx + .5) / ss) / k - p["cx"]
-                    dy = cy - (y0 + (py + (sy + .5) / ss) / k)
-                    r = math.hypot(dx, dy)
-                    if r <= p["node"]:
-                        node += 1
-                    elif p["r0"] <= r <= p["R"]:
-                        i = (math.degrees(math.atan2(dy, dx)) % 360 - first) / pitch
-                        if 0 <= i < p["n"] and (i - int(i)) * pitch <= sector:
-                            acc = [a + c for a, c in zip(acc, tones[int(i)])]
-                            hits += 1
-            if node >= 0.4 * ss * ss:
-                row.append("fg")
-            elif hits >= 0.5 * ss * ss:
-                row.append(tuple(round(a / hits) for a in acc))
-            else:
-                row.append(None)
-        image.append(row)
-    return image
 
 
 class Term:
@@ -445,7 +386,6 @@ class Screen(Display):
         self.quit = threading.Event()
         self.paused = False
         self.size = None
-        self.fans = {}
         self.cursor_at = (1, 1)
         self.dirty = True
         s = self.t.style
@@ -598,83 +538,9 @@ class Screen(Display):
             out.append("\033[%sm%s\033[0m" % (style, text) if style else text)
         return "".join(out)
 
-    def fan(self, rows):
-        if rows not in self.fans:
-            image = fan_pixels(rows)
-            cells = []
-            for r in range(rows):
-                cells.append([self.cell(top, bottom) for top, bottom in zip(image[2 * r], image[2 * r + 1])])
-            self.fans[rows] = cells
-        return self.fans[rows]
-
-    def cell(self, top, bottom):
-        """two pixels in one character: the upper or lower half block, in fore- and background"""
-        c = self.t.colour
-        if not self.t.depth:
-            top, bottom = (None if top is None else "fg"), (None if bottom is None else "fg")
-        if not self.t.unicode:
-            return ("", " ") if top is None and bottom is None else (self.ACCENT if "fg" not in (top, bottom) else "", "#")
-        if top == bottom:
-            return ("", " ") if top is None else ("" if top == "fg" else c(top), "█")
-        if bottom is None:
-            return ("" if top == "fg" else c(top), "▀")
-        if top is None:
-            return ("" if bottom == "fg" else c(bottom), "▄")
-        if top == "fg":
-            return (c(bottom, 48), "▀")
-        if bottom == "fg":
-            return (c(top, 48), "▄")
-        return (self.t.style(c(top), c(bottom, 48)), "▀")
-
-    def name_row(self, i):
-        """one line of the big name: the blocks bold, their shadow faint"""
-        out, run, kind = [], "", None
-        for ch in NAME[i]:
-            k = "block" if ch in "█ " else "shadow"
-            if k != kind and run:
-                out.append((self.BOLD if kind == "block" else self.SOFT, run))
-                run = ""
-            run, kind = run + ch, k
-        out.append((self.BOLD if kind == "block" else self.SOFT, run))
-        return out
-
-    def motto(self, lines):
-        out = []
-        for words in lines:
-            row = []
-            for initial, rest in words:
-                if initial:
-                    row.append((self.ACCENT, initial))
-                row.append((self.SOFT, rest))
-            out.append(row)
-        return out
-
-    def banners(self, cols):
-        """the banners that fit the width, the largest first"""
-        out = []
-        if self.t.unicode and cols >= 64:
-            out += ["fan10", "fan8"]
-        if self.t.unicode and cols >= 45:
-            out.append("letters")
-        return out + ["line"]
-
-    def banner(self, kind):
-        if kind == "line":
-            return [[(self.ACCENT, "  SIENA"), (self.SOFT, "  Synthesis of Inference Engines for Neural Acceleration")]]
-        one_line = self.motto([MOTTO[0] + [("", " ")] + MOTTO[1]])
-        fan, at, motto = {"fan10": (self.fan(10), 1, (8, self.motto(MOTTO))),
-                          "fan8": (self.fan(8), 0, (7, one_line)),
-                          "letters": (None, 0, (7, one_line))}[kind]
-        height = len(fan) if fan else 8
-        out = []
-        for r in range(height):
-            row = [("", "  ")] + (fan[r] + [("", "   ")] if fan else [])
-            if at <= r < at + 6:
-                row += self.name_row(r - at)
-            elif motto[0] <= r < motto[0] + len(motto[1]):
-                row += [("", " ")] + motto[1][r - motto[0]]
-            out.append(row)
-        return out
+    def banner(self):
+        """the name in the colour of the project, and what it stands for"""
+        return [[(self.ACCENT, "  SIENA"), (self.SOFT, "  Synthesis of Inference Engines for Neural Acceleration")]]
 
     def rule(self, label, cols):
         g = self.glyphs["rule"]
@@ -800,12 +666,7 @@ class Screen(Display):
         for k in STEPS:
             middle += self.step_rows(k, now, cols)
         middle.append([])
-        # a question or the end takes the room it needs, the log of a step a few lines: the banner gives way
-        want = len(self.panel(cols, 1000)) if self.question or self.end else 6
-        for kind in self.banners(cols):
-            top = [[]] + self.banner(kind) + middle
-            if rows - len(top) - (0 if final else 1) >= want:
-                break
+        top = [[]] + self.banner() + middle
         room = max(3, rows - len(top) - 1)
         body = self.panel(cols, room)[:room]
         lines = top + body
