@@ -1,0 +1,34 @@
+\begin{table}[H]\centering\small
+\begin{tabular}{lrrrrrr}
+\toprule
+\cab{NPU} & \cab{ALMs est.} & \cab{DSP} & \cab{M10K} & \cab{ciclos} & \cab{MHz} & \cab{µs} \\
+\midrule
+atual, 1 multiplicador & 331 & 1 & 25 & 21\,147 & 47 & 451 \\
+atual, 4 multiplicadores & 963 & 4 & 31 & 5331 & 44 & 120 \\
+atual, 16 multiplicadores & 2874 & 16 & 59 & 1377 & 45 & 30,5 \\
+\midrule
+\texttt{p8\_L1} & 70 & 0 & 9 & 193\,898 & 93 & 2076 \\
+\texttt{p8\_L8} & 229 & 0 & 9 & 24\,995 & 116 & 216 \\
+\texttt{p10\_L1} & 79 & 0 & 11 & 234\,410 & 93 & 2531 \\
+\texttt{p10\_L1\_estreita} & 60 & 0 & 13 & 234\,410 & 112 & 2093 \\
+\texttt{p10\_L2} & 103 & 0 & 11 & 117\,638 & 101 & 1169 \\
+\texttt{p10\_L4} & 141 & 0 & 11 & 59\,252 & 110 & 539 \\
+\texttt{p10\_L8} & 239 & 0 & 11 & 30\,059 & 116 & 260 \\
+\texttt{p10\_L16} & 420 & 0 & 11 & 15\,443 & 113 & 137 \\
+\texttt{p15\_L1} & 85 & 0 & 16 & 326\,594 & 87 & 3771 \\
+\texttt{p15\_L8} & 246 & 0 & 16 & 41\,701 & 104 & 399 \\
+\midrule
+\texttt{m14\_L1} & 80 & 1 & 18 & 24\,599 & 100 & 245 \\
+\texttt{m14\_L2} & 100 & 1 & 18 & 12\,543 & 113 & 111 \\
+\texttt{m14\_L4} & 166 & 2 & 18 & 6515 & 114 & 57,3 \\
+\texttt{m14\_L8} & 300 & 4 & 24 & 3501 & 121 & 28,9 \\
+\texttt{m14\_L16} & 452 & 8 & 24 & 1994 & 114 & 17,5 \\
+\texttt{m14\_L32} & 865 & 16 & 24 & 1601 & 105 & 15,2 \\
+\texttt{m18\_L1} & 88 & 1 & 23 & 24\,599 & 101 & 244 \\
+\texttt{m18\_L4} & 184 & 2 & 23 & 6515 & 114 & 56,9 \\
+\texttt{m18\_L1\_perto} & 88 & 1 & 23 & 24\,599 & 101 & 244 \\
+\texttt{m18\_L4\_perto} & 184 & 2 & 23 & 6515 & 114 & 56,9 \\
+\bottomrule
+\end{tabular}
+\caption{NPUs da \texttt{tile\_cnn}. \texttt{p}: planos de bit; \texttt{m}: peso inteiro; o número é a quantização da tabela seguinte e \texttt{L} o número de faixas.\label{t:circ}}
+\end{table}

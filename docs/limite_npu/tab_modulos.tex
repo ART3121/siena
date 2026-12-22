@@ -1,0 +1,17 @@
+\begin{table}[H]\centering\small
+\begin{tabular}{lrrrr}
+\toprule
+\cab{parte} & \cab{atual} & \cab{p10\_L1} & \cab{p10\_L1\_estreita} & \cab{m18\_L1} \\
+\midrule
+controle, ponteiros e contadores & 124 & 44 & 45 & 41 \\
+viés, ReLU e saturação & 96 & 4 & 4 & 4 \\
+multiplicação e soma & 48 & 15 & 15 & 21 \\
+seleção do bloco de pesos & 44 & 18 & 4 & 27 \\
+entrada da memória de ativações & 19 & 0 & 0 & 0 \\
+registros de ligação e saída & 7 & 6 & 6 & 6 \\
+\midrule
+soma dos módulos & 338 & 87 & 74 & 99 \\
+\bottomrule
+\end{tabular}
+\caption{ALMs estimados de cada parte, com um multiplicador ou uma faixa. A soma passa do total da tabela~\ref{t:circ} porque aqui a síntese não junta lógica de partes vizinhas.\label{t:mod}}
+\end{table}
