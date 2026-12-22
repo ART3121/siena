@@ -1,8 +1,9 @@
-"""O HITS ligado direto ao circuito de fluxo da tile_cnn, sem o SAPHO: uma amplitude por cruzamento.
+"""O HITS ligado direto ao circuito de fluxo de uma rede, sem o SAPHO: uma amplitude por cruzamento.
 
 Uso, da raiz do projeto:
 
-    python3 experiments/hits_online/hits_stream.py [--ocupacao N] [--orbitas N] [--relogio MHZ] ...
+    python3 experiments/hits_online/hits_stream.py [--rede PASTA] [--ocupacao N] [--orbitas N]
+        [--relogio MHZ] ...
 
 Dois relógios, que na placa sairiam do mesmo PLL:
 
@@ -14,9 +15,11 @@ Dois relógios, que na placa sairiam do mesmo PLL:
   K x 40 MHz (--relogio; o padrão, 200 MHz, dá K = 5)
       cross_sample  traz cada amostra para o relógio rápido e marca in_valid,
                     exatamente a cada K ciclos
-      net_tile_cnn  o circuito do modo stream do siena (siena/dataflow_stream.py):
-                    guarda as 7 últimas amostras e dá uma amplitude por
-                    amostra, com latência fixa
+      net_REDE      o circuito do modo stream do siena (siena/dataflow_stream.py)
+                    da rede de --rede (padrão: networks/tile_cnn): guarda as
+                    W últimas amostras (7 na tile_cnn) e dá uma amplitude por
+                    amostra, com latência fixa. A primeira camada tem de ser
+                    uma conv1D de um canal: uma amostra por cruzamento
 
 Sem gatilho e sem fila: toda amostra entra e toda janela sai, nada se perde.
 O processador não está no caminho dos dados.
@@ -31,16 +34,20 @@ amplitude). Depois, este script confere:
      medida contra a prevista por siena/dataflow_stream.py;
   2. que cada palavra de entrada é a amostra do HITS do cruzamento certo;
   3. cada saída, bit a bit, contra o modelo de referência (siena/reference.py,
-     com as larguras de cada camada, a conta do modo stream) na janela das 7
+     com as larguras de cada camada, a conta do modo stream) na janela das W
      últimas entradas, por uma cópia em numpy do modelo, conferida antes
      contra ele;
   4. a amplitude contra a energia verdadeira, nos cruzamentos com acerto e em
      todos (verdade zero onde não houve acerto), ao lado da amostra central e
      do ajuste à forma do pulso do HITS.
 
+Numa rede de pesos aleatórios (as de experiments/redes_pequenas), os itens 1
+a 3 valem e o 4 não mede nada: a saída dela não é uma energia.
+
 Grava experiments/hits_online/results/hits_stream.md e .json, uma linha por
 rodada (a rodada de mesmo nome é substituída). A pasta gerada (padrão
-build/hits_stream_kK) simula sozinha, como as do siena.
+build/hits_stream_kK para a tile_cnn, build/hits_stream_REDE_kK para outra)
+simula sozinha, como as do siena.
 """
 import argparse
 import json
@@ -67,7 +74,7 @@ MODULOS = ["sample_scale.v", "cross_sample.v"]
 
 # ---------------------------------------------------------------- geração
 
-def topo(nome, a, k, xb, yb, sb, fa, mult, plano):
+def topo(nome, rede, a, k, xb, yb, sb, fa, mult, plano):
     mif = ",\n".join("        .%s(\"hits/rtl/components/%s\")" % kv for kv in base.MIF.items())
     return "\n".join([
         "`timescale 1ns / 1ps",
@@ -77,8 +84,8 @@ def topo(nome, a, k, xb, yb, sb, fa, mult, plano):
         "//              edit. Online reconstruction with no processor: HITS",
         "//              makes the ADC samples of one channel on clk40, one per",
         "//              bunch crossing; sample_scale puts each in the input",
-        "//              scale of tile_cnn; cross_sample carries it to clk_f, %d" % k,
-        "//              times faster; and the stream circuit of tile_cnn",
+        "//              scale of the network; cross_sample carries it to clk_f,",
+        "//              %d times faster; and the stream circuit of %s" % (k, rede),
         "//              (siena/dataflow_stream.py, %d multipliers, %s) gives one" % (mult, plano),
         "//              amplitude per sample, every %d cycles of clk_f. The two" % k,
         "//              clocks must come from one PLL (see cross_sample).",
@@ -143,7 +150,7 @@ def topo(nome, a, k, xb, yb, sb, fa, mult, plano):
         "        .x_dst(x),",
         "        .valid_dst(x_valid)",
         "    );", "",
-        "    net_tile_cnn u_net (",
+        "    net_%s u_net (" % rede,
         "        .clk(clk_f),",
         "        .rst(rst_f),",
         "        .x(x),",
@@ -254,14 +261,21 @@ def gera(a):
     k = a.relogio // TAXA_MHZ
     if k < 3:
         raise SystemExit("cross_sample precisa de K >= 3: --relogio de %d MHz ou mais" % (3 * TAXA_MHZ))
-    rede = json.load(open(base.REDE / "rede_fixa.json", encoding="utf-8"))
+    pasta_rede = pathlib.Path(a.rede).resolve()
+    rede = json.load(open(pasta_rede / "rede_fixa.json", encoding="utf-8"))
     camadas = rede["camadas"]
-    nome = "hits_stream_k%d" % k
+    w, c = stream.input_shape(camadas[0])
+    if w < 2 or c != 1:
+        raise SystemExit("%s: a primeira camada tem de ser uma conv1D de um canal, uma amostra por cruzamento"
+                         % mostra(pasta_rede))
+    # a tile_cnn guarda o nome de antes
+    nome = ("hits_stream_k%d" % k if pasta_rede == base.REDE.resolve()
+            else "hits_stream_%s_k%d" % (pasta_rede.name, k))
     destino = pathlib.Path(a.saida).resolve() if a.saida else GERADO / nome
     clear_output(destino)
     destino = pasta_saida(destino, destino.name)
     # o circuito de fluxo, escrito pelo siena na própria pasta; o testbench dele, com janelas sintéticas, sai
-    _, formas, previsto = stream.write(base.REDE, k, a.relogio, TAXA_MHZ, a.multiplica, 1, out=destino)
+    _, formas, previsto = stream.write(pasta_rede, k, a.relogio, TAXA_MHZ, a.multiplica, 1, out=destino)
     for f in ("stream_tb.v", "stream_x.hex", "stream_y.hex"):
         (destino / f).unlink(missing_ok=True)
     fa = rede["fracao_ativacoes"]
@@ -273,12 +287,13 @@ def gera(a):
 
     fontes = base.copia_hits(destino, a.forma) + base.copia_modulos(destino, MODULOS)
     ncruz = a.orbitas * 3564
-    (destino / (nome + ".v")).write_text(topo(nome, a, k, xb, yb, sb, fa, mult, plano), encoding="utf-8")
+    (destino / (nome + ".v")).write_text(topo(nome, pasta_rede.name, a, k, xb, yb, sb, fa, mult, plano), encoding="utf-8")
     (destino / "hits_stream_tb.v").write_text(testbench(nome, ncruz, k, xb, yb, sb), encoding="utf-8")
     fecha_projeto(destino, fontes + ["net.v", nome + ".v"], nome, "hits_stream_tb.v")
     commit = base.commit_hits()
     marca = le_marca(destino)
-    marca["generated"] = {"by": "experiments/hits_online/hits_stream.py", "interval": k, "clock_mhz": a.relogio,
+    marca["generated"] = {"by": "experiments/hits_online/hits_stream.py", "network": a.rede,
+                          "interval": k, "clock_mhz": a.relogio,
                           "multipliers": mult, "plan": plano, "multiply": a.multiplica,
                           "predicted_latency": previsto, "hits_commit": commit, "occupancy": a.ocupacao,
                           "pedestal": a.pedestal, "crossings": ncruz, "shaper": a.forma,
@@ -356,8 +371,8 @@ def analisa(destino, rede, k, previsto, a):
         raise SystemExit("as entradas da rede não são as amostras do HITS em ordem")
     r["entrada_i_eh_cruzamento_i_mais"] = desloc
 
-    # 3. bit a bit: a saída j é a rede na janela das entradas j-6 a j (zeros antes da primeira)
-    ni, _ = stream.input_shape(camadas[0])          # as amostras da janela (7)
+    # 3. bit a bit: a saída j é a rede na janela das entradas j-W+1 a j (zeros antes da primeira)
+    ni, _ = stream.input_shape(camadas[0])          # as amostras da janela, W (7 na tile_cnn)
     xp = np.concatenate([np.zeros(ni - 1, dtype=np.int64), x])
     J = np.lib.stride_tricks.sliding_window_view(xp, ni)[:len(sai)]
     ref = rede_np(J, camadas)[:, 0]
@@ -375,8 +390,9 @@ def analisa(destino, rede, k, previsto, a):
     # 4. a amplitude contra a verdade
     h_adc, n_iso = base.resposta(list(hit), list(eng), list(amo - a.pedestal), 1.0)
     pico = int(np.argmax(h_adc))
-    forma = np.array([h_adc[pico + d] if 0 <= pico + d < len(h_adc) else 0.0 for d in range(-3, 4)])
-    altura = forma[3]
+    forma = np.array([h_adc[pico + d] if 0 <= pico + d < len(h_adc) else 0.0
+                      for d in range(-(ni // 2), ni - ni // 2)])
+    altura = forma[ni // 2]
     r.update(pico_cruzamentos=pico, altura_pico=float(altura), acertos_isolados=n_iso,
              forma_hits=[round(float(v / altura), 4) for v in forma])
     j = np.arange(len(sai))
@@ -415,24 +431,27 @@ def tabela(dados):
     def md(s):
         return "%.1f / %.1f" % (s["media"], s["dp"])
 
-    linhas = ["# O HITS ligado direto ao circuito de fluxo da tile_cnn", "",
+    linhas = ["# O HITS ligado direto ao circuito de fluxo de uma rede", "",
               "Escrito por experiments/hits_online/hits_stream.py. Sem processador e sem gatilho: o HITS dá uma",
               "amostra por cruzamento a 40 MHz, cross_sample a leva ao relógio rápido (K vezes 40 MHz) e o circuito",
               "do modo stream do siena dá uma amplitude por amostra. Tudo em simulação; nenhum relógio foi medido,",
               "e o circuito de fluxo nunca passou por posicionamento e roteamento.", "",
               "Erro da amplitude em contagens do ADC, contra a energia do acerto do HITS cujo pico é a amostra",
               "central da janela (zero quando não há). \"Com acerto\": só as janelas com acerto no centro. \"Todos\":",
-              "todos os cruzamentos, como o artigo da CNN conta (janelas de passo 1).", "",
-              "| rodada | pulso | relógio (MHz) | K | multiplicadores | ocupação | cruzamentos | saídas "
-              "| erros bit a bit | intervalo das saídas | latência (prevista) | com acerto: CNN | amostra central "
-              "| ajuste à forma | todos, RMS: CNN / central / ajuste |",
-              "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+              "todos os cruzamentos, como o artigo da CNN conta (janelas de passo 1). As redes de",
+              "experiments/redes_pequenas têm pesos aleatórios: nelas valem o ritmo, a latência e o bit a bit,",
+              "e as colunas de erro não medem nada.", "",
+              "| rodada | rede | pulso | relógio (MHz) | K | multiplicadores | ocupação | cruzamentos | saídas "
+              "| erros bit a bit | intervalo das saídas | latência (prevista) | com acerto: rede | amostra central "
+              "| ajuste à forma | todos, RMS: rede / central / ajuste |",
+              "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for n, d in dados.items():
         p, x = d["parametros"], d["resultado"]
         ca, to = x["com_acerto"], x["todos_os_cruzamentos"]
         iy = x["intervalo_saidas"]
-        linhas.append("| %s | %s | %d | %d | %d | %d | %d | %d | %d | %s | %d (%d) | %s | %s | %s | %.1f / %.1f / %.1f |" % (
-            n, p["forma"], p["relogio"], d["K"], d["multiplicadores"], p["ocupacao"], x["cruzamentos"],
+        linhas.append("| %s | %s | %s | %d | %d | %d | %d | %d | %d | %d | %s | %d (%d) | %s | %s | %s "
+                      "| %.1f / %.1f / %.1f |" % (
+            n, pathlib.Path(p.get("rede", "networks/tile_cnn")).name, p["forma"], p["relogio"], d["K"], d["multiplicadores"], p["ocupacao"], x["cruzamentos"],
             x["saidas"], x["erros_bit_a_bit"], ("%d" % iy[0]) if iy[0] == iy[1] else "%d a %d" % tuple(iy),
             x["latencia"], x["latencia_prevista"], md(ca["cnn"]), md(ca["amostra_central"]),
             md(ca["ajuste_forma_hits"]), to["cnn"]["rms"], to["amostra_central"]["rms"],
@@ -445,6 +464,7 @@ def tabela(dados):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    p.add_argument("--rede", default="networks/tile_cnn", help="a pasta da rede, com rede_fixa.json")
     p.add_argument("--relogio", type=int, default=200, help="o relógio rápido em MHz, múltiplo de 40 (K = relogio / 40)")
     p.add_argument("--multiplica", choices=["dsp", "lut"], default="dsp", help="os produtos em DSP ou em lógica")
     p.add_argument("--ocupacao", type=int, default=33, help="ocupação do HITS, em 1/65536 dos cruzamentos cheios")

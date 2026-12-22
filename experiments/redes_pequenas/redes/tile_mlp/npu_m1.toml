@@ -1,0 +1,7 @@
+# Escrito por experiments/redes_pequenas/cria_redes.py.
+[target]
+architecture = "npu"
+macs = 1
+
+[measure]
+fpga = "cyclone_v"
