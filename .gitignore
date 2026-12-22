@@ -1,5 +1,6 @@
-# Personal files kept next to the project: emails, attachments, the manifesto,
-# the YANC clone used for reference
+# Personal files kept next to the project: emails, attachments, the YANC clone
+# used for reference, and in local/docs/ the documents that are not published
+# (the study document, the papers, the readings): local/docs/README.md
 /local/
 
 # Downloaded datasets: where each one comes from is in the README
@@ -14,9 +15,6 @@
 .aurora8/
 *.fst
 *.vvp
-
-# The study document's LaTeX build folder
-/docs/siena/build/
 
 # Python
 __pycache__/
