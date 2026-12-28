@@ -243,10 +243,11 @@ class Display:
     def progress(self, done, total):
         pass
 
-    def choose(self, question, options, default=None, flag=None, notes=(), head=None):
-        """the index of the option chosen; options are (text, hint) pairs, `head` a line over them"""
+    def choose(self, question, options, default=None, flag=None, notes=(), head=None, split=None, compact=False):
+        """the index of the option chosen; options are (text, hint) pairs, `head` a line over them, `split` a
+        line before the first faint one, `compact` the steps on one line while it is asked"""
         if default is None:
-            found = [o[0] for o in options]
+            found = [text_of(o[0]) for o in options]
             raise SienaError("%s Found %s: give %s." % (question, " and ".join([", ".join(found[:-1]), found[-1]])
                                                        if len(found) > 1 else found[0], flag))
         return default
@@ -527,11 +528,12 @@ class Screen(Display):
         self.dirty = True
 
     # the questions
-    def choose(self, question, options, default=None, flag=None, notes=(), head=None):
+    def choose(self, question, options, default=None, flag=None, notes=(), head=None, split=None, compact=False):
         self.t.flush_keys()
         pick = default or 0
         with self.lock:
-            self.question = dict(kind="choose", text=question, options=options, pick=pick, notes=notes, head=head)
+            self.question = dict(kind="choose", text=question, options=options, pick=pick, notes=notes, head=head,
+                                 split=split, compact=compact)
             self.draw()
         while True:
             k = self.t.key()
@@ -544,7 +546,7 @@ class Screen(Display):
                     pick = int(k) - 1
                 elif k == "enter":
                     self.question = None
-                    self.note("           %s %s" % (question, options[pick][0].strip()))
+                    self.note("           %s %s" % (question, " ".join(text_of(options[pick][0]).split())))
                     self.draw()
                     return pick
                 self.question["pick"] = pick
@@ -689,27 +691,37 @@ class Screen(Display):
             out.append(self.rule("question", cols))
             out += [[("", "  " + line)] for line in textwrap.wrap(q["text"], max(20, cols - 4))]
             out += [[(self.SOFT, "  " + w)] for line in q["notes"] for w in textwrap.wrap(line, max(20, cols - 4))]
-            out.append([])
+            if not q.get("head"):
+                out.append([])
             if q["kind"] == "choose":
                 options = q["options"]
-                width = max(len(o[0]) for o in options)
+                width = max(len(text_of(o[0])) for o in options)
                 if q["head"]:
                     out.append([(self.SOFT, "    " + q["head"])])
                 below = []
-                for n, line in enumerate(options[q["pick"]][2] if len(options[q["pick"]]) > 2 else []):
-                    below += [[(self.BOLD if n == 0 else self.SOFT if n == 2 else self.ACCENT if n == 3 else "",
-                                "    " + w)]
-                              for w in textwrap.wrap(line, max(20, cols - 6))]
+                for item in options[q["pick"]][2] if len(options[q["pick"]]) > 2 else []:
+                    below += self.below_lines(item, cols)
                 below = [[]] + below if below else []
-                shown = max(1, room - len(out) - len(below))
+                faint = [i for i, o in enumerate(options) if len(o) > 3 and o[3] == "dim"]
+                split = faint[0] if faint and q.get("split") else None
+                shown = max(1, room - len(out) - len(below) - (split is not None))
                 first = min(max(0, q["pick"] - shown + 1), max(0, len(options) - shown))
+                if shown < len(options) and q["head"]:           # which of them the window shows
+                    out[-1] = out[-1] + [(self.SOFT, "   %d-%d of %d" % (first + 1, first + shown, len(options)))]
                 for i in range(first, min(len(options), first + shown)):
+                    if i == split:
+                        out.append([(self.SOFT, "    %s %s" % (self.glyphs["rule"] * 2, q["split"]))])
                     text, hint = options[i][:2]
                     chosen = i == q["pick"]
-                    dim = len(options[i]) > 3 and options[i][3] == "dim"
-                    out.append([(self.ACCENT, "  %s " % self.glyphs["arrow"]) if chosen else ("", "    "),
-                                (self.BOLD if chosen else self.SOFT if dim else "", text.ljust(width)),
-                                (self.ACCENT if chosen else self.SOFT, "   " + hint if hint else "")])
+                    dim = i in faint
+                    base = self.BOLD if chosen else self.SOFT if dim else ""
+                    if isinstance(text, list):
+                        segs = [(self.ACCENT if k == "accent" and not dim else
+                                 self.SOFT if k == "soft" and not chosen else base, t) for k, t in text]
+                    else:
+                        segs = [(base, text.ljust(width))]
+                    out.append([(self.ACCENT, "  %s " % self.glyphs["arrow"]) if chosen else ("", "    ")] + segs +
+                               [(self.ACCENT if chosen else self.SOFT, "   " + hint if hint else "")])
                 out += below
             else:
                 if q["default"]:
@@ -736,6 +748,24 @@ class Screen(Display):
             for line in list(self.lines)[-max(0, room - 1):]:
                 out.append([(self.SOFT, "  " + line)])
         return out
+
+    def styled(self, key):
+        return {"bold": self.BOLD, "soft": self.SOFT, "accent": self.ACCENT}.get(key, "")
+
+    def below_lines(self, item, cols):
+        """a line under the options: a list of (style, text) as it is; a text or a (style, text), wrapped"""
+        if isinstance(item, list):
+            return [[("", "    ")] + [(self.styled(k), t) for k, t in item]]
+        key, text = item if isinstance(item, tuple) else ("", item)
+        return [[(self.styled(key), "    " + w)] for w in textwrap.wrap(text, max(20, cols - 6))]
+
+    def steps_line(self, now):
+        """every step on one line, while a question needs the room"""
+        row = [("", " ")]
+        for key in STEPS:
+            pending = self.state[key][0] == "pending"
+            row += [("", " "), self.step_row(key, now)[1], ("", " "), (self.SOFT if pending else "", key), ("", " ")]
+        return row
 
     def guide_panel(self, cols):
         """what the folder needs: the files of each framework, side by side when they fit, then the notes"""
@@ -789,8 +819,11 @@ class Screen(Display):
         now = time.monotonic()
         middle = [[], [(self.SOFT, "  siena %s   folder " % __version__), ("", self.where())], []]
         if not self.full:
-            for k in STEPS:
-                middle += self.step_rows(k, now, cols)
+            if self.question and self.question.get("compact"):
+                middle.append(self.steps_line(now))
+            else:
+                for k in STEPS:
+                    middle += self.step_rows(k, now, cols)
             middle.append([])
         top = [[]] + self.banner() + middle
         room = max(3, rows - len(top) - 1)
@@ -967,9 +1000,11 @@ UNITS = {"luts": ("LUT", "LUTs"), "multipliers": ("multiplier", "multipliers"), 
          "m10k": ("memory block (M10K)", "memory blocks (M10K)"),
          "bram18": ("memory block (BRAM, 18 kb)", "memory blocks (BRAM, 18 kb)"),
          "mlab": ("MLAB of memory in logic", "MLABs of memory in logic"), "lutram": ("LUT as memory", "LUTs as memory")}
-PROFILES = {"smallest": ("The smallest", "uses the least of the FPGA, and takes the most cycles"),
-            "balanced": ("Balanced", "in the middle, in size and in cycles"),
-            "fastest": ("The fastest", "takes the fewest cycles, and uses the most of the FPGA")}
+
+
+def text_of(text):
+    """an option's text: a text, or a list of (style, text)"""
+    return "".join(t for _, t in text) if isinstance(text, list) else text
 
 
 def plural(n, one, many=None):
@@ -977,29 +1012,26 @@ def plural(n, one, many=None):
 
 
 def describe(row):
-    """a target in plain words: its name, a shorter one for the list, and what it is"""
+    """a target in plain words: its name, a shorter one for the tables, and what it is"""
     k = row["keys"]
     if row["architecture"] == "dataflow":
-        m = k.get("multipliers")
-        return ("Dataflow, %s" % plural(m, "multiplier"), "Dataflow, %s" % plural(m, "multiplier"),
-                "One block of hardware per layer, chained like an assembly line: while a layer works on a sample, "
-                "the layer before it already takes the next one. %s, spread over the layers; the weights are fixed "
-                "in the hardware." % plural(m, "multiplier").capitalize())
-    npu = "A small processor (NPU) computes the layers one after the other, "
+        m = plural(k.get("multipliers"), "multiplier")
+        return ("Dataflow, " + m, "Dataflow, " + m,
+                "One block of hardware per layer, in an assembly line: a new sample goes in before the last one "
+                "comes out. The weights are fixed in the hardware.")
     if k.get("compress_weights"):
         d = k.get("decode_bits", 1)
         return ("NPU, 1 multiplier, compressed weights, %s a cycle" % plural(d, "bit"),
-                "NPU, compressed weights, %s a cycle" % plural(d, "bit"),
-                npu + "with one multiplier. The weights are kept compressed, without loss, and unpacked as they are "
-                "used, %s a cycle: less memory, more cycles." % plural(d, "bit"))
+                "NPU, compressed, %d bit%s/cycle" % (d, "" if d == 1 else "s"),
+                "A small processor (NPU) with the weights kept compressed, without loss, and unpacked %s a cycle "
+                "as they are used: less memory, more cycles." % plural(d, "bit"))
     if k.get("skip_zeros"):
-        return ("NPU, 1 multiplier, skipping the zero weights", "NPU, skipping the zero weights",
-                npu + "with one multiplier, and skips the weights that are zero: fewer cycles when many are.")
-    m = k.get("macs", 1)
-    return ("NPU, %s" % plural(m, "multiplier"), "NPU, %s" % plural(m, "multiplier"),
-            npu + "with %s; the weights are in memory. Its logic does not grow with the network, and each "
-            "sample waits for the one before it." % ("one multiplier" if m == 1 else "%d multipliers working "
-                                                    "together" % m))
+        return ("NPU, 1 multiplier, skipping the zero weights", "NPU, skipping zero weights",
+                "A small processor (NPU) that skips the weights that are zero: fewer cycles when many are.")
+    m = plural(k.get("macs", 1), "multiplier")
+    return ("NPU, " + m, "NPU, " + m,
+            "A small processor (NPU) that computes one layer after the other, with the weights in memory: it "
+            "grows little with the network.")
 
 
 def cost(row, fields):
@@ -1008,13 +1040,17 @@ def cost(row, fields):
     return "%s; %s per sample" % (", ".join(area), plural(explore.cycles(row), "cycle"))
 
 
-def detail(row, fields, name, tags=(), beaten_by=None):
-    """the lines under a highlighted option: what the target is, what it costs and, when another target
-    beats it in everything, that one"""
-    lines = ["%s%s" % (name, ": the %s" % " and the ".join(tags) if tags else ""), cost(row, fields),
-             describe(row)[2] + " (%s in the table of siena explore)" % row["target"]]
+def detail(row, fields, name, tags=(), beaten_by=None, in_table=False):
+    """the lines under a highlighted option: its name (and the profiles it is), what it costs (not in the
+    table, whose row has the numbers), what it is and, when another target beats it in everything, that
+    one. A line is a text, a (style, text) pair, or a list of them that is not wrapped"""
+    lines = [[("bold", name)] + ([("accent", "   " + ", ".join(tags))] if tags else [])]
+    if not in_table:
+        lines.append(("", cost(row, fields)))
+    lines.append(("soft", describe(row)[2]))
     if beaten_by:
-        lines.append("Beaten in everything by %s: %s." % (describe(beaten_by)[0], cost(beaten_by, fields)))
+        lines.append(("", "Beaten in everything by %s: %d LUTs, %s." % (
+            describe(beaten_by)[1], beaten_by["area"]["luts"], plural(explore.cycles(beaten_by), "cycle"))))
     return lines
 
 
@@ -1046,47 +1082,62 @@ def choose_target(ui, data, prefer):
     if len(marked) == 1 and not beaten:
         return marked[0]
     cycles = "measured in simulation" if data.get("tested") else "predicted by the generator"
-    options = [(PROFILES[names[0]][0] + "".join(" and %s" % n for n in names[1:]), PROFILES[names[0]][1],
-                detail(rows[i], fields, describe(rows[i])[0])) for names, i in profiles]
     table = mostra(pathlib.Path(data["network"]) / "build" / explore.FOLDER / explore.TABLE)
+    tags = collections.defaultdict(list)
+    for names, i in profiles:
+        tags[i] += names
+
+    # what matters most: one row a profile, with its target, LUTs and cycles
+    labels = ["best in all" if len(names) == 3 else ", ".join(names) for names, _ in profiles]
+    total = len(marked) + len(beaten)
+    labels.append("see all %d" % total)
+    lw = max(len(x) for x in labels)
+    names_ = [describe(rows[i])[1] for _, i in profiles]
+    nw = max(len(x) for x in names_)
+    luts = ["%d LUTs" % rows[i]["area"]["luts"] for _, i in profiles]
+    cyc = [plural(explore.cycles(rows[i]), "cycle") for _, i in profiles]
+    uw, cw = max(len(x) for x in luts), max(len(x) for x in cyc)
+    options = [([("", labels[n].ljust(lw)), ("", "  " + names_[n].ljust(nw)), ("soft", "  " + luts[n].rjust(uw)),
+                 ("soft", "  " + cyc[n].rjust(cw))], "", detail(rows[i], fields, describe(rows[i])[0]))
+               for n, (_, i) in enumerate(profiles)]
     if beaten:
-        every = ("the %d worth choosing, then the %d another beats in everything" % (len(marked), len(beaten)),
-                 "First the %d targets no other beats in size and in cycles at once; then the %d that another "
-                 "target beats in everything, to compare or to try. The whole table is in %s."
+        every = ("%d worth choosing, %d beaten in everything" % (len(marked), len(beaten)),
+                 "Every target, side by side: first the %d that no other beats in size and in cycles at once, "
+                 "then the %d that another beats in everything. The whole table is in %s."
                  % (len(marked), len(beaten), table))
     else:
-        every = ("every target worth choosing, and what each one is",
-                 "No target beats another in everything here: all %d are worth choosing. The whole table is in %s."
-                 % (len(marked), table))
-    options.append(("See all %d" % (len(marked) + len(beaten)), every[0], [every[1]]))
+        every = ("every one worth choosing", "Every target, side by side: no one beats another in everything "
+                 "here. The whole table is in %s." % table)
+    options.append(([("", labels[-1].ljust(lw)), ("soft", "  " + every[0])], "", [("soft", every[1])]))
     default = next(k for k, (names, _) in enumerate(profiles) if prefer in names)
     k = ui.choose("What matters most for this accelerator?", options, default,
-                  notes=["Area by Yosys; cycles per sample %s." % cycles])
+                  notes=["LUTs by Yosys; cycles per sample %s." % cycles], compact=True)
     if k < len(profiles):
         return profiles[k][1]
 
+    # every target: the table of siena explore, the slowest first, the beaten ones last
     def slow_first(i):
         return -explore.cycles(rows[i]), recommend_key(rows, fields, marked, i)
     order = sorted(marked, key=slow_first)
     worse = sorted(beaten, key=slow_first)
-    tags = collections.defaultdict(list)
-    for names, i in profiles:
-        tags[i] += names
-    head = ["what it is"] + [SHORT.get(f, f) for f in fields] + ["cycles"]
+    head = [""] + [SHORT.get(f, f) for f in fields] + ["cycles"]
     cells = [[describe(rows[i])[1]] + [str(rows[i]["area"][f]) for f in fields] + [str(explore.cycles(rows[i]))]
              for i in order + worse]
     widths = [max(len(c[n]) for c in cells + [head]) for n in range(len(head))]
 
-    def line(c):
-        return "  ".join(c[n].ljust(widths[n]) if n == 0 else c[n].rjust(widths[n]) for n in range(len(c)))
-    options = [(line(c), ", ".join(tags.get(i, [])), detail(rows[i], fields, describe(rows[i])[0], tags.get(i, [])))
+    def numbers(c):
+        return "".join("  " + c[n].rjust(widths[n]) for n in range(1, len(c)))
+
+    def row_of(c, i):
+        return [("accent" if tags.get(i) else "", c[0].ljust(widths[0])), ("", numbers(c))]
+    options = [(row_of(c, i), "", detail(rows[i], fields, describe(rows[i])[0], tags.get(i, []), in_table=True))
                for c, i in zip(cells, order)]
-    options += [(line(c), "beaten", detail(rows[i], fields, describe(rows[i])[0], beaten_by=rows[beaten[i]]
-                                           if beaten[i] is not None else None), "dim")
+    options += [(row_of(c, i), "", detail(rows[i], fields, describe(rows[i])[0], beaten_by=rows[beaten[i]]
+                                          if beaten[i] is not None else None, in_table=True), "dim")
                 for c, i in zip(cells[len(order):], worse)]
-    k = ui.choose("Which one? From the slowest to the fastest%s:" % (
-                  ", then those another target beats in everything" if worse else ""), options,
-                  order.index(profiles[default][1]), head=line(head))
+    k = ui.choose("Every target, the slowest first; in colour, the ones suggested.", options,
+                  order.index(profiles[default][1]), head=" " * widths[0] + numbers(head),
+                  split="beaten in everything by another", compact=True)
     return (order + worse)[k]
 
 

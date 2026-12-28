@@ -315,34 +315,32 @@ explored targets (as `siena init --pick` does; the table stays) and runs
 progress and ends with where the Verilog is and how to connect it;
 everything the steps said is in `build/start.log`.
 
-The screen, halfway through, for a PyTorch network of 105 parameters (the
+The screen at the choice, for the jet tagger of `networks/jet_tagger` (the
 line with the name of SIENA, above it, is left out here):
 
 ```
-  ✓ model     rede.py:Rede, weights pesos.pt, samples amostras.npy
-  ✓ prepare   FW = 6, FA = 2: 0.244% of the outputs' spread, against floating point  (2 s)
-  ✓ explore   9 targets, 7 worth choosing  (13 s)
-  ⠼ choose
-  · generate
-  · test
-  · measure
+  ✓ model  ✓ prepare  ✓ explore  ⠋ choose  · generate  · test  · measure
 
   ── question ─────────────────────────────────────────────────────────
   What matters most for this accelerator?
-  Area by Yosys; cycles per sample predicted by the generator.
+  LUTs by Yosys; cycles per sample predicted by the generator.
 
-    The smallest   uses the least of the FPGA, and takes the most cycles
-  › Balanced       in the middle, in size and in cycles
-    The fastest    takes the fewest cycles, and uses the most of the FPGA
-    See all 9      the 7 worth choosing, then the 2 another beats in everything
+    smallest    NPU, compressed, 1 bit/cycle    479 LUTs  41746 cycles
+  › balanced    Dataflow, 16 multipliers       3869 LUTs    356 cycles
+    fastest     Dataflow, 256 multipliers     23777 LUTs     24 cycles
+    see all 13  12 worth choosing, 1 beaten in everything
 
-    Dataflow, 12 multipliers
-    1263 LUTs, 12 multipliers; 12 cycles per sample
-    One block of hardware per layer, chained like an assembly line: while a
-    layer works on a sample, the layer before it already takes the next one.
-    12 multipliers, spread over the layers; the weights are fixed in the
-    hardware. (handshake_12 in the table of siena explore)
+    Dataflow, 16 multipliers
+    3869 LUTs, 16 multipliers, 12 memory blocks (M10K); 356 cycles per sample
+    One block of hardware per layer, in an assembly line: a new sample goes
+    in before the last one comes out. The weights are fixed in the hardware.
 ```
+
+"see all" is the table of `siena explore` on the screen: one row a target,
+with its LUTs, multipliers, memory and cycles, the slowest first; the three
+suggested in colour; and, under a line, those another target beats in
+everything, faint. While the choice is open, the steps go on one line, to
+leave the room to the table.
 
 The arrows (or `j` and `k`) move, a digit jumps to that option, Enter
 accepts, Tab completes a path, and Ctrl+C stops at any step, the terminal
