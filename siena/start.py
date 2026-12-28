@@ -58,20 +58,36 @@ FPGA_NAMES = {"cyclone_v": "Cyclone V (Intel, Altera)", "kintex_ultrascale": "Ki
 
 # ---------------------------------------------------------------- what the folder needs
 
-GUIDE_TITLE = "What siena start needs, in this folder or where you point it"
-GUIDE = [
-    ("model", "Keras: a .keras, a .h5 saved whole, or a .json with its .h5 weights. PyTorch: the .py with the "
-              "network class, and its weights (.pt) from torch.save(model.state_dict(), ...)"),
-    ("samples", "a few hundred inputs of the model, shaped as it takes them: .npy, .npz (X, and y for a "
-                "classification) or .csv. They choose the bits and become the test"),
-    ("PyTorch", "siena runs the .py, so its training goes under if __name__ == \"__main__\":. Torch comes with "
-                "install.sh --pytorch"),
-    ("layers", "Dense or Linear, Conv1D, batch normalization, average pooling; ReLU, ReLU6, hard tanh, hard "
-               "sigmoid, leaky ReLU of slope 1/2, 1/4...; softmax at the end. Not yet: sigmoid, tanh, LSTM, GRU, "
-               "Conv2D, branches"),
-    ("more", "docs/guide.md in the repository of siena, \"Your first network\". This shows once, when a folder "
-             "has no model, and with siena start --guide"),
+GUIDE_TITLE = "A trained network and samples of its input, with any names:"
+GUIDE_FILES = [
+    ("PyTorch", [("model.py", "the network class"), ("model.pt", "its weights"),
+                 ("samples.npy", "a few hundred inputs")]),
+    ("Keras", [("model.keras", "network and weights"), ("samples.npy", "a few hundred inputs")]),
 ]
+GUIDE_NOTES = [                       # (label, lines), a line is (style, text) pairs: "code" or plain
+    ("layers", [[("", "Dense, Linear, Conv1D, ReLU, average pooling, batch norm")]]),
+    ("not yet", [[("", "sigmoid, tanh, LSTM, GRU, Conv2D, branches")]]),
+    (None, []),
+    ("PyTorch", [[("", "the training under "), ("code", 'if __name__ == "__main__":')],
+                 [("", "the weights by "), ("code", 'torch.save(model.state_dict(), "model.pt")')]]),
+    (None, []),
+    ("more", [[("", 'docs/guide.md, "Your first network"')],
+              [("code", "siena start --guide"), ("", " shows this again")]]),
+]
+
+
+def guide_lines():
+    """the guide as plain lines, for --plain and start.log"""
+    out = [GUIDE_TITLE]
+    for kind, rows in GUIDE_FILES:
+        for i, (name, what) in enumerate(rows):
+            out.append("  %-9s %-13s %s" % (kind if i == 0 else "", name, what))
+    for label, lines in GUIDE_NOTES:
+        for i, line in enumerate(lines):
+            out.append("  %-9s %s" % (label if i == 0 else "", "".join(t for _, t in line)))
+    return out
+
+
 SEEN = "start-guide-seen"             # in the data folder of siena, next to its OSS CAD Suite
 
 
@@ -219,11 +235,10 @@ class Display:
     def say(self, line):
         self.note(line)
 
-    def guide(self, title, items):
-        """what the folder needs, before the steps: (label, text) pairs"""
-        self.note(title)
-        for label, text in items:
-            self.note("  %-8s %s" % (label, text))
+    def guide(self):
+        """what the folder needs, before the steps"""
+        for line in guide_lines():
+            self.note(line)
 
     def progress(self, done, total):
         pass
@@ -272,12 +287,9 @@ class Plain(Display):
         super().say(line)
         print(line, flush=True)
 
-    def guide(self, title, items):
-        super().guide(title, items)
-        print(title)
-        for label, text in items:
-            print(textwrap.fill(text, 100, initial_indent="  %-9s" % label, subsequent_indent=" " * 11))
-        print(flush=True)
+    def guide(self):
+        super().guide()
+        print("\n".join(guide_lines()) + "\n", flush=True)
 
     def finish(self, summary):
         for label, text in summary["lines"]:
@@ -301,9 +313,12 @@ class Json(Display):
     def progress(self, done, total):
         self.emit(event="progress", step=self.active, done=done, total=total)
 
-    def guide(self, title, items):
-        super().guide(title, items)
-        self.emit(event="guide", title=title, items=[dict(label=k, text=t) for k, t in items])
+    def guide(self):
+        super().guide()
+        self.emit(event="guide", title=GUIDE_TITLE,
+                  files={kind: [dict(name=n, what=w) for n, w in rows] for kind, rows in GUIDE_FILES},
+                  notes=[dict(label=label, text=" ".join("".join(t for _, t in line) for line in lines))
+                         for label, lines in GUIDE_NOTES if label])
 
     def finish(self, summary):
         self.emit(event="end", status="ready" if summary["ok"] else "failed",
@@ -535,12 +550,12 @@ class Screen(Display):
                 self.question["pick"] = pick
                 self.draw()
 
-    def guide(self, title, items):
-        Display.guide(self, title, items)
+    def guide(self):
+        Display.guide(self)
         self.t.flush_keys()
         with self.lock:
             self.full = True
-            self.question = dict(kind="guide", text=title, items=items)
+            self.question = dict(kind="guide")
             self.draw()
         try:
             while self.t.key() not in ("enter", " "):
@@ -669,13 +684,7 @@ class Screen(Display):
         out = []
         q = self.question
         if q and q["kind"] == "guide":
-            out.append(self.rule("first time", cols))
-            out.append([(self.BOLD, "  " + q["text"])])
-            out.append([])
-            for label, text in q["items"]:
-                for i, w in enumerate(textwrap.wrap(text, max(20, cols - 13))):
-                    out.append([(self.ACCENT, "  %-9s" % (label if i == 0 else "")), ("", w)])
-            return out
+            return self.guide_panel(cols)
         if q:
             out.append(self.rule("question", cols))
             out += [[("", "  " + line)] for line in textwrap.wrap(q["text"], max(20, cols - 4))]
@@ -726,6 +735,34 @@ class Screen(Display):
             out.append(self.rule(self.active, cols))
             for line in list(self.lines)[-max(0, room - 1):]:
                 out.append([(self.SOFT, "  " + line)])
+        return out
+
+    def guide_panel(self, cols):
+        """what the folder needs: the files of each framework, side by side when they fit, then the notes"""
+        out = [self.rule("what the folder needs", cols), [], [("", "  " + GUIDE_TITLE)], []]
+        name_w = max(len(n) for _, rows in GUIDE_FILES for n, _ in rows) + 2
+        left_w = name_w + max(len(w) for _, rows in GUIDE_FILES[:1] for _, w in rows) + 4
+        files = lambda rows, i: [(self.BOLD, rows[i][0].ljust(name_w)), (self.SOFT, rows[i][1])] \
+            if i < len(rows) else []
+        if 4 + left_w + name_w + max(len(w) for _, rows in GUIDE_FILES for _, w in rows) <= cols \
+                and len(GUIDE_FILES) == 2:
+            (k1, r1), (k2, r2) = GUIDE_FILES
+            out.append([("", "    "), (self.ACCENT, k1.ljust(left_w)), (self.ACCENT, k2)])
+            for i in range(max(len(r1), len(r2))):
+                left = files(r1, i)
+                pad = left_w - sum(len(t) for _, t in left)
+                out.append([("", "    ")] + left + [("", " " * pad)] + files(r2, i))
+        else:
+            for n, (kind, rows) in enumerate(GUIDE_FILES):
+                out += ([[]] if n else []) + [[("", "    "), (self.ACCENT, kind)]]
+                out += [[("", "    ")] + files(rows, i) for i in range(len(rows))]
+        out.append([])
+        for label, lines in GUIDE_NOTES:
+            if label is None:
+                out.append([])
+            for i, line in enumerate(lines):
+                out.append([(self.SOFT, "  %-10s" % (label if i == 0 else ""))] +
+                           [(self.BOLD if style == "code" else "", text) for style, text in line])
         return out
 
     def hint(self):
@@ -1063,7 +1100,7 @@ def run(a, ui, folder):
     empty = not has_net and not a.model and not (folder.is_dir() and models(folder))
     first = ui.interactive and not guide_seen().exists()
     if getattr(a, "guide", False) or empty or first:
-        ui.guide(GUIDE_TITLE, GUIDE)
+        ui.guide()
         if ui.interactive:
             try:
                 guide_seen().parent.mkdir(parents=True, exist_ok=True)
