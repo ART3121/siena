@@ -529,4 +529,4 @@ case ":$PATH:" in
 esac
 printf '  %sDone.%s Next, in a folder with the trained model and samples of its input:\n\n' "$B" "$R"
 printf '    %s%s start my_net%s\n\n' "$A" "$(short "$cmd")" "$R"
-printf '  %sthe guide: https://github.com/%s/blob/main/docs/guide.md%s\n\n' "$D" "$repo" "$R"
+printf '  %sthe guide: https://github.com/%s/blob/main/docs/guide.md#your-first-network%s\n\n' "$D" "$repo" "$R"

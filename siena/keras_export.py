@@ -1,6 +1,7 @@
 """A Keras model read straight from its files, without Keras: the network in floating point (rede.json).
 
     open_model(MODEL.keras)              Keras 3: one file
+    open_model(MODEL.h5)                 one HDF5 file with both, as model.save("MODEL.h5") writes it
     open_model(MODEL.json, WEIGHTS.h5)   Keras 2: the architecture and the weights apart
 
 Needs numpy and h5py (the weights are HDF5). The layers it takes:
@@ -135,16 +136,46 @@ def weights_keras3(h5, name, kind, paths=None):
     return {n: group[str(i)][()].astype(np.float64) for i, n in enumerate(names)}
 
 
+H5 = (".h5", ".hdf5")
+
+
+def whole_h5(h5py, path):
+    """the architecture kept in an HDF5 model file (model.save("MODEL.h5")), or None: a file of weights only
+    has no model_config"""
+    try:
+        with h5py.File(path, "r") as f:
+            text = f.attrs.get("model_config")
+    except OSError:
+        return None
+    if text is None:
+        return None
+    return json.loads(text.decode("utf-8") if isinstance(text, bytes) else text)
+
+
+def open_whole_h5(h5py, model):
+    """a model saved whole in one HDF5 file: the architecture in the attribute model_config, the weights in
+    the group model_weights (the optimizer's, when kept, are in another group and are not read)"""
+    config = whole_h5(h5py, model)
+    if config is None:
+        raise SienaError("%s holds weights only, not the architecture: give the architecture too (MODEL.json, with "
+                         "--weights %s), or save the model whole (model.save(\"MODEL.keras\"))" % (model.name, model.name))
+    h5 = h5py.File(model, "r")
+    group = h5["model_weights"] if "model_weights" in h5 else h5
+    return config, lambda name, kind: weights_in(group, name), model.name
+
+
 def open_model(model, weights=None):
     """the model's configuration, a function weights(name, kind) and where it came from"""
     h5py = need("h5py")
     model = pathlib.Path(model)
     if not model.exists():
         raise SienaError("%s does not exist" % model)
+    if weights is None and model.suffix.lower() in H5:
+        return open_whole_h5(h5py, model)
     if weights is None:
         if model.suffix != ".keras":
-            raise SienaError("%s: give a Keras 3 file (.keras), or a Keras 2 architecture (.json) with its weights "
-                             "(--weights WEIGHTS.h5)" % model.name)
+            raise SienaError("%s: give a Keras 3 file (.keras), a model saved whole in one .h5, or a Keras 2 "
+                             "architecture (.json) with its weights (--weights WEIGHTS.h5)" % model.name)
         try:
             z = zipfile.ZipFile(model)
             config = json.loads(z.read("config.json"))

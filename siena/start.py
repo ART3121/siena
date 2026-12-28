@@ -1,13 +1,16 @@
 """siena start: one screen in the terminal that takes a trained model, or a network already in fixed
 point, to an accelerator checked bit for bit, asking along the way.
 
-    siena start [FOLDER] [--model M] [--weights W] [--data D] [--fpga F] [--prefer P] [--fresh]
+    siena start [FOLDER] [--model M] [--weights W] [--data D] [--fpga F] [--prefer P] [--fresh] [--guide]
                 [--plain | --json]
 
-FOLDER is the network folder (default: the current one). The steps are the commands of siena:
+FOLDER is the network folder (default: the current one). The first time it runs, and whenever the folder has
+no model nor a network in fixed point (or with --guide), it shows first what the folder needs (GUIDE). The
+steps are the commands of siena:
 
   model     the trained model and its samples, found in FOLDER: asked when there are several, or
-            none. When FOLDER already has rede_fixa.json, the question is whether to keep it
+            none. When FOLDER already has rede_fixa.json, the question is whether to keep it. A PyTorch
+            .py that seems to train at its top level (pycheck.py) is not run before asking
   prepare   siena prepare: the network in fixed point (rede_fixa.json), the fraction bits chosen
   explore   siena explore: the targets worth trying, generated and synthesized for the FPGA asked;
             the last exploration is used again while the network and the FPGA are the same
@@ -29,6 +32,7 @@ switched to them) and the keys are read with termios or msvcrt.
 import collections
 import contextlib
 import datetime
+import importlib.util
 import io
 import json
 import math
@@ -41,7 +45,7 @@ import textwrap
 import threading
 import time
 
-from . import __version__, config, explore, flow
+from . import __version__, config, explore, flow, pycheck, tools
 from .config import FILE, NETWORK
 from .paths import SienaError, mostra
 
@@ -50,6 +54,29 @@ TIMED = {"prepare", "explore", "generate", "test", "measure"}       # the others
 LOG = "start.log"
 OTHER = "start.toml"
 FPGA_NAMES = {"cyclone_v": "Cyclone V (Intel, Altera)", "kintex_ultrascale": "Kintex UltraScale (AMD, Xilinx)"}
+
+
+# ---------------------------------------------------------------- what the folder needs
+
+GUIDE_TITLE = "What siena start needs, in this folder or where you point it"
+GUIDE = [
+    ("model", "Keras: a .keras, a .h5 saved whole, or a .json with its .h5 weights. PyTorch: the .py with the "
+              "network class, and its weights (.pt) from torch.save(model.state_dict(), ...)"),
+    ("samples", "a few hundred inputs of the model, shaped as it takes them: .npy, .npz (X, and y for a "
+                "classification) or .csv. They choose the bits and become the test"),
+    ("PyTorch", "siena runs the .py, so its training goes under if __name__ == \"__main__\":. Torch comes with "
+                "install.sh --pytorch"),
+    ("layers", "Dense or Linear, Conv1D, batch normalization, average pooling; ReLU, ReLU6, hard tanh, hard "
+               "sigmoid, leaky ReLU of slope 1/2, 1/4...; softmax at the end. Not yet: sigmoid, tanh, LSTM, GRU, "
+               "Conv2D, branches"),
+    ("more", "docs/guide.md in the repository of siena, \"Your first network\". This shows once, when a folder "
+             "has no model, and with siena start --guide"),
+]
+SEEN = "start-guide-seen"             # in the data folder of siena, next to its OSS CAD Suite
+
+
+def guide_seen():
+    return tools.own_oss_cad().parent / SEEN
 
 
 # ---------------------------------------------------------------- what is in the folder
@@ -101,12 +128,28 @@ def torch_classes(p):
         return []
 
 
+def keras_whole(p):
+    """a Keras model saved whole in one HDF5 file, and not a file of weights only"""
+    try:
+        import h5py
+    except ImportError:
+        return False
+    from .keras_export import whole_h5
+    try:
+        return whole_h5(h5py, p) is not None
+    except ValueError:
+        return False
+
+
 def models(folder):
-    """the trained models in a folder: (path, kind), kind keras, keras2 or pytorch"""
+    """the trained models in a folder: (path, kind), kind keras, kerash5, keras2 or pytorch"""
     out = []
-    for p in files(folder, {".keras", ".json", ".py"}):
+    for p in files(folder, {".keras", ".json", ".py", ".h5", ".hdf5"}):
         if p.suffix == ".keras":
             out.append((p, "keras"))
+        elif p.suffix.lower() in (".h5", ".hdf5"):
+            if keras_whole(p):
+                out.append((p, "kerash5"))
         elif p.suffix == ".json" and keras2(p):
             out.append((p, "keras2"))
         elif p.suffix == ".py" and torch_classes(p):
@@ -121,7 +164,8 @@ def model_file(model):
 
 
 def kind_of(model):
-    return {".py": "pytorch", ".json": "keras2"}.get(model_file(model).suffix.lower(), "keras")
+    return {".py": "pytorch", ".json": "keras2", ".h5": "kerash5", ".hdf5": "kerash5"}.get(
+        model_file(model).suffix.lower(), "keras")
 
 
 def unique(paths):
@@ -175,6 +219,12 @@ class Display:
     def say(self, line):
         self.note(line)
 
+    def guide(self, title, items):
+        """what the folder needs, before the steps: (label, text) pairs"""
+        self.note(title)
+        for label, text in items:
+            self.note("  %-8s %s" % (label, text))
+
     def progress(self, done, total):
         pass
 
@@ -222,6 +272,13 @@ class Plain(Display):
         super().say(line)
         print(line, flush=True)
 
+    def guide(self, title, items):
+        super().guide(title, items)
+        print(title)
+        for label, text in items:
+            print(textwrap.fill(text, 100, initial_indent="  %-9s" % label, subsequent_indent=" " * 11))
+        print(flush=True)
+
     def finish(self, summary):
         for label, text in summary["lines"]:
             print("%-10s %s" % (label, text))
@@ -243,6 +300,10 @@ class Json(Display):
 
     def progress(self, done, total):
         self.emit(event="progress", step=self.active, done=done, total=total)
+
+    def guide(self, title, items):
+        super().guide(title, items)
+        self.emit(event="guide", title=title, items=[dict(label=k, text=t) for k, t in items])
 
     def finish(self, summary):
         self.emit(event="end", status="ready" if summary["ok"] else "failed",
@@ -377,6 +438,7 @@ class Screen(Display):
         super().__init__()
         self.t = Term()
         self.folder = folder
+        self.full = False                         # the panel takes the room of the steps (the guide)
         self.state = {k: ["pending", "", None, None] for k in STEPS}     # status, detail, start, seconds
         self.lines = collections.deque(maxlen=400)
         self.bar = None
@@ -471,6 +533,22 @@ class Screen(Display):
                     self.draw()
                     return pick
                 self.question["pick"] = pick
+                self.draw()
+
+    def guide(self, title, items):
+        Display.guide(self, title, items)
+        self.t.flush_keys()
+        with self.lock:
+            self.full = True
+            self.question = dict(kind="guide", text=title, items=items)
+            self.draw()
+        try:
+            while self.t.key() not in ("enter", " "):
+                pass
+        finally:
+            with self.lock:
+                self.full = False
+                self.question = None
                 self.draw()
 
     def text(self, question, default=None, flag=None, notes=(), check=None):
@@ -590,6 +668,14 @@ class Screen(Display):
     def panel(self, cols, room):
         out = []
         q = self.question
+        if q and q["kind"] == "guide":
+            out.append(self.rule("first time", cols))
+            out.append([(self.BOLD, "  " + q["text"])])
+            out.append([])
+            for label, text in q["items"]:
+                for i, w in enumerate(textwrap.wrap(text, max(20, cols - 13))):
+                    out.append([(self.ACCENT, "  %-9s" % (label if i == 0 else "")), ("", w)])
+            return out
         if q:
             out.append(self.rule("question", cols))
             out += [[("", "  " + line)] for line in textwrap.wrap(q["text"], max(20, cols - 4))]
@@ -644,6 +730,8 @@ class Screen(Display):
 
     def hint(self):
         q = self.question
+        if q and q["kind"] == "guide":
+            return [(self.SOFT, "  Enter continues   Ctrl+C quits")]
         if q and q["kind"] == "choose":
             return [(self.SOFT, "  up/down or 1-%d choose   Enter accepts   Ctrl+C quits" % len(q["options"]))]
         if q:
@@ -663,9 +751,10 @@ class Screen(Display):
     def compose(self, cols, rows, final):
         now = time.monotonic()
         middle = [[], [(self.SOFT, "  siena %s   folder " % __version__), ("", self.where())], []]
-        for k in STEPS:
-            middle += self.step_rows(k, now, cols)
-        middle.append([])
+        if not self.full:
+            for k in STEPS:
+                middle += self.step_rows(k, now, cols)
+            middle.append([])
         top = [[]] + self.banner() + middle
         room = max(3, rows - len(top) - 1)
         body = self.panel(cols, room)[:room]
@@ -730,7 +819,7 @@ def ask_file(ui, found, question, flag, kinds, notes=(), allow_none=False):
     return pathlib.Path(os.path.expanduser(ui.text(question, None, flag, notes, path_check(kinds))))
 
 
-KINDS = {"keras": "Keras 3", "keras2": "Keras 2", "pytorch": "PyTorch"}
+KINDS = {"keras": "Keras 3", "kerash5": "Keras, one .h5", "keras2": "Keras 2", "pytorch": "PyTorch"}
 SAMPLES = {".npy", ".npz", ".csv"}
 
 
@@ -746,12 +835,31 @@ def find_model(ui, folder, a):
             model = found[ui.choose("Which trained model?", [(mostra(p), KINDS[k]) for p, k in found],
                                     None, "--model")][0]
         else:
-            model = ui.text("No trained model in %s. Where is it?" % mostra(folder), None, "--model",
-                            ["A Keras 3 file (.keras), a Keras 2 architecture (.json, its .h5 next to it) "
-                             "or the .py that defines a PyTorch model (its .pt next to it)."],
-                            path_check({".keras", ".json", ".py"}))
+            notes = ["A Keras file (.keras, or a .h5 saved whole), a Keras 2 architecture (.json, its .h5 next to "
+                     "it) or the .py that defines a PyTorch model (its .pt next to it)."]
+            books = files(folder, {".ipynb"}) if folder.is_dir() else []
+            if books:
+                notes.append("%s: a notebook, which siena does not read. From it, save a Keras model whole "
+                             "(model.save(\"model.keras\")), or copy the class of a PyTorch network into a .py "
+                             "next to its weights." % ", ".join(p.name for p in books[:3]))
+            model = ui.text("No trained model in %s. Where is it?" % mostra(folder), None, "--model", notes,
+                            path_check({".keras", ".json", ".py", ".h5", ".hdf5"}))
             model = model if ".py:" in model else os.path.expanduser(model)
     kind, file = kind_of(model), model_file(model)
+
+    if kind == "pytorch" and importlib.util.find_spec("torch") is None:
+        from .prepare import NO_TORCH
+        raise SienaError("%s: %s" % (file.name, NO_TORCH))
+    if kind == "pytorch":
+        trains = pycheck.training_at_top(file)
+        if trains and ui.choose(
+                "%s seems to train the network when it runs (line %d: %s). siena runs the file to build the "
+                "network, so the training would run again." % (file.name, trains[0], trains[1][:60]),
+                [("stop here", "put the training under if __name__ == \"__main__\":"),
+                 ("run it anyway", "the training runs again before the network is read")], 0) == 0:
+            raise SienaError("%s trains the network at its top level (line %d): put the training under "
+                             "if __name__ == \"__main__\":, or run siena prepare, which runs the file as it is"
+                             % (file.name, trains[0]))
 
     if kind == "pytorch" and ".py:" not in str(model):
         names = torch_classes(file)
@@ -765,7 +873,7 @@ def find_model(ui, folder, a):
         model = "%s:%s" % (file, name)
 
     weights = a.weights
-    if kind != "keras" and not weights:
+    if kind in ("keras2", "pytorch") and not weights:
         kinds = {".h5", ".hdf5"} if kind == "keras2" else {".pt", ".pth"}
         found = files(file.parent, kinds, depth=1)
         same = [p for p in found if p.stem.startswith(file.stem)]
@@ -950,9 +1058,21 @@ def run(a, ui, folder):
     if folder.exists() and not folder.is_dir():
         raise SienaError("%s is not a folder" % folder)
 
+    # what the folder needs: the first time on a screen, when it has nothing, or when asked
+    has_net = (folder / NETWORK).exists()
+    empty = not has_net and not a.model and not (folder.is_dir() and models(folder))
+    first = ui.interactive and not guide_seen().exists()
+    if getattr(a, "guide", False) or empty or first:
+        ui.guide(GUIDE_TITLE, GUIDE)
+        if ui.interactive:
+            try:
+                guide_seen().parent.mkdir(parents=True, exist_ok=True)
+                guide_seen().write_text("siena start showed what a network folder needs\n", encoding="utf-8")
+            except OSError:
+                pass
+
     # model
     ui.step("model", "run", "looking in %s" % mostra(folder))
-    has_net = (folder / NETWORK).exists()
     prepare_it = True
     if has_net and not a.model:
         found = models(folder) if folder.is_dir() else []

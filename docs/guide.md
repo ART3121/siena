@@ -295,8 +295,9 @@ mkdir my_cnn && cp networks/tile_cnn/modelo_cnn.keras pulsos.npy my_cnn/
 siena start my_cnn
 ```
 
-It finds the model (a `.keras`; a Keras 2 `.json` with its `.h5` next to it;
-or a `.py` with a class of `torch.nn.Module`, with its `.pt`) and the samples
+It finds the model (a `.keras`; a `.h5` saved whole; a Keras 2 `.json` with
+its `.h5` next to it; or a `.py` with a class of `torch.nn.Module`, with its
+`.pt`) and the samples
 (`.npy`, `.npz` or `.csv`, in the folder or next to the model). It asks only
 what it cannot tell: which file, when there are several; where they are,
 when there are none (Tab completes the path); and which FPGA. Then it runs
@@ -315,7 +316,7 @@ progress and ends with where the Verilog is and how to connect it;
 everything the steps said is in `build/start.log`.
 
 The screen, halfway through, for a PyTorch network of 105 parameters (the
-name of SIENA, drawn large above it, is left out here):
+line with the name of SIENA, above it, is left out here):
 
 ```
   ✓ model     rede.py:Rede, weights pesos.pt, samples amostras.npy
@@ -346,9 +347,16 @@ name of SIENA, drawn large above it, is left out here):
 The arrows (or `j` and `k`) move, a digit jumps to that option, Enter
 accepts, Tab completes a path, and Ctrl+C stops at any step, the terminal
 as it was. A PyTorch model is read by running it, so `siena start` has to
-run where torch is: install siena in the environment of the training (from
-the clone, `uv pip install --python ENV/bin/python -e .`) and
-run `ENV/bin/siena start`.
+run where torch is: install siena with torch (`install.sh --pytorch`), or in
+the environment of the training (from the clone, `uv pip install --python
+ENV/bin/python -e .`) and run `ENV/bin/siena start`. A `.py` that seems to
+train at its top level, out of `if __name__ == "__main__":`, is not run
+before `siena start` asks; out of a terminal it stops there.
+
+The first time `siena start` runs in a terminal, and whenever the folder has
+no model nor `rede_fixa.json`, it shows first what the folder needs: the
+files of a model, the samples, and the layers taken
+([your first network](#your-first-network)). `--guide` shows it again.
 
 A folder that already has `rede_fixa.json` keeps it, unless you choose to
 prepare it again, and an exploration that still holds for the network and
@@ -367,7 +375,7 @@ smallest` or `--prefer fastest` puts Enter on another of the three, and out
 of a terminal builds it.
 
 Every answer can come from an option: `--model`, `--weights`, `--data`,
-`--fpga`, `--prefer`, and `--fresh` to explore again. With `--plain`, or when
+`--fpga`, `--prefer`, `--fresh` to explore again, and `--guide`. With `--plain`, or when
 the output is not a terminal, nothing is asked: the answers come from the
 options or the defaults, and a question with no default stops with the
 option that answers it. `--json` writes one JSON object per line (`step`,
@@ -376,10 +384,93 @@ its own way.
 
 ## 3. Bring your own network
 
+### Your first network
+
+The shortest way in: a folder with the trained model and a few hundred
+samples of its input, and `siena start` in it. The first time it runs, and
+whenever the folder has no model, `siena start` shows first what the folder
+needs; `siena start --guide` shows it again.
+
+For Keras:
+
+```
+my_net/
+  model.keras      model.save("model.keras"), after the training
+  samples.npy      np.save("samples.npy", X_test[:500])
+```
+
+The single file of `model.save("model.h5")` works too, and so does the pair
+of `model.to_json()` and `model.save_weights("weights.h5")`.
+
+For PyTorch:
+
+```
+my_net/
+  model.py         the class of the network; the training under if __name__ == "__main__":
+  weights.pt       torch.save(model.state_dict(), "weights.pt")
+  samples.npy      np.save("samples.npy", X_test[:500])
+```
+
+with a `model.py` like this one:
+
+```python
+import numpy as np
+import torch
+import torch.nn as nn
+
+
+class MyNet(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.hidden = nn.Linear(16, 32)
+        self.out = nn.Linear(32, 5)
+
+    def forward(self, x):
+        return self.out(torch.relu(self.hidden(x)))
+
+
+if __name__ == "__main__":
+    model = MyNet()
+    ...                                    # read the data and train
+    torch.save(model.state_dict(), "weights.pt")
+    np.save("samples.npy", X_test[:500])
+```
+
+Then `siena start` in the folder. A PyTorch model needs siena installed with
+torch: `install.sh --pytorch` ([section 1](#1-install)).
+
+What gets in the way most often:
+
+| What | Why, and what to do |
+|---|---|
+| the network is in a notebook (`.ipynb`) | siena does not read notebooks. Keras: `model.save("model.keras")` in the notebook. PyTorch: copy the class into a `.py`, and save the weights and the samples from the notebook |
+| the training runs when the `.py` runs | siena runs the file to build the class, so the training would run again, and its data are seldom where siena runs it: put it under `if __name__ == "__main__":`. `siena start` asks before running such a file, and `siena prepare` warns |
+| `torch.save(model, "x.pt")`, the whole object | save the `state_dict`: `torch.save(model.state_dict(), "weights.pt")`. A checkpoint, a dict with the `state_dict` under `model_state_dict` or `state_dict`, is read as it is |
+| the class takes arguments, `MyNet(16, 32, 5)` | `siena start` asks how to build it: type the call, `MyNet(16, 32, 5)` |
+| a sigmoid at the end, for two classes | train without it: `BCEWithLogitsLoss` in PyTorch, `from_logits=True` in Keras. The output is then the logit, and the class is whether it is above 0 |
+| sigmoid or tanh inside the network, LSTM, GRU, Conv2D, a sum of branches | not taken yet ([what SIENA accepts](#what-siena-accepts)); hard sigmoid and hard tanh are |
+
+**A network written with an AI assistant.** Paste this into the request,
+before the network is written:
+
+> Write the network in PyTorch: the class in a .py file, deriving from
+> nn.Module and built without arguments, and the training under
+> `if __name__ == "__main__":`. At the end of the training, save the weights
+> with `torch.save(model.state_dict(), "weights.pt")` and about 500 test
+> inputs with `np.save("samples.npy", X_test[:500])`. Use only nn.Linear,
+> nn.Conv1d (no dilation or groups; padding 0, or "same" with stride 1 and an
+> odd kernel), nn.BatchNorm1d, nn.ReLU (or nn.ReLU6, nn.Hardtanh,
+> nn.Hardsigmoid, nn.LeakyReLU with a slope of 0.5, 0.25, 0.125...),
+> nn.AvgPool1d, nn.Flatten and nn.Dropout, and a softmax only at the output.
+> No sigmoid, tanh, LSTM, GRU or Conv2d, and forward is a chain of layers,
+> with no sum of branches and no concatenation. For a binary classification,
+> use BCEWithLogitsLoss, with no sigmoid in the model.
+
 ### What SIENA accepts
 
 A Keras model (Keras 3: one `.keras` file; Keras 2: `model.json` and
-`weights.h5`) made of these layers:
+`weights.h5`, or the single `.h5` of `model.save("model.h5")`) made of these
+layers:
 
 | Layer | Notes |
 |---|---|
@@ -448,6 +539,7 @@ as each one keeps it.
 
 ```sh
 siena prepare NETWORK --model MODEL.keras --data DATA
+siena prepare NETWORK --model MODEL.h5 --data DATA
 siena prepare NETWORK --model MODEL.json --weights WEIGHTS.h5 --data DATA
 siena prepare NETWORK --model model.py:MyNet --weights weights.pt --data DATA
 ```
@@ -472,8 +564,10 @@ them.
 built without arguments; a call (`MyNet(7)`) or a variable that already is
 the model also work, and without `--weights` the weights are the ones that
 object has. Give it only a file of yours, and keep the training in it under
-`if __name__ == "__main__":`, or it runs again. It needs torch: run `siena
-prepare` (or `siena start`) in the environment where the model was trained.
+`if __name__ == "__main__":`, or it runs again (`siena prepare` warns when it
+finds the training at the top level of the file). It needs torch: install
+siena with it (`install.sh --pytorch`), or run `siena prepare` (or `siena
+start`) in the environment where the model was trained.
 Before anything
 else, the network it read is computed on 256 random inputs and compared with
 the model itself; if they differ, it stops.
@@ -951,7 +1045,9 @@ measured yet.
 | `siena prepare needs numpy` (or `h5py`) | they come with siena: install it again (`uv tool install --editable .`), or `pip install numpy h5py` where siena runs |
 | `layer X: ... is not supported` (or `layer X has activation ...`) | the model has a layer or an activation SIENA does not take: the message lists the ones it takes |
 | `... has samples of N values, and the model takes M` | the data is not the model's input: one sample per row, as the model takes it in training |
-| `a PyTorch model needs torch` | run `siena prepare` or `siena start` in the environment where the model was trained, with siena installed there, or install torch |
+| `a PyTorch model needs torch, and siena was installed without it` | run `install.sh` again with `--pytorch`, or run `siena prepare` or `siena start` in the environment where the model was trained, with siena installed there |
+| `X.py seems to train the network when it runs` | the training is at the top level of the file, and would run again when siena builds the class: put it under `if __name__ == "__main__":` ([your first network](#your-first-network)) |
+| `X.h5 holds weights only, not the architecture` | a Keras 2 file of `save_weights`: give the architecture too (`--model model.json --weights X.h5`), or save the model whole |
 | `Which trained model? Found a.keras and b.keras: give --model.` | `siena start` asks nothing out of a terminal, or with `--plain` or `--json`: give the option the message names |
 | the screen of `siena start` shows odd characters, or colors you do not want | `siena start --plain` prints lines instead of the screen; `NO_COLOR=1` leaves the colors out |
 | `Unable to load dependency HDF5`, while installing | the Python has no ready package of h5py, and pip tried to build it: use a Python from 3.11 to 3.14 ([section 1](#1-install)) |

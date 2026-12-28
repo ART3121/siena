@@ -98,6 +98,9 @@ it cannot find alone:
 siena start my_net        # prepare, explore, choose, generate, test, measure
 ```
 
+What the folder needs, for Keras and for PyTorch, and what most often gets
+in the way: [your first network](docs/guide.md#your-first-network).
+
 The same steps, one at a time:
 
 ```sh

@@ -259,6 +259,8 @@ def parser():
     s.add_argument("--prefer", choices=("balanced", "smallest", "fastest"), help="the target chosen first: "
                    "fewest LUTs times cycles, fewest LUTs, or fewest cycles (default: balanced)")
     s.add_argument("--fresh", action="store_true", help="explore again even when the last exploration holds")
+    s.add_argument("--guide", action="store_true", help="show first what the folder needs (shown on its own the first "
+                   "time, and when the folder has no model)")
     view = s.add_mutually_exclusive_group()
     view.add_argument("--plain", action="store_true", help="lines instead of the screen, and nothing asked")
     view.add_argument("--json", action="store_true", help="one JSON object per line (step, say, progress, end), "

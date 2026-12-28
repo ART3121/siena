@@ -4,9 +4,10 @@
 
 writes FOLDER/rede.json (the network in floating point, read from the model) and FOLDER/rede_fixa.json
 (the network in fixed point, with its test samples), the files every target of the network reads.
-MODEL is a Keras file (.keras, or .json with --weights WEIGHTS.h5), read by keras_export.py with numpy
-and h5py and not Keras; or a PyTorch model, MODEL.py:NAME with --weights WEIGHTS.pt, read by
-torch_export.py, which needs torch and runs MODEL.py.
+MODEL is a Keras file (.keras; a .h5 saved whole, as model.save("MODEL.h5") writes it; or .json with
+--weights WEIGHTS.h5), read by keras_export.py with numpy and h5py and not Keras; or a PyTorch model,
+MODEL.py:NAME with --weights WEIGHTS.pt, read by torch_export.py, which needs torch and runs MODEL.py
+(pycheck.py warns first when MODEL.py seems to train at its top level).
 
 What happens:
 
@@ -53,7 +54,7 @@ import math
 import pathlib
 import re
 
-from . import keras_export
+from . import keras_export, pycheck
 from .keras_export import need
 from .paths import SienaError, mostra
 from .reference import ativacoes_lidas, camada as reference_layer
@@ -145,13 +146,17 @@ def is_pytorch(model):
     return ".py:" in m or m.endswith(".py")
 
 
+NO_TORCH = ("a PyTorch model needs torch, and siena was installed without it: run install.sh again with --pytorch "
+            "(from a clone: uv tool install --editable \".[pytorch]\"; with pip: pip install torch, in the "
+            "environment of siena)")
+
+
 def load_torch():
     """torch_export, or a message that says what is missing"""
     try:
         import torch  # noqa: F401
     except ImportError:
-        raise SienaError("a PyTorch model needs torch: run siena prepare in the environment where the model was "
-                         "trained, or install it (`pip install torch`, or siena with \".[pytorch]\")") from None
+        raise SienaError(NO_TORCH) from None
     from . import torch_export
     return torch_export
 
@@ -344,6 +349,11 @@ def prepare(folder, model, weights=None, data=None, fw=None, fa=None, word=None,
     raw = labels = checked = None
     if pytorch:
         torch_export = load_torch()
+        file = pathlib.Path(str(model).split(".py:")[0] + ".py" if ".py:" in str(model) else str(model))
+        trains = pycheck.training_at_top(file)
+        if trains:
+            say("warning    %s seems to train the network when it runs (line %d: %s), and it runs now to build the "
+                "network: keep the training under if __name__ == \"__main__\":" % (file.name, trains[0], trains[1][:60]))
         raw, labels = read_data(data)
         shape_from_data = shape is None
         shape = tuple(raw.shape[1:]) if shape_from_data else tuple(shape)

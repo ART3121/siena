@@ -377,7 +377,7 @@
         Write-Host ''
         Write-Styled "    $A$cmd start my_net$R"
         Write-Host ''
-        Write-Styled "  ${D}the guide: https://github.com/$repo/blob/main/docs/guide.md$R"
+        Write-Styled "  ${D}the guide: https://github.com/$repo/blob/main/docs/guide.md#your-first-network$R"
         Write-Host ''
     } catch {
         if ("$($_.Exception.Message)" -ne 'siena-install-stop') {
