@@ -33,9 +33,7 @@ The [user guide](docs/guide.md#7-which-architecture-and-how-large) explains
 both and how to choose.
 
 Every accelerator is checked bit for bit in simulation; area comes from
-Yosys and, for a few accelerators, from Quartus. The full pre-project
-report, with every measurement, is in Portuguese in
-[`docs/notes/pre_projeto.md`](docs/notes/pre_projeto.md).
+Yosys.
 
 ## Getting started
 
@@ -145,13 +143,11 @@ SIENA's own hardware and what SIENA generates never share a folder.
 | `hardware/modules/dataflow/stream/` | the dataflow with `input = "stream"`: `stream_layer` (one layer) and its pieces (`stream_*`, `mac_tree`, `delay`) |
 | `hardware/modules/sapho/` | the link of a SAPHO processor, outside the accelerator: `link_sapho` and its pieces (`link_*`), used with `host = "sapho"` |
 | `hardware/tb/` | testbenches of the modules; `vectors/` is written by `tools/gera_vetores.py` |
-| `build/` | **what SIENA generates** (not in git), next to each configuration (`networks/NAME/build/`) or, for the research scripts, at the root: one folder per accelerator, with its `siena.json` (sources, top module, testbench, interface) and a copy, in `modules/`, of the modules of `hardware/modules/` it uses. A folder can be sent alone: it simulates and synthesizes without the repository |
+| `build/` | **what SIENA generates** (not in git), next to each configuration (`networks/NAME/build/`): one folder per accelerator, with its `siena.json` (sources, top module, testbench, interface) and a copy, in `modules/`, of the modules of `hardware/modules/` it uses. A folder can be sent alone: it simulates and synthesizes without the repository |
 | `siena/` | **the `siena` package and command**. The generators, one module per architecture and option: `npu_compiler` (sizing, commands, the loadable NPU), `npu_writer` (the NPU top), `npu_fixed` (the network fixed in memory), `rice` (the code of the compressed weights), `npu_sapho` (on a SAPHO processor), `dataflow_handshake`, `dataflow_stream`. Around them: `prepare`, `keras_export` and `torch_export` (a Keras or PyTorch model to fixed point), `interface` (how to connect, and `siena_io`), `explore`, the reference model, simulation, synthesis, tool discovery, the configuration and the command line; `templates/` holds the testbenches it fills |
-| `tools/` | the scripts that prepared the networks of this repository before `siena prepare` (`quantiza_rede`, `quantiza_janelas`; `exporta_keras` and `exporta_pytorch` now call the package), `pulsos_tile` (data for the example of the guide), and the vectors of the hand-written testbenches |
-| `experiments/` | research: demos that sweep the generator and write `results/`, training, analysis, the synthesis and Quartus tables, and the baseline of the comparison, the network as a C± program on SAPHO (`gera_sapho.py`, `demo_sapho.py`) |
-| `networks/` | one folder per network: `rede.json` (float), `rede_fixa.json` (fixed point, with test samples) and `siena.toml`, the target to generate (some have more targets: `family.toml`, `sapho_npu.toml`, `stream.toml`) |
-| `results/` | measured tables and figures |
-| `docs/` | visual identity, literature review, notes, and the study document (LaTeX) |
+| `tools/` | `pulsos_tile` (data for the example of the guide) and `gera_vetores` (the vectors of the hand-written testbenches) |
+| `networks/` | the example networks, one folder each: `rede.json` (float), `rede_fixa.json` (fixed point, with test samples) and `siena.toml`, the target to generate (some have more targets: `family.toml`, `sapho_npu.toml`, `stream.toml`) |
+| `docs/` | the user guide and the visual identity |
 | `install.sh`, `install.ps1` | the installer: uv, the `siena` command, and the simulators and Yosys through AURORA or the OSS CAD Suite |
 
 There is no fixed NPU in `hardware/`. The NPU is assembled by the compiler:
@@ -161,7 +157,7 @@ padding, per-position bias, variable shift, ReLU, leaky ReLU, clip, the table of
 from `hardware/modules/`. The folder of each NPU copies only the modules that
 top uses.
 
-## Research scripts
+## Testbenches of the modules
 
 SIENA's own modules, from `hardware/`, with Icarus:
 
@@ -173,43 +169,17 @@ vvp -n dense_tb.vvp                      # also mac_tb, link_sapho_tb
 or in AURORA, with the project `hardware/siena.spf`: `aurora sim
 tb/dense_tb.v`, `aurora check --lint`.
 
-The sweeps behind `results/`, from the repository root. They write to
-`build/` with the parameters in the folder names.
-
-```sh
-python3 experiments/demo_npu.py
-python3 experiments/demo_dedicado.py
-python3 experiments/demo_sapho.py
-python3 experiments/demo_sapho_npu.py
-python3 experiments/sintetiza.py         # Yosys, Cyclone V
-python3 experiments/quartus.py           # Quartus (QUARTUS_ROOTDIR)
-```
-
-Training, analysis, Keras and PyTorch export and quantization need numpy,
-pyarrow, h5py or torch; run them through `uv` as the header of each script
-says.
-
 ## Networks
 
 | Folder | Shape | Source |
 |---|---|---|
 | `jet_tagger` | 16 -> 64 -> 32 -> 32 -> 5 | `KERAS_3layer`, hls4ml examples |
-| `jet_podada` | same | `95pruned_retrained` weights of the same model |
-| `jet_norm_lote` | same | `KERAS_3layer_batch_norm`, hls4ml examples |
-| `jet_larga` | 16 -> 5 layers of 100 -> 5 | trained here |
 | `jet_mlp_b` | 16 -> 32 -> 16 -> 5 | trained here |
 | `jet_linear` | 16 -> 5 | trained here |
-| `jet_conv` | 16x3 -> conv1D 14x8 -> conv1D 12x8 -> 32 -> 5 | trained here |
 | `tile_cnn` | conv1D regression over sample windows | the group's reference CNN (DiogoCardinot/RedeNeuralConvolucionalFPGA) |
 
-Downloaded datasets stay out of git (`networks/*/dados/`):
-
-- `jet_tagger/dados/`: `hls4ml_lhc_jets_hlf` from OpenML (id 42468, CC BY,
-  DOI 10.5281/zenodo.3602260).
-- `jet_conv/dados/`: the first six validation files of the "HLS4ML LHC Jet
-  dataset (30 particles)" (Zenodo, DOI 10.5281/zenodo.3601436, CC BY 4.0).
-
-They are only needed to train, quantize or analyze again.
+The jet networks were trained and quantized with `hls4ml_lhc_jets_hlf`, from
+OpenML (id 42468, CC BY, DOI 10.5281/zenodo.3602260).
 
 ## License
 
@@ -222,10 +192,9 @@ translation.
 These files are not covered by it and keep their authors' terms. Their
 sources declare no license:
 
-- `networks/jet_tagger/`, `networks/jet_podada/`, `networks/jet_norm_lote/`:
-  the Keras models `KERAS_3layer*` from the hls4ml examples
-  (fastmachinelearning/example-models), and the `rede.json` and
-  `rede_fixa.json` taken from them.
+- `networks/jet_tagger/`: the Keras model `KERAS_3layer` from the hls4ml
+  examples (fastmachinelearning/example-models), and the `rede.json` and
+  `rede_fixa.json` taken from it.
 - `networks/tile_cnn/`: `modelo_cnn.keras` from
   DiogoCardinot/RedeNeuralConvolucionalFPGA, `janelas.json` from the test
   windows of the SAPHO port (ClethieB-cmd/sapho_cnn), and the `rede.json`

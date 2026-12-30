@@ -655,20 +655,6 @@ or tanh reads its table before the saturation: |x| without its low bits is
 the index, and past the table the value is 1 (2^FA); a negative x gives
 2^FA minus that for the sigmoid, and minus that for tanh.
 
-### The scripts in tools/
-
-The networks of this repository were prepared before `siena prepare`, with
-the scripts in `tools/`, and their `rede_fixa.json` came from them:
-`tools/quantiza_rede.py` for the jet networks (it reads the hls4ml jet
-dataset, OpenML 42468, saved as
-`networks/jet_tagger/dados/hls4ml_lhc_jets_hlf.pq`, which is not in git) and
-`tools/quantiza_janelas.py` for `tile_cnn`. They still work, print in
-Portuguese, and are run with `uv run` as their headers say.
-`tools/exporta_keras.py` and `tools/exporta_pytorch.py` read the model with
-the same code as `siena prepare` and write `rede.json`; the order of the
-inputs of a PyTorch sequence they leave to you, in `ordem_entrada`. For a
-new network, `siena prepare` is the way.
-
 ## 4. Configure the target
 
 The first choice is the **architecture**, the way the hardware runs the
@@ -974,7 +960,7 @@ a handshake dataflow, the clock in a stream dataflow. For `jet_tagger`:
 | NPU, `macs = 16` | 320 cycles | 320 cycles | about 4000 |
 | dataflow, handshake, `multipliers = 133` | 126 cycles | 44 cycles | about 15000 |
 
-(From `results/`, Yosys, Cyclone V.) The NPU's "one input every" equals its
+(Yosys, Cyclone V.) The NPU's "one input every" equals its
 latency, because the next sample waits; the dataflow's is the time of its
 slowest layer.
 
@@ -987,24 +973,12 @@ trades time for it. For `tile_cnn`, 10944 weights of 20 bits:
 | `compress_weights`, `decode_bits = 1` | 13.1 | 268899 cycles | 722 | 17 |
 | `compress_weights`, `decode_bits = 8` | 13.1 | 86529 cycles | 988 | 17 |
 
-(Yosys, Cyclone V; `experiments/compressao_pesos`.) The code depends on the
+(Yosys, Cyclone V.) The code depends on the
 weights: a network whose weights use their whole width gains less.
 
-The same trade decided the TileCal experiment in `experiments/hits_online/`:
-an NPU with 16 MACs, the most `tile_cnn` can use, takes a window every 1377
+The same trade decides a reconstruction at 40 MHz with `tile_cnn`: an NPU with 16 MACs, the most `tile_cnn` can use, takes a window every 1377
 cycles (1432 behind the SAPHO link), far from one per bunch crossing; the stream dataflow takes one every
 K cycles, with thousands of multipliers.
-
-**Older names.** The pre-project report (`docs/notes/pre_projeto.md`) and
-the tables in `results/` use the names SIENA had before:
-
-| Before | Now |
-|---|---|
-| dedicated circuit, serial form | `npu`, `loadable = false` |
-| dedicated circuit, layers form | `dataflow`, `input = "handshake"` |
-| family mode | `npu`, `loadable = true` |
-| `sapho_npu` mode | `npu`, `host = "sapho"` |
-| `stream` mode | `dataflow`, `input = "stream"` |
 
 ### The stream input, for trigger
 
@@ -1111,9 +1085,8 @@ measured yet.
   multipliers) passed the test, but Yosys ran out of memory on a machine with
   7 GB after 26 minutes, so it has no area yet. Synthesize it on a larger
   machine, or in Vivado.
-- **Quartus.** `siena measure` uses Yosys only. Quartus area and maximum
-  frequency come from `experiments/quartus.py`, a research script, not run
-  on this machine since the reorganization. The `multstyle = "logic"`
+- **Quartus.** `siena measure` uses Yosys only. For Quartus area and
+  maximum frequency, open the generated folder in Quartus. The `multstyle = "logic"`
   attribute of the stream input has not been checked in Quartus either.
 - **Every target in `siena explore` and `siena start`.** They try the NPU (1,
   2, 4... MACs, compressed weights, skipping zero weights) and the handshake

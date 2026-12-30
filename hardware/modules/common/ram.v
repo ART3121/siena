@@ -18,18 +18,17 @@
 //              logic, and at 16384 words handed the .hex as it was to the
 //              memory block, which reads only MIF or Intel HEX: zeroed
 //              (critical warning 127002). As a ROM it infers both depths
-//              and reads the file (branch quartus-npu).
+//              and reads the file.
 //              With no INIT_FILE each lane is a separate memory: an FPGA
 //              memory block has a single write enable, and with the lanes
 //              together synthesis spends too many blocks to give each one
-//              its own (seen in Yosys, results/sintese.md).
+//              its own (seen in Yosys).
 //              MAX_DEPTH, with INIT_FILE, is the deepest memory block
 //              configuration synthesis may use (the Quartus max_depth
 //              attribute): 0 leaves it free; 512, 1024, 2048 or 4096. Left
 //              free, Quartus built a 16384 x 20 memory from 8K x 1 blocks,
-//              40 M10K where 32 fit (results/quartus_por_bloco.md, branch
-//              quartus-area): shallower blocks take fewer M10K and a wider
-//              mux on the output.
+//              40 M10K where 32 fit: shallower blocks take fewer M10K and a
+//              wider mux on the output.
 // ======================================================================== //
 module ram #(
     parameter WIDTH     = 16,

@@ -2,7 +2,7 @@
 
 Python integers only, no floating point: what these functions return is the
 right answer, and the Verilog must give the same bits. The arithmetic is
-described in docs/notes/pre_projeto.md, section "Aritmética".
+described in docs/guide.md, section 3.
 
 A layer of rede_fixa.json goes through `camada`. A dense layer is one
 computation. A conv1D is the same computation repeated: the same weights over

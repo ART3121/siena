@@ -35,7 +35,7 @@ it writes only the NPU there, with no testbench and no project of its own.
 
 With `rice` (compress_weights, one MAC, no skip_zeros) the weight memory
 keeps the weights Rice-coded, without loss, and a decoder gives them to the
-MAC: less memory, more cycles (siena/rice.py, experiments/compressao_pesos).
+MAC: less memory, more cycles (siena/rice.py).
 """
 import json
 import pathlib

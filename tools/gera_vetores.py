@@ -7,7 +7,7 @@ Para o MAC (tb/mac_tb.v), com entradas sorteadas (semente fixa):
   mac_acc.hex            o acumulador esperado ao fim de cada soma
 
 Para a camada densa (tb/dense_tb.v), com a rede em ponto fixo de
-networks/jet_tagger/rede_fixa.json (escrita por quantiza_rede.py). CAMADA é o
+networks/jet_tagger/rede_fixa.json. CAMADA é o
 índice da camada, e sem ele vale a última. Os jatos de teste passam pelas
 camadas anteriores no modelo, então a entrada da camada é a que ela vê na
 rede. APERTA tira esse número de bits da saída da camada, só para o teste

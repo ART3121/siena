@@ -7,7 +7,7 @@
 /networks/*/dados/
 
 # Everything SIENA generates: circuits, SAPHO processors, Quartus projects,
-# rebuilt by the siena command and the scripts in experiments/
+# rebuilt by the siena command
 /build/
 /networks/*/build/
 
