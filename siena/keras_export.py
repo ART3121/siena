@@ -22,8 +22,9 @@ The activations: relu; linear; softmax (only at the end; siena prepare leaves it
 hard_tanh and a ReLU with max_value, which limit the value to a range ("clip", with "limites": [lo,
 hi]); hard_sigmoid, which is clip to [0, 1] after x / 6 + 0.5 (0.2 x + 0.5 in Keras 2), the slope
 and offset folded into the weights and bias of the layer; and a leaky ReLU whose slope is a power of
-2, 2**-k ("leaky_relu", with "inclinacao"), which the hardware does with a shift. The others (tanh,
-sigmoid, elu, gelu, swish...) need a table in the hardware, and are not taken yet.
+2, 2**-k ("leaky_relu", with "inclinacao"), which the hardware does with a shift; sigmoid and tanh,
+which the hardware reads from a small table (curves.py). The other curves (elu, gelu, swish...) are
+not taken yet.
 
 An average pooling is a sum of activations times 1 / pool size, and comes after the activation of
 the layer before: it goes into the next layer (Dense or Conv1D), whose weights are spread over the
@@ -51,20 +52,23 @@ The format of rede.json (its keys are in Portuguese, shared with the scripts of 
 In a conv1d, "entradas" is the window (kernel x channels), "posicoes" and "passo" say how it moves
 (the step in activations), "preenche" is the number of zero activations on each side, and with
 "vies_por_posicao" the bias is [posicoes][saidas]. "ativacao" is relu, linear, softmax, clip (with
-"limites": [lo, hi]) or leaky_relu (with "inclinacao", the slope of the negative side).
+"limites": [lo, hi]), leaky_relu (with "inclinacao", the slope of the negative side), sigmoid or
+tanh.
 """
 import io
 import json
 import pathlib
 import zipfile
 
+from . import curves
 from .paths import SienaError
 
 SUPPORTED = ("Dense, Conv1D, BatchNormalization, Activation, ReLU, LeakyReLU, AveragePooling1D, "
              "GlobalAveragePooling1D, Reshape, Flatten, Dropout")
-ACTIVATIONS = "relu, relu6, hard_tanh, hard_sigmoid, a leaky ReLU of slope 2**-k, linear, and softmax at the end"
-# the ones that need a table in the hardware, which SIENA does not have yet
-TABLE = ("tanh", "sigmoid", "elu", "selu", "gelu", "silu", "swish", "softplus", "softsign", "mish", "exponential",
+ACTIVATIONS = ("relu, relu6, hard_tanh, hard_sigmoid, a leaky ReLU of slope 2**-k, sigmoid, tanh, linear, and "
+               "softmax at the end")
+# curves that would need a table of their own in the hardware, which SIENA does not have yet
+TABLE = ("elu", "selu", "gelu", "silu", "swish", "softplus", "softsign", "mish", "exponential",
          "hard_silu", "hard_swish", "log_sigmoid", "celu", "glu")
 
 
@@ -234,7 +238,7 @@ def activation_of(value, name, keras2=False):
         inner = value.get("config")
         value = inner if isinstance(inner, str) else value.get("class_name")
     act = value or "linear"
-    if act in ("linear", "relu", "softmax", "log_softmax"):
+    if act in ("linear", "relu", "softmax", "log_softmax", "sigmoid", "tanh"):
         return {"ativacao": "softmax" if act == "log_softmax" else act}
     if act == "relu6":
         return {"ativacao": "clip", "limites": [0.0, 6.0]}
@@ -245,8 +249,8 @@ def activation_of(value, name, keras2=False):
     if act == "leaky_relu":
         slope_shift(0.2, name)              # the slope of the function in Keras 3: stops with the message
     if act in TABLE:
-        raise SienaError("layer %s: activation %s needs a table in the hardware, which SIENA does not have yet; "
-                         "it takes %s" % (name, act, ACTIVATIONS))
+        raise SienaError("layer %s: activation %s needs a table of its own in the hardware, which SIENA does not "
+                         "have yet; it takes %s" % (name, act, ACTIVATIONS))
     raise SienaError("layer %s: activation %s is not taken; SIENA takes %s" % (name, act, ACTIVATIONS))
 
 
@@ -260,6 +264,8 @@ def activate(a, c):
         return np.clip(a, *c["limites"])
     if act == "leaky_relu":
         return np.where(a < 0, a * c["inclinacao"], a)
+    if act in curves.NAMES:
+        return curves.floating(act, a)
     assert act in ("linear", "softmax"), "activation " + act
     return a
 

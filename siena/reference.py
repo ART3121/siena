@@ -28,14 +28,16 @@ The activation of a layer, in this order, after the shift:
   relu              negative values become zero
   vaza              k: negative values are shifted right by k bits, a leaky
                     ReLU of slope 2**-k (and floor, like the shift)
+  curva             a sigmoid or tanh, as a table over the absolute value
+                    (na_curva, below; curves.py writes the table)
   (the saturation at bits_saida)
   corta             [lo, hi]: the value is limited to lo..hi, integers in the
                     scale of the output. ReLU6, hard tanh and hard sigmoid are
                     this, the last with its slope and offset folded into the
                     weights and bias.
 
-The saturation comes before corta and after vaza: a leaky ReLU takes the
-value before it saturates.
+The saturation comes before corta and after vaza and curva: a leaky ReLU
+and a curve take the value before it saturates.
 
 The keys of rede_fixa.json (camadas, entradas, saidas, pesos, vies, ...) are
 still in Portuguese: the file format is shared with the preparation scripts
@@ -64,12 +66,21 @@ def mac(w, x, bits_acc):
     return acc
 
 
-def densa(x, W, b, desloca, relu, bits_acc, bits_saida, vaza=0, corta=None):
-    """uma camada densa: y[j] = corta(satura(vaza(relu((b[j] + soma de W[j][k] * x[k]) >> desloca))))
+def na_curva(v, c):
+    """a curva c de rede_fixa.json em v: a tabela em |v| sem os `descarta` bits de baixo, e o topo
+    além dela; para v negativo, espelho menos esse valor"""
+    a = -v if v < 0 else v
+    i = a >> c["descarta"]
+    p = c["tabela"][i] if i < len(c["tabela"]) else c["topo"]
+    return c["espelho"] - p if v < 0 else p
+
+
+def densa(x, W, b, desloca, relu, bits_acc, bits_saida, vaza=0, corta=None, curva=None):
+    """uma camada densa: y[j] = corta(satura(na_curva(vaza(relu((b[j] + soma de W[j][k] * x[k]) >> desloca)))))
 
     W[j] são os pesos da saída j. O viés b[j] está na escala do acumulador
-    (a do produto peso * entrada), não na da saída. vaza e corta são as
-    ativações da docstring do módulo; sem elas, a conta de sempre.
+    (a do produto peso * entrada), não na da saída. vaza, curva e corta são
+    as ativações da docstring do módulo; sem elas, a conta de sempre.
     """
     y = []
     for Wj, bj in zip(W, b):
@@ -80,6 +91,8 @@ def densa(x, W, b, desloca, relu, bits_acc, bits_saida, vaza=0, corta=None):
             acc = 0
         if vaza and acc < 0:
             acc >>= vaza
+        if curva:
+            acc = na_curva(acc, curva)
         acc = satura(acc, bits_saida)
         if corta:
             acc = max(corta[0], min(corta[1], acc))
@@ -99,7 +112,7 @@ def camada(x, c, bits_acc=None, bits_saida=None):
         ini = p * c.get("passo", 0)
         vies = c["vies"][p] if c.get("vies_por_posicao") else c["vies"]
         y += densa(x[ini:ini + c["entradas"]], c["pesos"], vies, c["desloca"], c["relu"],
-                   bits_acc, bits_saida, c.get("vaza", 0), c.get("corta"))
+                   bits_acc, bits_saida, c.get("vaza", 0), c.get("corta"), c.get("curva"))
     return y
 
 

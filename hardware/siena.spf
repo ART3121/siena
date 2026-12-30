@@ -15,6 +15,11 @@
     "testbenchFile": "tb/link_sapho_tb.v",
     "synthesizableFiles": [
       {
+        "name": "curve.v",
+        "path": "modules/common/curve.v",
+        "isTopLevel": false
+      },
+      {
         "name": "ram.v",
         "path": "modules/common/ram.v",
         "isTopLevel": false
@@ -142,6 +147,11 @@
       {
         "name": "npu_cfg_dec.v",
         "path": "modules/npu/npu_cfg_dec.v",
+        "isTopLevel": false
+      },
+      {
+        "name": "npu_curve.v",
+        "path": "modules/npu/npu_curve.v",
         "isTopLevel": false
       },
       {

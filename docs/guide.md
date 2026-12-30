@@ -445,8 +445,7 @@ What gets in the way most often:
 | the training runs when the `.py` runs | siena runs the file to build the class, so the training would run again, and its data are seldom where siena runs it: put it under `if __name__ == "__main__":`. `siena start` asks before running such a file, and `siena prepare` warns |
 | `torch.save(model, "x.pt")`, the whole object | save the `state_dict`: `torch.save(model.state_dict(), "weights.pt")`. A checkpoint, a dict with the `state_dict` under `model_state_dict` or `state_dict`, is read as it is |
 | the class takes arguments, `MyNet(16, 32, 5)` | `siena start` asks how to build it: type the call, `MyNet(16, 32, 5)` |
-| a sigmoid at the end, for two classes | train without it: `BCEWithLogitsLoss` in PyTorch, `from_logits=True` in Keras. The output is then the logit, and the class is whether it is above 0 |
-| sigmoid or tanh inside the network, LSTM, GRU, Conv2D, a sum of branches | not taken yet ([what SIENA accepts](#what-siena-accepts)); hard sigmoid and hard tanh are |
+| LSTM, GRU, Conv2D, a sum of branches, GELU, SiLU, ELU | not taken yet ([what SIENA accepts](#what-siena-accepts)); sigmoid and tanh are, and so are hard sigmoid and hard tanh, which cost less |
 
 **A network written with an AI assistant.** Paste this into the request,
 before the network is written:
@@ -458,11 +457,11 @@ before the network is written:
 > inputs with `np.save("samples.npy", X_test[:500])`. Use only nn.Linear,
 > nn.Conv1d (no dilation or groups; padding 0, or "same" with stride 1 and an
 > odd kernel), nn.BatchNorm1d, nn.ReLU (or nn.ReLU6, nn.Hardtanh,
-> nn.Hardsigmoid, nn.LeakyReLU with a slope of 0.5, 0.25, 0.125...),
-> nn.AvgPool1d, nn.Flatten and nn.Dropout, and a softmax only at the output.
-> No sigmoid, tanh, LSTM, GRU or Conv2d, and forward is a chain of layers,
-> with no sum of branches and no concatenation. For a binary classification,
-> use BCEWithLogitsLoss, with no sigmoid in the model.
+> nn.Hardsigmoid, nn.LeakyReLU with a slope of 0.5, 0.25, 0.125...,
+> nn.Sigmoid, nn.Tanh), nn.AvgPool1d, nn.Flatten and nn.Dropout, and a
+> softmax only at the output. No LSTM, GRU, Conv2d, GELU or SiLU, and
+> forward is a chain of layers, with no sum of branches and no
+> concatenation.
 
 ### What SIENA accepts
 
@@ -474,7 +473,7 @@ layers:
 |---|---|
 | `Dense` | with or without bias |
 | `Conv1D` | channels last, no dilation; padding `valid`, or `same` with stride 1 and an odd kernel; with or without bias |
-| `Activation` | as a layer or as the `activation` of a Dense or Conv1D: `relu`, `linear`, `relu6`, `hard_tanh`, `hard_sigmoid` (see the activations below). A softmax on the last layer is left out, since it does not change which output is largest. Any other activation (sigmoid, tanh) stops `siena prepare` with a message |
+| `Activation` | as a layer or as the `activation` of a Dense or Conv1D: `relu`, `linear`, `relu6`, `hard_tanh`, `hard_sigmoid`, `sigmoid`, `tanh` (see the activations below). A softmax on the last layer is left out, since it does not change which output is largest. Any other activation (gelu, silu, elu...) stops `siena prepare` with a message |
 | `ReLU`, `LeakyReLU` | `ReLU` with or without `max_value`; a leaky ReLU (`LeakyReLU`, or `ReLU` with `negative_slope`) only with a slope that is a power of 2: 0.5, 0.25, 0.125... |
 | `AveragePooling1D`, `GlobalAveragePooling1D` | padding `valid`; folded into the weights of the next layer |
 | `BatchNormalization` | folded into the weights of a neighbouring layer |
@@ -492,6 +491,7 @@ operations, written as modules (`nn.ReLU`), functions (`F.relu`,
 | ReLU | becomes the activation of the layer before |
 | `nn.ReLU6`, `nn.Hardtanh`, `nn.Hardsigmoid` | the same, limiting the value to a range (`Hardtanh` with any `min_val` and `max_val`) |
 | `nn.LeakyReLU` | the same, only with a slope that is a power of 2 (the default, 0.01, is not: train with 0.0078125 or 0.125, say) |
+| `nn.Sigmoid`, `nn.Tanh` | the same; also `torch.sigmoid`, `torch.tanh`, `F.sigmoid`, `F.tanh`, `x.sigmoid()`, `x.tanh()` |
 | Softmax, LogSoftmax | only as the last operation, and left out as in Keras. Any other activation stops `siena prepare` with a message |
 | `nn.AvgPool1d`, `nn.AdaptiveAvgPool1d`, `x.mean(-1)` | no padding; folded into the weights of the next layer. `AdaptiveAvgPool1d(n)` when n divides the positions; the mean only over the positions (the last dimension) |
 | `nn.BatchNorm1d` | folded into the weights of a neighbouring layer |
@@ -515,9 +515,29 @@ in their place (Yosys, Cyclone V, three test networks). In the dataflow
 architectures every layer has its own requantization
 (`hardware/modules/common/requant.v`), and the shift and the range are
 constants of the layer: against the same networks with ReLU, handshake and
-stream, they took 1 to 699 LUTs fewer, not more. Sigmoid, tanh and the
-others need a table of values in the hardware, which SIENA does not have
-yet.
+stream, they took 1 to 699 LUTs fewer, not more.
+
+**Sigmoid and tanh** are curves, and the hardware reads them from a table
+(`siena/curves.py`, `hardware/modules/common/curve.v`). The table is small
+whatever the width of the activations: the curve is symmetric about a point
+(sigmoid(-x) = 1 - sigmoid(x), tanh(-x) = -tanh(x)), so it holds x >= 0
+only; past 8 for the sigmoid and 4 for tanh the value is 1; and the input
+loses its low bits first, down to a step of 2^-5 for the sigmoid and 2^-7
+for tanh. That is at most 256 entries for the sigmoid and 512 for tanh, and
+an error of at most 2^-8 = 0.0039 against the true curve, plus the rounding
+of the output to FA bits. The error `siena prepare` prints, against the
+network in floating point, counts it. The cost, in Yosys for Cyclone V, on
+three test networks with both curves, against the same networks with ReLU
+in their place: 150 to 266 LUTs more in an NPU with 1 MAC, 602 to 1067 with
+4 MACs, and 140 to 264 in the handshake dataflow. Each lane of the NPU and
+each MAC of a dataflow layer has its own copy of the table, so the cost
+grows with the MACs. A loadable NPU holds one table per function and FA of
+its family. Hard sigmoid and hard tanh cost two comparisons: when the
+network can be trained with them, they are cheaper. A sigmoid at the end of
+a classification of two classes changes nothing in which class wins; trained
+without it (`BCEWithLogitsLoss` in PyTorch, `from_logits=True` in Keras),
+the network gives the logit, and the hardware has no table. Other curves
+(GELU, SiLU, ELU, softplus) are not taken yet.
 
 **Average pooling** costs nothing in the hardware: it is a sum of
 activations divided by the pool size, after the activation of the layer
@@ -630,7 +650,10 @@ hardware rounds to the nearest instead of down; the accumulator is shifted
 right by FW, goes through ReLU if the layer has it (a leaky ReLU of slope
 2^-k shifts the negative values right by k more bits), saturates at the
 width of the layer's output, and, in a layer with ReLU6, hard tanh or hard
-sigmoid, is limited to the range, lo x 2^FA to hi x 2^FA rounded.
+sigmoid, is limited to the range, lo x 2^FA to hi x 2^FA rounded. A sigmoid
+or tanh reads its table before the saturation: |x| without its low bits is
+the index, and past the table the value is 1 (2^FA); a negative x gives
+2^FA minus that for the sigmoid, and minus that for tanh.
 
 ### The scripts in tools/
 
@@ -1071,9 +1094,10 @@ measured yet.
 ## 9. What SIENA does not do yet
 
 - **Other activations and layers in `siena prepare`.** ReLU, linear, ReLU6,
-  hard tanh, hard sigmoid and a leaky ReLU of slope 2^-k (and a softmax at
-  the end); sigmoid, tanh and the others need a table in the hardware. Average
-  pooling only; no max pooling, Conv2D or recurrent layers. The
+  hard tanh, hard sigmoid, a leaky ReLU of slope 2^-k, sigmoid and tanh (and
+  a softmax at the end); GELU, SiLU, ELU and softplus would need tables of
+  their own. Average pooling only; no max pooling, Conv2D or recurrent
+  layers. The
   normalization of `--normalize` needs a dense first layer.
 - **Vivado, for the stream input.** Not run yet. To check there: whether the
   accelerator closes timing at `clock_mhz` (and so whether the latency in ns

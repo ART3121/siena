@@ -47,14 +47,16 @@ nearest instead of down; the accumulator is shifted right by fw, goes through Re
 has it (or, for a leaky ReLU of slope 2**-k, its negative values are shifted right by k more bits),
 and saturates at the integer bits of that layer's output plus FA. A layer that limits its value
 (relu6, hard_tanh, hard_sigmoid: "clip") is then limited to lo * 2**FA .. hi * 2**FA, rounded and
-kept inside the saturation; the range measured in step 4 already counts the limit.
+kept inside the saturation; the range measured in step 4 already counts the limit. A sigmoid or tanh
+reads a table of the curve before the saturation (curves.py): it errs by at most 2**-8 plus half a
+step of FA bits, and the error against the network in floating point counts it.
 """
 import json
 import math
 import pathlib
 import re
 
-from . import keras_export, pycheck
+from . import curves, keras_export, pycheck
 from .keras_export import need
 from .paths import SienaError, mostra
 from .reference import ativacoes_lidas, camada as reference_layer
@@ -257,6 +259,8 @@ def fixed_pass(net, xq, Wq, bq, fw, fa, ia):
         k = leak_shift(c)
         if k:
             acc = np.where(acc < 0, acc >> k, acc)
+        if c["ativacao"] in curves.NAMES:
+            acc = curves.fixed(curves.table(c["ativacao"], fa), acc)
         a = saturate(acc, ia[l + 1] + fa)
         bounds = clip_bounds(c, fa, ia[l + 1] + fa)
         if bounds:
@@ -394,7 +398,7 @@ def prepare(folder, model, weights=None, data=None, fw=None, fa=None, word=None,
             softmax = True
             c["ativacao"] = "linear"
             say("           the softmax of the last layer is left out: it does not change which output is the largest")
-        elif act not in ("relu", "linear", "clip", "leaky_relu"):
+        elif act not in ("relu", "linear", "clip", "leaky_relu") + curves.NAMES:
             raise SienaError("layer %s has activation %s; SIENA takes %s"
                              % (c["nome"], act, keras_export.ACTIVATIONS))
         c["lidas"] = ativacoes_lidas(c)
@@ -499,6 +503,8 @@ def prepare(folder, model, weights=None, data=None, fw=None, fa=None, word=None,
         bounds = clip_bounds(c, fa, d["bits_saida"])
         if bounds:
             d["corta"] = bounds
+        if c["ativacao"] in curves.NAMES:
+            d["curva"] = curves.table(c["ativacao"], fa)
         if c.get("posicoes", 1) > 1:
             d.update(posicoes=c["posicoes"], passo=c["passo"])
         for key in ("preenche", "vies_por_posicao"):

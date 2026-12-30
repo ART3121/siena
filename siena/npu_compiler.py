@@ -42,6 +42,9 @@ What the compiler decides from the networks:
                    layer limits (hardware/modules/npu/npu_act.v)
   LEAK             the largest shift of a leaky ReLU (slope 2**-k); 0 and no
                    block when no layer has one
+  NCURVE, CURVES   the curves of the layers (sigmoid, tanh), each a table
+                   (curves.py), one per function and FA: 0 and no table when
+                   no layer has one
 
 And what is asked:
   macs (NM)        MACs in parallel, a power of 2 (the NPU's multiplier
@@ -69,6 +72,8 @@ One command per layer, in one word, from bit 0 up:
   CLB bits   clip range: 0 for none, i for CLIPS[i - 1] (only with NCLIP > 0;
                                    CLB = bits of NCLIP)
   LKB bits   leaky shift: 0 for none (only with LEAK > 0; LKB = bits of LEAK)
+  CVB bits   curve: 0 for none, i for CURVES[i - 1] (only with NCURVE > 0;
+                                   CVB = bits of NCURVE)
   1 bit      last layer
 
 The weight memory has NM lanes per word, and the load address of a weight is
@@ -192,6 +197,9 @@ def dimensiona(redes, mult=1, esparsa=False):
     npu["CLIPS"] = sorted({tuple(c["corta"]) for c in todas if c.get("corta")})
     npu["NCLIP"] = len(npu["CLIPS"])
     npu["LEAK"] = max(c.get("vaza", 0) for c in todas)
+    curvas = {json.dumps(c["curva"], sort_keys=True): c["curva"] for c in todas if c.get("curva")}
+    npu["CURVES"] = [curvas[k] for k in sorted(curvas)]
+    npu["NCURVE"] = len(npu["CURVES"])
     npu["NM"] = nm = mult
     npu["SPARSE"] = int(esparsa)
     if nm != 1 and nm != pot2(nm):
@@ -222,7 +230,8 @@ def dimensiona(redes, mult=1, esparsa=False):
     npu["FIXED_SHIFT"] = deslocamentos[0] if len(deslocamentos) == 1 else -1
     DB = npu["SB"]
     OB = campos_conv(npu, kb)[0]
-    npu["bits_comando"] = 2 * kb + OB + DB + npu["HAS_RELU"] + npu["NCLIP"].bit_length() + npu["LEAK"].bit_length() + 1
+    npu["bits_comando"] = 2 * kb + OB + DB + npu["HAS_RELU"] + npu["NCLIP"].bit_length() + npu["LEAK"].bit_length() \
+        + npu["NCURVE"].bit_length() + 1
     return npu, programas
 
 
@@ -233,6 +242,7 @@ def comandos(camadas, npu):
     OB, EB, UB = campos_conv(npu, kb)
     RB = npu["HAS_RELU"]
     CLB, LKB = npu.get("NCLIP", 0).bit_length(), npu.get("LEAK", 0).bit_length()
+    CVB = npu.get("NCURVE", 0).bit_length()
     cmds = []
     for l, c in enumerate(camadas):
         if l:
@@ -253,7 +263,9 @@ def comandos(camadas, npu):
             cmd |= (npu["CLIPS"].index(tuple(c["corta"])) + 1) << (2 * kb + OB + DB + RB)
         if LKB:
             cmd |= c.get("vaza", 0) << (2 * kb + OB + DB + RB + CLB)
-        cmd |= int(l == len(camadas) - 1) << (2 * kb + OB + DB + RB + CLB + LKB)
+        if CVB and c.get("curva"):
+            cmd |= (npu["CURVES"].index(c["curva"]) + 1) << (2 * kb + OB + DB + RB + CLB + LKB)
+        cmd |= int(l == len(camadas) - 1) << (2 * kb + OB + DB + RB + CLB + LKB + CVB)
         cmds.append(cmd)
     return cmds
 
@@ -323,7 +335,7 @@ def compila(pastas, jatos=None, mult=1, esparsa=False, saida=None):
     (destino / "npu_param.vh").write_text(
         "// written by siena/npu_compiler.py for: %s\n" % ", ".join(p.name for p in pastas)
         + "".join("localparam %-12s = %d;\n" % (n, npu[n]) for n in NOMES)
-        + "".join("localparam %-12s = %d;\n" % (n, npu[n]) for n in ("NCLIP", "LEAK") if npu[n])
+        + "".join("localparam %-12s = %d;\n" % (n, npu[n]) for n in ("NCLIP", "LEAK", "NCURVE") if npu[n])
         + "localparam %-12s = %d;\n" % ("NREG", len(roteiro)), encoding="utf-8")
     tb = (MODELOS / "npu_tb.v.template").read_text(encoding="utf-8").replace("@DIR@", destino.name)
     (destino / "npu_tb.v").write_text(tb, encoding="utf-8")

@@ -20,7 +20,10 @@
 //              (a leaky ReLU of slope 2^-k), and CLIP = 1 limits y to
 //              [LO, HI], which lie inside the YB-bit range (relu6, hard
 //              tanh, hard sigmoid). Saturating and then limiting is one
-//              comparison to each of the nearer bounds. Combinational.
+//              comparison to each of the nearer bounds. CURVE = 1 gives y
+//              the curve of curve.v instead (sigmoid, tanh), with the
+//              parameters CIXB, CD, CTW, CTOP, CMIR and CTAB, written by
+//              siena/curves.py. Combinational.
 // ======================================================================== //
 module requant #(
     parameter AB = 40,                  // accumulator bits
@@ -30,7 +33,14 @@ module requant #(
     parameter LEAK = 0,                 // leaky ReLU: negatives >>> LEAK (0: none)
     parameter CLIP = 0,                 // 1: y limited to [LO, HI]
     parameter signed [AB-1:0] LO = 0,
-    parameter signed [AB-1:0] HI = 0
+    parameter signed [AB-1:0] HI = 0,
+    parameter CURVE = 0,                // 1: y is a curve (curve.v)
+    parameter CIXB = 1,                 // its index bits, bits dropped, bits of an entry,
+    parameter CD = 0,                   // top and mirror (curve.v)
+    parameter CTW = 1,
+    parameter CTOP = 0,
+    parameter CMIR = 0,
+    parameter CTAB = 0                  // its table
 )(
     input  signed [AB-1:0] acc,
     input  signed [AB-1:0] bias,
@@ -47,10 +57,24 @@ module requant #(
     wire signed [AB-1:0] shifted = (biased >>> SHIFT_MIN) >>> shift;
     wire signed [AB-1:0] activ   = (relu_en && shifted < 0) ? {AB{1'b0}} : shifted;
 
-// Saturation; with LEAK or CLIP, the activations past ReLU around it. Without
-// them the logic is written as it was before them, so that synthesis gives
-// the same result as then
-    generate if (LEAK == 0 && CLIP == 0) begin : g_relu
+// Saturation; with LEAK or CLIP, the activations past ReLU around it, and
+// with CURVE the curve before it. Without them the logic is written as it
+// was before them, so that synthesis gives the same result as then
+    generate if (CURVE != 0) begin : g_curve
+        curve #(
+            .IB(AB),
+            .YB(YB),
+            .IXB(CIXB),
+            .D(CD),
+            .TW(CTW),
+            .TOP(CTOP),
+            .MIRROR(CMIR),
+            .TABLE(CTAB)
+        ) u_curve (
+            .v(activ),
+            .y(y)
+        );
+    end else if (LEAK == 0 && CLIP == 0) begin : g_relu
         assign y = (activ > Y_MAX) ? Y_MAX[YB-1:0] :
                    (activ < Y_MIN) ? Y_MIN[YB-1:0] : activ[YB-1:0];
     end else begin : g_past_relu

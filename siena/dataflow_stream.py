@@ -58,6 +58,7 @@ output at each sample is the reference model on the window of that moment.
 import json
 import pathlib
 
+from . import curves
 from .paths import MODELOS, SienaError, fecha_projeto, pasta_saida, rel
 from .reference import ativacoes_lidas
 from .reference import camada as layer_ref
@@ -155,11 +156,12 @@ def memories(c, shape):
 
 
 def past_relu(c):
-    """the LEAK, CLIP, LO and HI parameters of a layer, only those it uses (leaky ReLU, relu6, hard tanh...)"""
+    """the LEAK, CLIP, LO and HI parameters of a layer, only those it uses (leaky ReLU, relu6, hard tanh...), and
+    those of its curve (sigmoid, tanh)"""
     lines = ["        .LEAK(%d)," % c["vaza"]] if c.get("vaza") else []
     if c.get("corta"):
         lines += ["        .CLIP(1),", "        .LO(%d)," % c["corta"][0], "        .HI(%d)," % c["corta"][1]]
-    return lines
+    return lines + curves.instance_lines(c)
 
 
 def check(layers):

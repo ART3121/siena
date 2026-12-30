@@ -2,9 +2,9 @@
 
 The NPU is assembled by the compiler, not by `generate`: npu_compiler.py
 decides which blocks exist (conv1D window, padding, per-position bias,
-variable shift, ReLU, leaky ReLU and clip, sparse form) and this file writes a top that
-instantiates only those, from hardware/modules/. Every number is fixed here;
-the top has no parameters.
+variable shift, ReLU, leaky ReLU and clip, the table of each curve, sparse
+form) and this file writes a top that instantiates only those, from
+hardware/modules/. Every number is fixed here; the top has no parameters.
 
 npu_v(npu, fixa) returns the Verilog. npu is the dict of compila_npu.dimensiona.
 fixa, for an NPU with the network fixed in memory (npu_fixed.py), is {"dir": the folder of npu.v
@@ -19,6 +19,8 @@ and rice_camadas.hex), and the NPU waits for it: the address generator and
 the MAC lanes run on run & w_ok, so the next weight is there when they move.
 """
 import math
+
+from . import curves
 
 LINHA = "// " + "=" * 72 + " //"
 
@@ -89,7 +91,8 @@ def campos(npu):
     f["RB"] = 1 if npu["HAS_RELU"] else 0
     f["CLB"] = npu.get("NCLIP", 0).bit_length()
     f["LKB"] = npu.get("LEAK", 0).bit_length()
-    f["CB"] = 2 * kb + f["OB"] + f["DB"] + f["RB"] + f["CLB"] + f["LKB"] + 1
+    f["CVB"] = npu.get("NCURVE", 0).bit_length()
+    f["CB"] = 2 * kb + f["OB"] + f["DB"] + f["RB"] + f["CLB"] + f["LKB"] + f["CVB"] + 1
     f["BB"] = kb + 1 if pad else kb
     f["PW"] = npu["WB"] + kb + 1 if npu["SPARSE"] else npu["WB"]
     return f
@@ -158,7 +161,8 @@ def npu_v(npu, fixa=None):
     blocos = [b for b, tem in (("conv1D window", conv), ("padding", pad), ("per-position bias", posb),
                                ("variable shift", var), ("ReLU", npu["HAS_RELU"]),
                                ("leaky ReLU", npu.get("LEAK")), ("clip", npu.get("NCLIP")),
-                               ("sparse form", esparsa)) if tem]
+                               ("sparse form", esparsa)) if tem] \
+        + ["%s table" % c["funcao"] for c in npu.get("CURVES", [])]
     v = ["`timescale 1ns / 1ps", LINHA,
          "// Module Name: npu",
          "// Description: Written by siena/npu_writer.py: do not edit.",
@@ -201,12 +205,18 @@ def npu_v(npu, fixa=None):
         v += [fio(kb, "pad_pre"), fio(kb + 1, "pad_end")]
     v += [fio(1, "keep_vp")]
     v += [fio(max(1, npu["SB"]), "shift"), fio(1, "relu_en")]
-    ativa = f["CLB"] or f["LKB"]             # npu_act after requant
-    ib = xb + npu.get("LEAK", 0)             # requant saturates here, npu_act at XB
+    ativa = f["CLB"] or f["LKB"] or f["CVB"]  # npu_act after requant
+    # requant saturates at ib, npu_act at XB: a leaky shift takes the value before it saturates, and a curve
+    # needs every value past its table to stay past it (curve.v)
+    curvas = [curves.hardware(c) for c in npu.get("CURVES", [])]
+    ib = max([xb + npu.get("LEAK", 0)] + [h["IXB"] + h["D"] + 2 for h in curvas])
     if f["CLB"]:
         v += [fio(f["CLB"], "clip_sel")]
     if f["LKB"]:
         v += [fio(f["LKB"], "leak")]
+    if f["CVB"]:
+        v += [fio(f["CVB"], "curve_sel"),
+              fio(len(curvas) * nm * xb, "y_curve") + "         // the curves: u_curve_i at [i*NM*XB +: NM*XB]"]
     if ativa:
         v += [fio(nm * ib, "wide") + "            // requant's output, before npu_act"]
     v += [fio(1, "recv"), fio(1, "run"), fio(1, "load"), fio(1, "start"), fio(1, "clr_kj"), fio(1, "clr_ptr"),
@@ -243,6 +253,10 @@ def npu_v(npu, fixa=None):
         v.append("    assign clip_sel   = cmd[%d:%d];" % (o + f["CLB"] - 1, o))
     if f["LKB"]:
         v.append("    assign leak       = cmd[%d:%d];" % (o + f["CLB"] + f["LKB"] - 1, o + f["CLB"]))
+    if f["CVB"]:
+        o2 = o + f["CLB"] + f["LKB"]
+        v.append("    assign curve_sel  = %s;"
+                 % ("cmd[%d:%d]" % (o2 + f["CVB"] - 1, o2) if f["CVB"] > 1 else "cmd[%d]" % o2))
     v.append("    assign cfg_cmd    = %s;" % ("cfg_data[%d:0]" % (cb - 1) if cb <= ab
                                           else "{%d'd0, cfg_data}" % (cb - ab)))
 
@@ -341,15 +355,22 @@ def npu_v(npu, fixa=None):
                                                  ("SB", max(1, npu["SB"])), ("SHIFT_MIN", npu["SHIFT_MIN"])],
                    [("acc", "acc"), ("bias", "bias"), ("shift", "shift"), ("relu_en", "relu_en"),
                     ("y", "wide" if ativa else "sat")])
+    for i, h in enumerate(curvas):
+        v += instancia("npu_curve", "u_curve_%d" % i,
+                       [("NM", nm), ("IB", ib), ("XB", xb)]
+                       + [(k, h[k]) for k in ("IXB", "D", "TW", "TOP", "MIRROR", "TABLE")],
+                       [("y_in", "wide"), ("y", "y_curve[%d:%d]" % ((i + 1) * nm * xb - 1, i * nm * xb))])
     if ativa:
         nc = max(1, npu["NCLIP"])
         tabela = lambda k: "%d'h%x" % (nc * xb, sum((par[k] & ((1 << xb) - 1)) << (i * xb)   # noqa: E731
                                                     for i, par in enumerate(npu["CLIPS"])))
         v += instancia("npu_act", "u_act_fn", [("NM", nm), ("XB", xb), ("IB", ib), ("LB", max(1, f["LKB"])),
                                                ("CB", max(1, f["CLB"])), ("NC", nc), ("LO", tabela(0)),
-                                               ("HI", tabela(1))],
+                                               ("HI", tabela(1))]
+                       + ([("NV", len(curvas)), ("VB", f["CVB"])] if curvas else []),
                        [("y_in", "wide"), ("leak", "leak" if f["LKB"] else "1'b0"),
-                        ("clip", "clip_sel" if f["CLB"] else "1'b0"), ("y", "sat")])
+                        ("clip", "clip_sel" if f["CLB"] else "1'b0")]
+                       + ([("curve", "curve_sel"), ("y_curve", "y_curve")] if curvas else []) + [("y", "sat")])
     v += instancia("npu_out", "u_out", [("NM", nm), ("XB", xb)],
                    [("clk", "clk"), ("rst", "rst"), ("sum_done", "sum_done"), ("last_layer", "last_layer"),
                     ("sat", "sat"), ("y_valid", "y_valid"), ("y_data", "y_data")])

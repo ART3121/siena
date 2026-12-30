@@ -166,7 +166,8 @@ def blocks(npu):
                              ("per-position bias", npu.get("HAS_POS_BIAS")),
                              ("variable shift", npu["FIXED_SHIFT"] < 0), ("ReLU", npu["HAS_RELU"]),
                              ("leaky ReLU", npu.get("LEAK")), ("clip", npu.get("NCLIP")),
-                             ("sparse form", npu["SPARSE"])) if has]
+                             ("sparse form", npu["SPARSE"])) if has] \
+        + ["%s table" % c["funcao"] for c in npu.get("CURVES", [])]
 
 
 def stale(cfg, manifest):

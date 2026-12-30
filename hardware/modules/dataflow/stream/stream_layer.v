@@ -9,9 +9,9 @@
 //              and cannot wait. The layer computes NJ dot products (jobs) of
 //              NK terms each:
 //                y[q] = sat(relu((bias[q] + sum of w[q][t] * xp[OFF(q) + t]) >>> SHIFT))
-//              (with LEAK and CLIP, if given, around relu and sat: see
-//              requant), where xp is the input with PADL zeros before it
-//              and zeros after. A dense layer has one job per output and OFF = 0; a
+//              (with LEAK and CLIP, if given, around relu and sat, or a
+//              curve in their place: see requant), where xp is the input
+//              with PADL zeros before it and zeros after. A dense layer has one job per output and OFF = 0; a
 //              conv1D has one job per position and filter, OFF the start of
 //              the position's window, and the weights of a filter repeated
 //              at every position. The arithmetic is that of
@@ -70,6 +70,13 @@ module stream_layer #(
     parameter CLIP         = 0,         // 1: y limited to [LO, HI] (relu6, hard tanh...)
     parameter LO           = 0,
     parameter HI           = 0,
+    parameter CURVE        = 0,         // 1: a curve, sigmoid or tanh (see requant)
+    parameter CIXB         = 1,
+    parameter CD           = 0,
+    parameter CTW          = 1,
+    parameter CTOP         = 0,
+    parameter CMIR         = 0,
+    parameter CTAB         = 0,
     parameter WEIGHTS_FILE = "",
     parameter BIAS_FILE    = "",
     parameter WEIGHTS      = 0,         // the one weight word, when E = 1
@@ -224,7 +231,14 @@ module stream_layer #(
         .LEAK(LEAK),
         .CLIP(CLIP),
         .LO(LO),
-        .HI(HI)
+        .HI(HI),
+        .CURVE(CURVE),
+        .CIXB(CIXB),
+        .CD(CD),
+        .CTW(CTW),
+        .CTOP(CTOP),
+        .CMIR(CMIR),
+        .CTAB(CTAB)
     ) u_requant (
         .acc(acc),
         .bias(bias),

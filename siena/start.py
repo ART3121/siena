@@ -65,8 +65,9 @@ GUIDE_FILES = [
     ("Keras", [("model.keras", "network and weights"), ("samples.npy", "a few hundred inputs")]),
 ]
 GUIDE_NOTES = [                       # (label, lines), a line is (style, text) pairs: "code" or plain
-    ("layers", [[("", "Dense, Linear, Conv1D, ReLU, average pooling, batch norm")]]),
-    ("not yet", [[("", "sigmoid, tanh, LSTM, GRU, Conv2D, branches")]]),
+    ("layers", [[("", "Dense, Linear, Conv1D, average pooling, batch norm")],
+                [("", "ReLU and its variants, sigmoid, tanh")]]),
+    ("not yet", [[("", "LSTM, GRU, Conv2D, GELU, SiLU, branches")]]),
     (None, []),
     ("PyTorch", [[("", "the training under "), ("code", 'if __name__ == "__main__":')],
                  [("", "the weights by "), ("code", 'torch.save(model.state_dict(), "model.pt")')]]),

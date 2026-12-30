@@ -37,6 +37,7 @@ import json
 import pathlib
 
 from .reference import camada as passa_camada
+from . import curves
 
 from .paths import RAIZ, HARDWARE, TB, MODELOS, VETORES, GERADO, QUARTUS, REDES, MEDIDAS, MODULOS, rel, mostra, aurora, pasta_gerada, pasta_saida, fecha_projeto, SienaError, arquivos_do_projeto  # noqa: E402,F401
 
@@ -119,11 +120,12 @@ def memorias(c, nm, npc=1):
 
 
 def alem_da_relu(c):
-    """os parâmetros LEAK, CLIP, LO e HI da camada, só os que ela usa (leaky ReLU, relu6, hard tanh...)"""
+    """os parâmetros LEAK, CLIP, LO e HI da camada, só os que ela usa (leaky ReLU, relu6, hard tanh...), e os
+    da curva (sigmoide, tanh)"""
     linhas = ["        .LEAK(%d)," % c["vaza"]] if c.get("vaza") else []
     if c.get("corta"):
         linhas += ["        .CLIP(1),", "        .LO(%d)," % c["corta"][0], "        .HI(%d)," % c["corta"][1]]
-    return linhas
+    return linhas + curves.instance_lines(c)
 
 
 def gera(pasta, mult=None, jatos=None, saida=None):

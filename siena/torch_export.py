@@ -19,6 +19,7 @@ Operations accepted, as a module (nn.ReLU), a function (F.relu, torch.relu) or a
                       0..1: the x / 6 + 0.5 goes into the weights and bias of the layer)
   LeakyReLU           the same, with a slope that is a power of 2 (0.5, 0.25, 0.125...): the hardware
                       makes it a shift
+  Sigmoid, Tanh       the same; the hardware reads them from a small table (curves.py)
   AvgPool1d, AdaptiveAvgPool1d, mean over the positions (x.mean(-1), torch.mean(x, 2))
                       folded into the weights of the next layer (keras_export.py says how); no
                       padding, and AdaptiveAvgPool1d only when its output divides the positions
@@ -80,11 +81,15 @@ DROPOUT_FUNCTIONS = (F.dropout, F.dropout1d, F.alpha_dropout)
 RELU_FUNCTIONS = (F.relu, torch.relu)
 # activation functions with their parameters, as F.hardtanh(x, min_val, max_val) takes them
 ACTIVATION_FUNCTIONS = {F.relu6: ("relu6", ()), F.hardtanh: ("hardtanh", (("min_val", -1.0), ("max_val", 1.0))),
-                        F.hardsigmoid: ("hardsigmoid", ()), F.leaky_relu: ("leaky_relu", (("negative_slope", 0.01),))}
+                        F.hardsigmoid: ("hardsigmoid", ()), F.leaky_relu: ("leaky_relu", (("negative_slope", 0.01),)),
+                        torch.sigmoid: ("sigmoid", ()), F.sigmoid: ("sigmoid", ()),
+                        torch.tanh: ("tanh", ()), F.tanh: ("tanh", ())}
+CURVE_MODULES = {nn.Sigmoid: "sigmoid", nn.Tanh: "tanh"}
 POOL_FUNCTIONS = {F.avg_pool1d: "avg_pool", F.adaptive_avg_pool1d: "adaptive", torch.mean: "mean"}
 SOFTMAX_FUNCTIONS = {F.softmax: "softmax", torch.softmax: "softmax",
                      F.log_softmax: "log_softmax", torch.log_softmax: "log_softmax"}
 ACCEPTED = ("Linear, Conv1d, BatchNorm1d, ReLU, ReLU6, Hardtanh, Hardsigmoid, LeakyReLU (slope a power of 2), "
+            "Sigmoid, Tanh, "
             "AvgPool1d, AdaptiveAvgPool1d, mean over the positions, Softmax and LogSoftmax at the end, Dropout, "
             "Flatten and changes of shape")
 
@@ -160,6 +165,7 @@ def classify(node, modules):
         for kind, name in ((nn.Linear, "linear"), (nn.Conv1d, "conv"), (nn.BatchNorm1d, "norm"), (nn.ReLU, "relu"),
                            (nn.Softmax, "softmax"), (nn.LogSoftmax, "log_softmax"), (nn.ReLU6, "act"),
                            (nn.Hardtanh, "act"), (nn.Hardsigmoid, "act"), (nn.LeakyReLU, "act"),
+                           (nn.Sigmoid, "act"), (nn.Tanh, "act"),
                            (nn.AvgPool1d, "pool"), (nn.AdaptiveAvgPool1d, "pool")):
             if type(m) is kind:
                 return name, m
@@ -167,6 +173,8 @@ def classify(node, modules):
     if node.op == "call_method":
         if node.target in ("relu", "softmax", "log_softmax"):
             return node.target, None
+        if node.target in ("sigmoid", "tanh"):
+            return "act", None
         if node.target == "mean":
             return "pool", None
         return ("shape" if node.target in SHAPE_METHODS else "nothing" if node.target in NOTHING_METHODS else None), None
@@ -194,7 +202,13 @@ def argument(node, k, name, default):
 
 
 def activation_spec(node, m, modules):
-    """the activation of a module or function, as keras_export.activation_of takes it"""
+    """the activation of a module, function or method, as keras_export.activation_of takes it"""
+    if type(m) in CURVE_MODULES:
+        return {"siena": CURVE_MODULES[type(m)]}
+    if m is None and node.op == "call_method":         # x.sigmoid(), x.tanh()
+        return {"siena": node.target}
+    if m is None and ACTIVATION_FUNCTIONS[node.target][0] in ("sigmoid", "tanh"):
+        return {"siena": ACTIVATION_FUNCTIONS[node.target][0]}
     if m is not None:
         kind = {nn.ReLU6: "relu6", nn.Hardtanh: "hardtanh", nn.Hardsigmoid: "hardsigmoid",
                 nn.LeakyReLU: "leaky_relu"}[type(m)]

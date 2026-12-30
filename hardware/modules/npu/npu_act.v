@@ -15,9 +15,16 @@
 //              requant saturates at IB = XB plus the largest shift, not at
 //              XB: a leaky ReLU takes the value before it saturates, and a
 //              value past IB bits saturates at XB anyway after the shift.
+//              With curves IB is also at least what each one needs to
+//              keep past its table every value that was (curve.v).
 //              The table is fixed at synthesis: range i (1..NC) is LO and
 //              HI at [(i-1)*XB +: XB]. The command carries leak and clip
-//              for each layer (siena/npu_compiler.py). Combinational.
+//              for each layer (siena/npu_compiler.py).
+//                curve  with NV > 0, the output of curve number `curve`
+//                       (1..NV) takes the place of all that: y_curve holds
+//                       the NV curves (npu_curve, sigmoid or tanh), curve
+//                       i at [(i-1)*NM*XB +: NM*XB]; 0 is no curve
+//              Combinational.
 // ======================================================================== //
 module npu_act #(
     parameter NM = 1,                   // lanes
@@ -27,11 +34,15 @@ module npu_act #(
     parameter CB = 1,                   // bits of the clip range number
     parameter NC = 1,                   // clip ranges in the table
     parameter [NC*XB-1:0] LO = 0,       // the low ends, range i at [(i-1)*XB +: XB]
-    parameter [NC*XB-1:0] HI = 0        // the high ends
+    parameter [NC*XB-1:0] HI = 0,       // the high ends
+    parameter NV = 0,                   // curves (0: none)
+    parameter VB = 1                    // bits of the curve number
 )(
     input  [NM*IB-1:0] y_in,
     input     [LB-1:0] leak,
     input     [CB-1:0] clip,
+    input     [VB-1:0] curve,
+    input  [(NV > 0 ? NV : 1)*NM*XB-1:0] y_curve,
     output [NM*XB-1:0] y
 );
     localparam signed [IB-1:0] Y_MAX =  (1 <<< (XB - 1)) - 1;
@@ -42,7 +53,7 @@ module npu_act #(
     wire signed [XB-1:0] lo_t [0:NT-1];
     wire signed [XB-1:0] hi_t [0:NT-1];
 
-    genvar i, m;
+    genvar i, m, n;
     generate for (i = 0; i < NT; i = i + 1) begin : g_table
         if (i == 0 || i > NC) begin : g_none
             assign lo_t[i] = Y_MIN[XB-1:0];
@@ -62,7 +73,20 @@ module npu_act #(
         wire signed [IB-1:0] l = (v < 0) ? (v >>> leak) : v;
         wire signed [XB-1:0] s = (l > Y_MAX) ? Y_MAX[XB-1:0] :
                                  (l < Y_MIN) ? Y_MIN[XB-1:0] : l[XB-1:0];
-        assign y[m*XB +: XB] = (s < lo) ? lo : (s > hi) ? hi : s;
+        wire signed [XB-1:0] c = (s < lo) ? lo : (s > hi) ? hi : s;
+        if (NV == 0) begin : g_no_curve
+            assign y[m*XB +: XB] = c;
+        end else begin : g_curve
+            wire [XB-1:0] cv [0:(1<<VB)-1];
+            for (n = 0; n < (1 << VB); n = n + 1) begin : g_sel
+                if (n == 0 || n > NV) begin : g_none
+                    assign cv[n] = c;
+                end else begin : g_one
+                    assign cv[n] = y_curve[((n-1)*NM + m)*XB +: XB];
+                end
+            end
+            assign y[m*XB +: XB] = cv[curve];
+        end
     end endgenerate
 
 endmodule
