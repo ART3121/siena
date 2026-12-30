@@ -13,8 +13,8 @@ GERADO      what SIENA generates (build/, not in git): one folder per
 MODULOS     every module of hardware/modules/, absolute paths
 MODELOS     the testbench templates the generators fill (siena/templates/)
 VETORES     test vectors of the hand-written testbenches
-REDES       one folder per network
-MEDIDAS     measured numbers and figures (results/)
+REDES       one folder per example network
+MEDIDAS     where measured tables go, for the scripts that write them (results/)
 
 A generated folder is marked by its siena.json, whose "project" entry lists
 what simulation and synthesis need: the sources in order, the top module,

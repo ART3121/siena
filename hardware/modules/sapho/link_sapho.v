@@ -37,7 +37,7 @@
 //              Same clock as the processor. The program may use the _sync
 //              forms (toma_sync, cade_sync), which skip the synchronizers on
 //              its side; the plain forms also work, with more cycles per
-//              word. The idea of two clocks is in docs/notes/dois_relogios.md.
+//              word.
 // ======================================================================== //
 module link_sapho #(
     parameter NB = 32,                  // processor word (#NUBITS), at least XB

@@ -23,8 +23,8 @@
 //                         checks cade_dado (the output, sign-extended, in
 //                         order) and flips cade, sometimes late.
 //              Each bench is a combination of word, activation, MACs and
-//              outputs, and among them are those of the systems in
-//              experiments/demo_sapho_npu.py.
+//              outputs, and among them are those of the systems
+//              siena generates with host = "sapho".
 // ======================================================================== //
 module link_sapho_bench #(
     parameter NB   = 16,

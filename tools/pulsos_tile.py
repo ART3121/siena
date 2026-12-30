@@ -3,9 +3,9 @@
 Uso:  python tools/pulsos_tile.py SAIDA.npy [N]
 
 São as janelas de ruído de networks/tile_cnn/janelas.json e N pulsos sintéticos (20000 se N faltar),
-feitos como tools/quantiza_janelas.py os faz: amplitude sorteada de 0 a 1023 contagens vezes a forma
-do pulso, mais ruído gaussiano com o desvio das janelas de ruído. A forma é aproximada (está em
-quantiza_janelas.py) e não é dado do TileCal: serve para `siena prepare` medir as faixas e escolher
+feitos assim: amplitude sorteada de 0 a 1023 contagens vezes a forma
+do pulso, mais ruído gaussiano com o desvio das janelas de ruído. A forma é aproximada
+(FORMA, abaixo) e não é dado do TileCal: serve para `siena prepare` medir as faixas e escolher
 os bits, e para o exemplo do guia (docs/guide.md, seção 2).
 """
 import json
@@ -14,8 +14,8 @@ import sys
 
 import numpy as np
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from quantiza_janelas import AMPLITUDE, FORMA  # noqa: E402
+AMPLITUDE = 1023.0
+FORMA = [0.0, 0.0172, 0.4524, 1.0, 0.5633, 0.1493, 0.0424]
 
 RAIZ = pathlib.Path(__file__).resolve().parent.parent
 

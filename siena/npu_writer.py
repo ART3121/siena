@@ -41,8 +41,7 @@ def pot2(n):
 
 def blocos_m10k(prof, largura):
     """the M10K of a memory `prof` words deep (a power of 2) and `largura` bits wide. Deeper than 8K,
-    the 8K x 1 blocks Quartus chose for 16384 x 20 (40 M10K, results/quartus_por_bloco.md, branch
-    quartus-area)"""
+    the 8K x 1 blocks Quartus chose for 16384 x 20 (40 M10K)"""
     prof = pot2(prof)
     if prof > 8192:
         return prof // 8192 * largura
@@ -52,7 +51,7 @@ def blocos_m10k(prof, largura):
 def bancos(palavras, largura, fundo=0):
     """the depth of each bank of the weight memory, every one a power of 2.
     Left free, Quartus builds a ROM from the deepest blocks: tile_cnn, 10944 x 20, went into 8K x 1
-    blocks, 30 M10K where 22 fit (Quartus Prime Lite 25.1, branch quartus-npu), and rounded up to
+    blocks, 30 M10K where 22 fit (Quartus Prime Lite 25.1), and rounded up to
     16384 words it took 40. In banks of power-of-2 depth, each bank fills its blocks. The banks have
     `fundo` words (block_depth), the last one rounded up; with fundo = 0, the bank depth that takes
     the fewest M10K and, of those, the fewest banks (tile_cnn: 5 x 2048 + 1024, 22 M10K by the count

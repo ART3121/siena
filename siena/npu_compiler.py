@@ -215,7 +215,7 @@ def dimensiona(redes, mult=1, esparsa=False):
     npu["AB"] = npu["XB"] + npu["WB"] + kb + 1
     programas = [programa(r["camadas"], nm, esparsa, kb, npu["WB"]) for r in redes]
     # the weight memory holds exactly what the largest network uses: rounded up to a power of 2 it left
-    # a third of it empty in tile_cnn (16384 words for 10944 weights; experiments/area_npu). The
+    # a third of it empty in tile_cnn (16384 words for 10944 weights). The
     # bias and command memories are small and keep the power of 2: sized exactly, synthesis builds
     # some of them out of logic and registers, for a few bits saved
     npu["WMAX"] = max(2, max(len(p) // nm for p, _ in programas))
@@ -223,7 +223,7 @@ def dimensiona(redes, mult=1, esparsa=False):
     npu["LMAX"] = pot2(max(len(r["camadas"]) for r in redes))
     # the shift of a layer is SHIFT_MIN plus an SB-bit field of its command: the shifter is only as wide
     # as the range the networks use (against a 0-63 shifter, 73 to 86 LUTs less in tile_cnn with a scale
-    # per layer, in Yosys; experiments/area_npu)
+    # per layer, in Yosys)
     deslocamentos = sorted(set(c["desloca"] for c in todas))
     npu["SHIFT_MIN"] = deslocamentos[0]
     npu["SB"] = (deslocamentos[-1] - deslocamentos[0]).bit_length()

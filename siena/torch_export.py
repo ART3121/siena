@@ -51,7 +51,7 @@ instance. What this asks of the data:
 Before the network is used, it is computed in numpy on CHECKS random inputs and compared with the
 model itself; if the two differ, it stops, and nothing is written.
 
-It needs torch and numpy. tools/exporta_pytorch.py writes rede.json with this module.
+It needs torch and numpy.
 """
 import copy
 import importlib.util

@@ -24,8 +24,7 @@ cycles as the bits of its code; in the window decoder (decode_bits = CH),
 q + 1 + ceil(k / CH), or QE + ceil(WB / CH) for an escape. Each time the
 decoder starts a layer over it spends RESTART more. With these numbers
 npu_fixed.latencia_rice() gave the latency the simulation of tile_cnn
-measured, to the cycle, for decode_bits 1, 2, 4 and 8
-(experiments/compressao_pesos).
+measured, to the cycle, for decode_bits 1, 2, 4 and 8.
 """
 from .paths import SienaError
 

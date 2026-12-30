@@ -104,7 +104,7 @@ def what_x_is(network, first, per_sample=None):
         meaning = "x is the input of the trained model, in the units it was trained with"
     elif "normaliza" in network.get("origem", ""):
         meaning = ("x is each feature normalized, (raw - mean) / std, with the mean and std of the data the "
-                   "network was quantized with (tools/quantiza_rede.py). This network file does not keep them: "
+                   "network was quantized with. This network file does not keep them: "
                    "normalize with the same numbers before converting")
     else:
         meaning = ("x is the input the network in fixed point was made for. This network does not say more "
